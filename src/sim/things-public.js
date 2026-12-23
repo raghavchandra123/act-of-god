@@ -1,0 +1,26 @@
+const P = (name, material, role = 'body') => ({ name, material, role });
+const T = (area, size, mass, mount, parts, draws, more = {}) => ({ area, size, mass, mount, parts, draws, ...more });
+const mains = (watts, more = {}) => ({ watts, on: true, heat: 0, ...more });
+
+export const PUBLIC_THINGS = {
+  trick_guillotine: T('hall', [1.1, 2.9, 1.5], 150, 'floor', [P('rope', 'rope', 'trip_cord'), P('safety catch', 'brass', 'safety'), P('neck board', 'wood', 'latch'), P('blade', 'steel'), P('frame', 'wood')], ['volunteer', 'admire'], { traps: true, trick: { verb: 'volunteer', at: 5, how: 'beheaded', part: 'blade', by: [0, -1.55, 0] } }),
+  foucault_pendulum: T('hall', [1.1, 1.3, 0.6], 240, 'ceiling', [P('wire', 'wire', 'support'), P('tie cord', 'rope', 'sway'), P('bob', 'brass')], ['admire', 'look'], { hovers: 0.02, sways: 2.2, rolls: true, copies: 1 }),
+  floor_polisher: T('hall', [0.5, 1.15, 0.8], 45, 'floor', [P('switch', 'plastic', 'switch'), P('polish tank', 'plastic', 'vessel'), P('brush', 'plant', 'loose'), P('cable', 'wire', 'cable'), P('motor', 'steel')], ['clean', 'look'], { roams: 5.5, power: mains(1100, { on: false }), holds: { fluid: 'beeswax', litres: 6 } }),
+  model_airship: T('hall', [2.6, 1.0, 0.8], 3, 'ceiling', [P('mooring line', 'rope', 'support'), P('gasbag', 'fabric', 'gasbag'), P('gas valve', 'brass', 'valve'), P('engine', 'brass', 'switch'), P('gondola', 'wood', 'car')], ['admire', 'look'], { floats: true, holds: { fluid: 'gas', litres: 40 } }),
+  fortune_teller: T('hall', [0.85, 2.0, 0.75], 120, 'floor', [P('pointer', 'brass', 'fortune'), P('crystal ball', 'glass', 'light'), P('glass', 'glass', 'shatter'), P('figure', 'wax', 'automaton'), P('cable', 'wire', 'cable'), P('cabinet', 'wood')], ['consult', 'look'], { bucks: { parts: ['figure'], y: -0.09 }, power: mains(60), sends: ['bar', 'kitchen', 'library', 'service', 'lake', 'spa'] }),
+
+  revolving_buffet: T('dining', [1.9, 1.35, 1.9], 110, 'floor', [P('speed dial', 'plastic', 'switch'), P('centre post', 'steel', 'support'), P('dishes', 'ceramic', 'shatter'), P('roast', 'food', 'dish'), P('cable', 'wire', 'cable'), P('turntable', 'wood')], ['eat', 'look'], { dish: true, power: mains(200, { on: false }), flings: [['plate', 70], ['carving knife', 130, true], ['plate', 70], ['sauce boat', 90], ['carving fork', 110, true], ['plate', 70]] }),
+  dinner_gong: T('dining', [1.2, 1.7, 0.5], 38, 'floor', [P('gong', 'brass', 'summons'), P('foot', 'wood', 'support'), P('beater', 'wood', 'loose'), P('frame', 'wood')], ['admire', 'use'], { summons: 'dining' }),
+  parrot_cage: T('dining', [0.6, 1.8, 0.6], 13, 'floor', [P('parrot', 'fur', 'gossip'), P('cage door', 'brass', 'coop'), P('stand', 'brass', 'support'), P('seed tray', 'food', 'scatter'), P('cage', 'brass')], ['feed', 'look'], { frees: 'parrot', scatters: 'seed', startling: true }),
+  parrot: T('spawned', [0.56, 0.32, 0.46], 0.5, 'held', [P('feathers', 'fur', 'gossip')], ['admire', 'feed'], { spawned: true, flies: true }),
+
+  fruit_machine: T('bar', [0.75, 1.8, 0.65], 130, 'floor', [P('reels', 'plastic', 'jackpot'), P('lever', 'brass', 'pin'), P('front foot', 'steel', 'support'), P('glass', 'glass', 'shatter'), P('cable', 'wire', 'cable'), P('cabinet', 'steel')], ['gamble', 'look'], { rocks: true, scatters: 'coins', power: mains(150) }),
+  mechanical_bull: T('bar', [2.3, 1.55, 2.3], 260, 'bolted', [P('speed dial', 'plastic', 'switch'), P('swivel', 'steel', 'aim'), P('mat', 'rubber', 'burst'), P('horns', 'wood', 'blade'), P('cable', 'wire', 'cable'), P('hide', 'leather')], ['ride', 'look'], { bucks: { parts: ['hide', 'horns'], y: -0.085 }, soft: true, aims: true, power: mains(1500) }),
+  nitrogen_flask: T('bar', [0.5, 0.95, 0.5], 40, 'floor', [P('lid', 'steel', 'pressure'), P('tap', 'brass', 'valve'), P('flask', 'steel', 'vessel'), P('castor', 'rubber', 'brake')], ['drink', 'look'], { rolls: true, launches: 'cork', holds: { fluid: 'nitrogen', litres: 30, temp: -196 } }),
+  cellar_hatch: T('bar', [1.4, 0.08, 1.2], 45, 'bolted', [P('bolt', 'steel', 'latch'), P('doors', 'wood', 'step'), P('ring', 'brass', 'snag'), P('frame', 'steel')], ['open', 'carry'], { pit: { depth: 5.2, part: ['doors', 'ring', 'bolt'], by: [0, -0.35, 0] } }),
+
+  tiled_stove: T('library', [1.1, 2.5, 0.85], 900, 'fixed', [P('fire', 'stone', 'flame'), P('fire door', 'steel', 'grate'), P('flue damper', 'steel', 'vent'), P('tiles', 'ceramic', 'shatter'), P('stove', 'stone')], ['warm', 'admire'], { flame: true, vents: 'monoxide' }),
+  duelling_pistols: T('library', [0.52, 0.3, 0.36], 4, 'table', [P('lock', 'brass', 'latch'), P('left pistol', 'steel', 'trigger'), P('right pistol', 'steel', 'trigger'), P('powder flask', 'brass', 'keg'), P('case', 'wood')], ['admire', 'look'], { arms: true }),
+  secret_bookcase: T('library', [1.5, 2.5, 0.5], 280, 'fixed', [P('red book', 'leather', 'revolve'), P('pivot', 'steel', 'pin'), P('books', 'paper', 'scatter'), P('shelves', 'wood')], ['read', 'look'], { swallows: true, scatters: 'books' }),
+  static_machine: T('library', [1.0, 1.5, 0.6], 42, 'floor', [P('crank', 'brass', 'switch'), P('earth wire', 'wire', 'safety'), P('discs', 'glass', 'shatter'), P('ball', 'brass', 'arc'), P('stand', 'wood', 'support')], ['use', 'admire'], { arcs: 'discs' })
+};

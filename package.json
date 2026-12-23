@@ -1,0 +1,22 @@
+{
+  "name": "act-of-god",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5200 --strictPort",
+    "build": "vite build",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/courier-prime": "^5.3.1",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5"
+  }
+}

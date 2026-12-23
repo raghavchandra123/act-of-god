@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { makeContract, buildWorld } from '../src/sim/contract.js';
+import { fire } from '../src/sim/gadgets.js';
+import { World } from '../src/sim/world.js';
+import { LOOPS, bake } from '../src/play/sound/loops.js';
+import { HEARD, SILENT, DIES, VERBS } from '../src/play/sound/events.js';
+import { OBJECTS } from '../src/play/sound/objects.js';
+import { Sound } from '../src/play/sound.js';
+import { SETS } from '../src/play/sound/life.js';
+import { SLIPS } from '../src/play/sound/shared.js';
+
+const sane = (v, at) => { if (!Number.isFinite(v) || !Number.isFinite(at) || at < 0) throw new Error(`bad automation ${v} at ${at}`); };
+class Param { constructor(v = 0) { this.value = v; } setValueAtTime(v, t) { sane(v, t); this.before ??= [this.value, v]; this.value = v; } linearRampToValueAtTime(v, t) { sane(v, t); this.value = v; } exponentialRampToValueAtTime(v, t) { sane(v, t); if (v <= 0) throw new Error('ramp to nothing'); this.value = v; } setTargetAtTime(v, t, k) { sane(v, t); sane(k, 0); this.value = v; } cancelScheduledValues() {} }
+class Node {
+  constructor(ctx) { this.ctx = ctx; this.to = new Set(); for (const p of ['gain', 'frequency', 'Q', 'detune', 'pan', 'offset', 'playbackRate', 'threshold', 'knee', 'ratio', 'attack', 'release']) this[p] = new Param(1); ctx.nodes.add(this); }
+  connect(n) { if (!n) throw new Error('connected to nothing'); this.to.add(n); return n; } disconnect() { this.to.clear(); this.ctx.nodes.delete(this); }
+  start(at = 0) { sane(at, 0); this.began = at; this.ctx.running.add(this); this.ctx.started++; } stop(at) { sane(at, 0); this.end = at; }
+}
+class FakeContext {
+  constructor() { FakeContext.last = this; this.sampleRate = 8000; this.currentTime = 0; this.nodes = new Set(); this.running = new Set(); this.started = 0; this.destination = new Node(this); for (const k of ['Gain', 'BiquadFilter', 'Oscillator', 'BufferSource', 'StereoPanner', 'Convolver', 'DynamicsCompressor', 'WaveShaper', 'ConstantSource']) this[`create${k}`] = () => new Node(this); }
+  createBuffer(c, n, r) { const d = new Float32Array(n); return { duration: n / r, getChannelData: () => d, copyToChannel() {} }; } resume() { this.asleep = false; } suspend() { this.asleep = true; }
+  advance(s) { this.currentTime += s; for (const n of [...this.running]) if (n.end <= this.currentTime) { this.running.delete(n); n.onended?.(); } }
+}
+globalThis.AudioContext = FakeContext; const page = new EventTarget(); page.hidden = false; globalThis.document = page;
+globalThis.Worker = class { constructor() { queueMicrotask(() => { for (const name in LOOPS) this.onmessage({ data: { name, samples: new Float32Array(100) } }); this.onmessage({ data: { done: true } }); }); } terminate() {} };
+
+const eye = { x: -2, y: 12, z: 103 }, look = (at, zoom = 1) => { const d = { x: at.x - eye.x, y: at.y - eye.y, z: at.z - eye.z }, l = Math.hypot(d.x, d.y, d.z); return { k: zoom > 1 ? 1 : 0, zoom, dir: { x: d.x / l, y: d.y / l, z: d.z / l }, camera: { position: eye, aspect: 1.78, fov: 2 * Math.atan(Math.tan(34 * Math.PI / 360) / zoom) * 180 / Math.PI } }; };
+const begin = async () => { const s = new Sound(); s.start(); await s.ready; return [s, s.ctx]; }, tick = (s, w, seconds, view = look({ x: 3, y: 2, z: -5 }), more = {}) => { for (let t = 0; t < seconds; t += 1 / 30) { w.step(); w.step(); s.update({ view, world: w, wind: 0.4, rate: 1, ...more }); for (w.told ??= 0; w.told < w.events.length; w.told++) s.event(w.events[w.told]); s.ctx.advance(1 / 30); } };
+const kinds = () => { const src = fs.readdirSync(new URL('../src/sim/', import.meta.url)).map(f => fs.readFileSync(new URL(`../src/sim/${f}`, import.meta.url), 'utf8')).join('\n'), out = new Set(['fall']); for (const x of src.matchAll(/emit\(([^{]*?), \{/g)) for (const y of x[1].matchAll(/'([a-z_]+)'/g)) out.add(y[1]); return [...out]; };
+
+test('every kind of event the hotel can produce makes a sound of its own', async () => {
+  const [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)), t = [...w.things.values()].find(t => t.type === 'chandelier'), other = w.people.find(p => p !== target), all = [...new Set([...kinds(), ...Object.keys(OBJECTS), 'pane_breaks', 'draught', 'dazzled', 'wary', 'snowed', 'hat_off', 'hem_torn', 'coat_burns', 'doused', 'trails', 'hooked', 'pulled_off', 'dunked'])]; assert.ok(all.length > 100); s.update({ view: look(t.pos, 8), world: w });
+  for (const kind of all) { if (SILENT.has(kind)) continue; assert.ok(HEARD[kind], `${kind} has no sound of its own`); const was = c.started; s.event({ kind, thing: t, part: 'frame', at: t.pos, room: t.room, who: target, with: other, how: 'crushed', what: 'cork', verb: 'eat', animal: 'dog', gadget: 'match', fluid: 'water', loud: 0.6, cause: null }); assert.ok(c.started > was, `${kind} is silent`); c.advance(9); }
+  for (const kind of all) { if (SILENT.has(kind) || kind === 'uses') continue; const was = c.started; s.event({ kind, thing: null, at: t.pos, room: t.room, who: target, with: other, how: 'crushed', what: 'cork', animal: 'dog', gadget: 'match', fluid: 'water', loud: 0.6, cause: null }); assert.ok(c.started > was, `${kind} is silent without an object`); c.advance(9); }
+  for (const kind of ['dark', 'lights_on']) { const was = c.started; s.event({ kind, thing: null, at: null, room: null, loud: 0, cause: null }); assert.ok(c.started > was, `${kind} is silent when the whole hotel loses power`); c.advance(9); }
+  for (const [kind, animals] of Object.entries({ spooked: ['dog', 'horses', 'crows', 'bees', 'eel'], strains: ['dog', 'horses'] })) for (const animal of animals) { const was = c.started; s.event({ kind, thing: null, animal, at: { x: 3, y: 1, z: -5 }, room: t.room, loud: 0.25, cause: null }); assert.ok(c.started > was, `a frightened ${animal} is silent`); c.advance(9); }
+  assert.ok([...SILENT.values()].every(why => why.length > 5)); { const was = c.started; s.event({ kind: 'frosted', thing: t, at: t.pos, room: t.room, loud: 0.2, cause: null }); assert.ok(c.started > was, 'frost on an object with nobody near it'); c.advance(9); }
+  const own = Object.values(HEARD).map(String); assert.equal(new Set(own).size, own.length, 'two events share one sound');
+});
+
+test('no sound can slip out at full strength just before its own start', async () => {
+  const [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)), thing = [...w.things.values()].find(t => t.type === 'chandelier'); s.view = look(thing.pos, 8); let n = 0;
+  for (const kind of ['shatter', 'spark', 'short', 'hurt', 'spill', 'ignite', 'ice_cracks']) { const old = new Set(c.nodes); s.event({ kind, thing, part: 'frame', at: thing.pos, room: thing.room, who: target, fluid: 'water', loud: 0.6, cause: null }); for (const node of c.nodes) { const { gain } = node; if (old.has(node) || gain.before?.[1] !== 0) continue; n++; assert.equal(gain.before[0], 0, `${kind} is at ${gain.before[0]} until it starts`); } c.advance(9); } assert.ok(n > 60, `${n} shapes`);
+});
+
+test('a bursting window is bigger than a bottle, drops shards after it, and is heard from the outside', async () => {
+  const [s, c] = await begin(), { world: w } = buildWorld(makeContract(7)), room = w.rooms.get('hall'), at = { x: 3, y: 2, z: 0 }, bottle = w.add('champagne_bottle', { x: 3, y: 1, z: -5 }); s.view = look(at);
+  const play = e => { c.advance(9); const old = new Set(c.running), from = c.currentTime; s.event({ at, room, cause: null, thing: null, ...e }); return [...c.running].filter(n => !old.has(n)).map(n => n.began - from); }, small = play({ kind: 'shatter', thing: bottle, loud: 1 }), big = play({ kind: 'pane_breaks', who: null, dir: 1, speed: 6, loud: 1.3 }), late = big.filter(t => t > 0.44);
+  assert.ok(big.length > small.length * 2, `${big.length} against ${small.length}`); assert.ok(late.length >= 12 && Math.max(...late) > 0.8); const heard = [], hear = s.hear.bind(s); s.hear = (p, inside) => { heard.push(inside); return hear(p, inside); }; play({ kind: 'pane_breaks', loud: 1.3 }); play({ kind: 'draught', loud: 0.1 }); play({ kind: 'crash', loud: 1 }); assert.deepEqual(heard.slice(0, 3), [false, false, true]);
+});
+
+test('what falls from a hand sounds like what it is made of', async () => {
+  const props = fs.readFileSync(new URL('../src/actors/props.js', import.meta.url), 'utf8').match(/export const PROPS = \[(.*?)\]/)[1].match(/\w+/g), held = [...props, 'cigar', 'load'], [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)); s.view = look(target.pos, 8);
+  const hits = new Set(); for (const name of ['hit', 'shatter']) { const real = s.synth[name].bind(s.synth); s.synth[name] = (to, at, m, ...rest) => { hits.add(m); return real(to, at, m, ...rest); }; } const made = (what, thing) => { hits.clear(); const was = c.started; s.event({ kind: 'dropped', what, thing, who: target, at: target.pos, room: target.room, loud: 0.4, cause: null }); assert.ok(c.started > was, `a dropped ${what} is silent`); c.advance(9); return [...hits]; };
+  assert.ok(props.length > 12); for (const what of held) { assert.ok(SLIPS[what], what); made(what); } made('something new'); assert.deepEqual(made('plate'), ['ceramic']); assert.deepEqual(made('glass'), ['crystal']); assert.ok(!made('book').some(m => ['glass', 'crystal', 'ceramic'].includes(m))); assert.ok(made('cloth').every(m => m === 'fabric')); assert.deepEqual(made('load', { id: 1, type: 'x', def: { mass: 4, parts: [{ name: 'a', material: 'brass', role: 'body' }] }, parts: {} }), ['brass']);
+});
+
+test('what lands in a bath splashes by its weight, cheese plops, hot oil sizzles and an empty tub only knocks', async () => {
+  const [s, c] = await begin(), w = new World(); w.addRoom({ id: 'hall', min: { x: -4, y: 0, z: -14 }, max: { x: 11, y: 9, z: 0 } }); const at = { x: 3, y: 1, z: -5 }, tub = w.add('bathtub', at), light = w.add('champagne_bottle', at), heavy = w.add('stand_mixer', at), used = new Map(); s.view = look(at, 8); for (const n of ['splash', 'crackle', 'hit']) { const real = s.synth[n].bind(s.synth); s.synth[n] = (...a) => { used.set(n, a); return real(...a); }; }
+  const drop = (thing, fluid, into = tub) => { used.clear(); s.event({ kind: 'dunked', thing, into, fluid, at, room: tub.room, loud: 0.4, cause: null }); c.advance(9); return [...used.keys()].sort().join(' '); }, wet = thing => { drop(thing, 'water'); return used.get('splash')[4]; };
+  assert.ok(heavy.def.mass > light.def.mass && wet(heavy) > wet(light)); assert.equal(drop(light, 'water'), 'splash'); assert.equal(drop(light, 'cheese'), 'splash'); assert.equal(used.get('splash')[3], true); assert.equal(drop(light, 'oil', { ...tub, fluidTemp: 180 }), 'crackle'); assert.equal(drop(light, 'oil', { ...tub, fluidTemp: 20 }), 'splash'); assert.equal(drop(light, null), 'hit');
+  const under = (into, fluid = 'water') => { used.clear(); const was = c.started; s.event({ kind: 'dunked', thing: null, who: { id: 5, name: 'A' }, into, fluid, over: 20, at, room: tub.room, loud: 0.2, cause: null }); c.advance(9); return c.started - was; }; assert.ok(under(tub) > 0 && used.get('splash')[4] > 2.5, 'a person splashes like a lamp'); assert.equal(under({ ...tub, type: 'frozen_lake' }), 0, 'the ice hole splashes twice'); assert.equal(drop(heavy, 'water', { ...tub, type: 'frozen_lake' }), 'splash');
+  const spill = cause => { used.clear(); const from = c.currentTime; s.event({ kind: 'spill', thing: tub, fluid: 'water', puddle: { litres: 10 }, at, room: tub.room, loud: 0.2, cause }); c.advance(9); const [, t, g] = used.get('splash'); return [t - from, g]; }, [t0, g0] = spill(null), [t1, g1] = spill({ id: 1, kind: 'dunked' }); assert.ok(t1 > t0 + 0.2 && g1 < g0 * 0.6, `over the rim ${t1.toFixed(2)} s at ${g1.toFixed(2)} against ${t0.toFixed(2)} s at ${g0.toFixed(2)}`);
+});
+
+test('one bauble breaks with a small pop, and several shaken off rustle and tick by their number', async () => {
+  const [s, c] = await begin(), { world: w } = buildWorld(makeContract(7)), tree = w.add('christmas_tree', { x: 3, y: 3, z: -5 }); s.view = look(tree.pos, 8); let rustles = 0; const hiss = s.synth.hiss.bind(s.synth); s.synth.hiss = (to, at, o) => { if (o.decay > 0.1) rustles++; return hiss(to, at, o); };
+  const play = e => { c.advance(9); rustles = 0; const old = new Set(c.running), from = c.currentTime; s.event({ kind: 'comes_off', thing: tree, part: 'baubles', at: tree.pos, room: tree.room, loud: 0.5, cause: null, drops: [], ...e }); const mine = [...c.running].filter(n => !old.has(n)); return { n: mine.length, last: Math.max(...mine.map(n => n.end)) - from, rustles }; };
+  const pop = play({ n: 1, burst: true }), three = play({ n: 3, burst: false }), five = play({ n: 5, burst: false }); assert.ok(pop.n >= 5 && pop.n <= 10 && pop.last < 0.5 && !pop.rustles, JSON.stringify(pop)); assert.ok(three.rustles && five.rustles && five.n > three.n, `${three.n} for three, ${five.n} for five`); assert.ok(five.last < 1, 'the landing has its own sound');
+});
+
+test('a snow cannon blows for as long as it runs, and a broken fan stops', async () => {
+  const [s] = await begin(), w = new World(); w.addRoom({ id: 'hall', min: { x: -4, y: 0, z: -14 }, max: { x: 11, y: 9, z: 0 } }); const gun = w.add('snow_cannon', { x: 3, y: 0, z: -5 }), blows = () => s.life.on.has(`w${gun.id}`); tick(s, w, 1); assert.ok(!blows()); gun.on = true; tick(s, w, 1); assert.ok(blows()); const loud = () => s.life.on.get(`w${gun.id}`).gain.gain.value, early = loud(); tick(s, w, 40); assert.ok(blows() && loud() > early * 0.8, `${loud()} after ${early}`);
+  for (const p of Object.values(gun.parts)) if (p.role === 'blade') p.broken = true; tick(s, w, 1); assert.ok(!blows());
+});
+
+test('somebody under a fallen curtain grumbles for a few seconds, and the sound then closes', async () => {
+  const [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)); s.view = look(target.pos, 8); c.advance(1); const nodes = c.nodes.size, old = new Set(c.running), from = c.currentTime; s.event({ kind: 'covered', thing: [...w.things.values()][0], at: target.pos, room: target.room, who: target, loud: 0.3, cause: null }); const mine = [...c.running].filter(n => !old.has(n)), last = Math.max(...mine.map(n => n.end)) - from;
+  assert.ok(last > 4 && last < 9, `${last}`); assert.ok(mine.some(n => n.began - from > 4)); c.advance(9); assert.ok([...c.running].every(n => old.has(n)) && c.nodes.size <= nodes, `${c.nodes.size} nodes left of ${nodes}`);
+});
+
+test('every way of dying has a sound of its own, and so has every pastime with something to hear', async () => {
+  const [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)), t = [...w.things.values()].find(t => t.type === 'chandelier'), src = fs.readFileSync(new URL('../src/sim/inspector.js', import.meta.url), 'utf8').match(/const ENDS = \{(.*?)\}/)[1], ends = [...src.matchAll(/(?:'([^']+)'|(\w+)): '/g)].map(m => m[1] ?? m[2]).filter(how => !how.startsWith('shot')); assert.ok(ends.length > 15);
+  for (const how of new Set([...ends, 'beheaded'])) { assert.ok(DIES[how], `nothing to hear when somebody ${how}`); for (const thing of [t, null]) { const was = c.started; s.event({ kind: 'death', thing, at: target.pos, room: target.room, who: target, how, loud: 0.5, cause: null, witnesses: [] }); assert.ok(c.started > was, how); c.advance(9); } }
+  const own = Object.values(DIES).map(String); assert.equal(new Set(own).size, own.length, 'two deaths share one sound'); s.view = look(t.pos, 8); const tub = w.add('bathtub', { x: 3, y: 0, z: -5 }), run = w.add('treadmill', { x: 5, y: 0, z: -5 }); assert.ok(tub.def.bathes); for (const [verb, thing] of [...Object.keys(VERBS).filter(v => v !== 'play').map(v => [v, { relax: tub, exercise: run }[v] ?? t]), ...['billiard_table', 'dartboard', 'chess_set'].map(k => ['play', w.add(k, { x: 1, y: 1, z: -5 })])]) { const was = c.started; s.event({ kind: 'uses', thing, at: t.pos, room: t.room, who: target, verb, loud: 0, cause: null }); assert.ok(c.started > was, `${verb} is silent`); c.advance(9); }
+});
+
+test('an avalanche, a slide with a place and no object, is a long rumble and not sliding furniture', async () => {
+  const lasts = async thing => { const [s, c] = await begin(); s.view = look({ x: 3, y: 2, z: 6 }); const old = new Set(c.running); s.event({ kind: 'slide', thing, at: { x: 10, y: 20, z: 30 }, room: null, loud: 1.5, cause: null }); const mine = [...c.running].filter(n => !old.has(n)); assert.ok(mine.length); return Math.max(...mine.map(n => n.end)); }, w = new World(); w.addRoom({ id: 'hall', min: { x: -4, y: 0, z: -14 }, max: { x: 11, y: 9, z: 0 } });
+  assert.ok(await lasts(null) > 5); assert.ok(await lasts(w.add('grand_piano', { x: 3, y: 0, z: -5 })) < 2);
+});
+
+test('sounds sit where they happen, dull through the glass and clear under the scope', async () => {
+  const [s] = await begin(), hall = { x: 3, y: 2, z: -5 }, bar = { x: 16, y: 2, z: -5 }, west = { x: -35, y: 2, z: -5 }; s.view = look(hall);
+  assert.ok(s.hear(west, true).pan < -0.5); assert.ok(s.hear(bar, true).pan > 0.2); assert.ok(Math.abs(s.hear(hall, true).pan) < 0.02); assert.ok(s.hear(hall, true).cutoff < s.hear({ x: 3, y: 2, z: 6 }, false).cutoff / 2); const plain = s.hear(hall, true);
+  s.view = look(hall, 8); const on = s.hear(hall, true), off = s.hear(west, true); assert.ok(on.cutoff > plain.cutoff * 4 && on.gain > plain.gain * 2); assert.ok(off.cutoff <= plain.cutoff * 1.05 && off.gain <= plain.gain * 1.05); assert.ok(off.pan < -0.8);
+});
+
+test('music comes from the thing that plays it, and stops when that thing is shot', async () => {
+  const [s] = await begin(), w = new World(); w.addRoom({ id: 'hall', min: { x: -4, y: 0, z: -14 }, max: { x: 11, y: 9, z: 0 } }); const horn = w.add('gramophone', { x: 0, y: 0, z: -4 }), stack = w.add('speaker_stack', { x: 6, y: 0, z: -4 }), playing = t => s.life.on.has(`m${t.id}`);
+  tick(s, w, 1); assert.ok(playing(stack)); assert.ok(!playing(horn)); w.shoot(stack, 'cone'); tick(s, w, 1); assert.ok(playing(stack) === false); fire(w, 'thumb', { thing: horn, at: horn.pos }); tick(s, w, 1); assert.ok(playing(horn)); w.shoot(horn, 'horn'); tick(s, w, 1); assert.ok(!playing(horn));
+});
+
+test('water through a ceiling plinks at the pace of the leak, and only close to the crosshair', async () => {
+  const plinks = async (rate, aim) => { const [s, c] = await begin(), w = new World(); w.addRoom({ id: 'hall', min: { x: -4, y: 0, z: -14 }, max: { x: 11, y: 9, z: 0 } }); const room = w.rooms.get('hall'); let n = 0; const drops = s.synth.drops.bind(s.synth); s.synth.drops = (...a) => { n++; drops(...a); }; for (let t = 0; t < 12; t += 0.1) { w.drips = [{ at: { x: 3, y: 9, z: -5 }, room, fluid: 'water', rate, puddle: null, event: null }]; s.update({ view: look(aim, 8), world: w, wind: 0.4, rate: 1 }); c.advance(0.1); } return n; };
+  const slow = await plinks(0.02, { x: 3, y: 0, z: -5 }), fast = await plinks(1.25, { x: 3, y: 0, z: -5 }); assert.ok(slow >= 6 && slow <= 22, `${slow} slow`); assert.ok(fast > slow * 3, `${fast} fast`); assert.equal(await plinks(1.25, { x: -35, y: 0, z: -5 }), 0);
+});
+
+test('nothing from the first contract is still running after the second begins', async () => {
+  const [s, c] = await begin(), fixed = c.running.size, bare = c.nodes.size, shootUp = w => { const all = [...w.things.values()].filter(t => !t.gone); for (let i = 0; i < 40; i++) { const t = all[(i * 37) % all.length], p = Object.keys(t.parts); if (!t.gone) w.shoot(t, p[i % p.length]); tick(s, w, 0.4, look(t.pos, i % 2 ? 8 : 1)); } };
+  const one = buildWorld(makeContract(7)).world; shootUp(one); assert.ok(c.running.size > fixed); const mine = [...s.life.on.values()].map(v => v.source ?? v.bend); assert.ok(mine.length > 2);
+  const two = buildWorld(makeContract(8)).world; tick(s, two, 0.6); for (const n of mine) assert.ok(!c.running.has(n), 'a sound from the first contract is still running'); shootUp(two); assert.ok(c.running.size < 440, `${c.running.size} voices at once`);
+  s.update({ view: look({ x: 0, y: 0, z: 0 }), world: null }); c.advance(20); assert.equal(c.running.size, fixed); assert.equal(c.nodes.size, bare);
+});
+
+test('leaving the page silences everything, and coming back never starts sound before the first click', async () => {
+  const flip = hidden => { page.hidden = hidden; page.dispatchEvent(new Event('visibilitychange')); }; FakeContext.last = null; new Sound(); flip(true); flip(false); assert.equal(FakeContext.last, null); const [, c] = await begin(); flip(true); assert.equal(c.asleep, true); flip(false); assert.equal(c.asleep, false);
+});
+
+test('looped textures are finite, level and join without a click', () => {
+  assert.deepEqual(Object.keys(SETS).sort(), Object.keys(LOOPS).sort());
+  for (const name of ['talk', 'fire', 'water', 'blow', 'motor', 'buzz', 'alarm', 'air']) { const d = bake(name); let top = 0, step = 0; for (let i = 1; i < d.length; i++) { top = Math.max(top, Math.abs(d[i])); step = Math.max(step, Math.abs(d[i] - d[i - 1])); } assert.ok(Number.isFinite(top) && top > 0.05 && top <= 1, name); assert.ok(Math.abs(d[0] - d.at(-1)) <= step * 1.01, `${name} clicks at the join`); }
+});

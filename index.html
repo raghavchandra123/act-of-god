@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Act of God</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<canvas></canvas>
+<div id="hud" hidden></div>
+<div id="desk" hidden></div>
+<div id="loading" role="status">Opening the file</div>
+<script>
+const stuck = () => { const l = document.getElementById('loading'); if (!l.classList.contains('gone')) l.textContent = 'The hotel would not open. Reload the page to try again, or use another browser if it keeps happening.'; };
+addEventListener('error', stuck, true); addEventListener('unhandledrejection', stuck);
+</script>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

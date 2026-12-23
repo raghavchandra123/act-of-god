@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeContract, buildWorld } from '../src/sim/contract.js';
+import { ROOMS } from '../src/sim/hotel.js';
+import { DT, rng } from '../src/sim/world.js';
+
+const bare = () => { const c = makeContract(7), b = buildWorld({ ...c, placements: [], guests: [], staff: [], grudges: [], evening: { ...c.evening, owners: [] } }); b.world.timers = []; return b; }, empty = () => bare().world, inside = (r, x, z, pad = 0) => x >= r.min.x - pad && x <= r.max.x + pad && z >= r.min.z - pad && z <= r.max.z + pad;
+const adrift = (w, p) => !p.dead && !p.falling && !p.trapped && !p.onStairs && p.using?.thing.ride?.rider !== p && Math.min(...ROOMS.filter(r => inside(r, p.pos.x, p.pos.z, 0.1)).map(r => Math.abs(r.min.y - p.pos.y))) > 0.05;
+const walk = (seed, seconds, disturb = null) => { const { world: w } = buildWorld(makeContract(seed)), r = rng(seed); for (let i = 0; i < seconds * 60; i++) { w.time += DT; w.crowd.step(DT); for (const p of w.people) { if (adrift(w, p)) { const at = `seed ${seed} at ${w.time.toFixed(1)} s: ${p.role} in the ${p.room.id} at height ${p.pos.y.toFixed(2)}`; w.physics.free(); return at; } if (disturb) disturb(w, p, r); } } w.physics.free(); return null; };
+
+test('standing on a floor puts you in the room that has that floor, for every room and balcony', () => {
+  const w = empty(); for (const r of ROOMS) for (let i = 1; i < 12; i++) for (let k = 1; k < 12; k++) { const x = r.min.x + (r.max.x - r.min.x) * i / 12, z = r.min.z + (r.max.z - r.min.z) * k / 12, over = ROOMS.find(o => o.balcony && o !== r && inside(o, x, z)); for (const up of [-0.05, -1e-6, 0, 1e-6, 0.4, 1.7, r.max.y - r.min.y - 0.2]) { const y = r.min.y + up; if (over && y > over.min.y - 0.6) continue; assert.equal(w.roomAt({ x, y, z })?.id, r.id, `${r.id} at ${x.toFixed(1)}, ${y.toFixed(2)}, ${z.toFixed(1)}`); } }
+});
+test('something inside the floor between two storeys belongs to the nearer one', () => { const w = empty(); for (const [up, down, x] of [['library', 'kitchen', -24], ['suite_w', 'dining', -11], ['suite_e', 'bar', 16], ['suite_r', 'spa', 28]]) { assert.equal(w.roomAt({ x, y: 4.95, z: -6 }).id, up); assert.equal(w.roomAt({ x, y: 4.5, z: -6 }).id, down); } });
+test('every object is found in the room it was placed in, roofs and balconies included', () => { for (let s = 1; s <= 40; s++) { const { world: w } = buildWorld(makeContract(s)); for (const t of w.things.values()) if (!t.def.drops_down) assert.equal(w.roomAt(t.pos)?.id, t.room.id, `seed ${s}: ${t.type} at ${t.pos.x.toFixed(1)}, ${t.pos.y.toFixed(2)}, ${t.pos.z.toFixed(1)}`); w.physics.free(); } });
+test('nobody off the stairs is ever between floors, in 40 hotels', () => { const bad = []; for (let s = 1; s <= 40; s++) { const b = walk(s, 60); if (b) bad.push(b); } assert.deepEqual(bad, []); });
+test('changing your mind halfway up the stairs does not drop you through them', () => { const bad = []; for (let s = 1; s <= 12; s++) { const b = walk(s, 40, (w, p, r) => { if (p.onStairs && p.able && r() < 0.02) r() < 0.3 ? p.leave() : p.goTo({ x: 3, y: 0, z: 8 }); }); if (b) bad.push(b); } assert.deepEqual(bad, []); });
+test('falling off a balcony lands you on the terrace, not in the room underneath', () => { const { world: w, target: p } = bare(); for (const [x, id] of [[-10, 'balcony_w'], [16, 'balcony_e'], [28, 'balcony_r']]) { p.dead = null; p.down = 0; p.pos = { x, y: 5, z: 1.9 }; p.room = w.rooms.get(id); p.fall(null); assert.equal(p.room.id, 'terrace'); assert.ok(p.pos.z > 2 && p.pos.y === 0); assert.equal(p.dead?.how, 'fell'); } });
