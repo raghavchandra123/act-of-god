@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { MATERIALS } from '../../sim/materials.js';
+import { flight } from '../../sim/falls.js';
 
 export const SPARK_AT = 0.12;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), abs = Math.abs;
 
 export const spread = (r, want, dt) => want >= r ? Math.min(want, r + dt * (1.5 + 3.2 * (want - r))) : Math.max(want, r - dt * (0.15 + 2 * (r - want)));
-export const flight = (drop, rise) => drop <= 0 ? 0 : (rise + Math.sqrt(rise * rise + 19.62 * drop)) / 9.81;
+export { flight };
 
 const POUR = { water: { low: 0, high: 1, last: 0.10 }, oil: { low: 0.45, high: 0.62, last: 0.80 }, cheese: { low: 0.35, high: 0.30, last: 0.05, thick: true }, chocolate: { low: 0.35, high: 0.34, last: 0.05, thick: true }, mud: { low: 0.15, high: 0.50, last: 0.08, thick: true } };
 export function toward(lamps, p) { let best = 0, d = { x: 0, z: 0 }; for (const l of lamps) { const x = l.x - p.x, z = l.z - p.z, n = Math.hypot(x, z), k = l.power / (1 + n * n + (l.y - p.y) ** 2); if (k > best && n > 0.01) { best = k; d = { x: x / n, z: z / n }; } } return d; }
@@ -57,7 +58,7 @@ export function clearRun(p, d, room) {
 
 export const dustOf = t => !t || Object.values(t.parts).some(p => MATERIALS[p.material].becomes) ? 'snow' : 'dust';
 
-const MARK = { wood: 'walnut oak ebony pine panel timber timber_light parquet cedar bread cheese choc', metal: 'gold brass iron steel chrome copper paint_red paint_green paint_navy paint_cream', plaster: 'plaster damask_green damask_red damask_blue damask_gold ceiling stucco panel_white wax paper', stone: 'marble stone porcelain cobalt checker tile slab rubble slate flag bone white', snow: 'snow', cloth: 'red velvet green navy linen cream leather black rubber leaf needle petal fur canvas meat pink lime orange wine amber carpet carpet_blue', ice: 'ice', glass: 'glass crystal mirror bulb screen ember bottle pane readout led tube_red tube_amber tube_green tube_blue neon uv' };
+const MARK = { wood: 'walnut oak ebony pine panel timber timber_light parquet cedar bread cheese choc', metal: 'gold brass iron steel chrome copper paint_red paint_green paint_navy paint_cream', plaster: 'plaster damask_green damask_red damask_blue damask_gold ceiling stucco panel_white wax paper', stone: 'marble stone porcelain cobalt checker tile slab rubble slate flag bone white', snow: 'snow', cloth: 'red velvet green navy linen cream leather black rubber leaf needle petal fur canvas meat pink lime orange wine amber carpet carpet_blue wool', ice: 'ice', glass: 'glass crystal mirror bulb screen ember bottle pane readout led tube_red tube_amber tube_green tube_blue neon uv' };
 const MARKS = new Map(Object.entries(MARK).flatMap(([mark, names]) => names.split(' ').map(n => [n, mark])));
 export function markOf(surface) { const m = MARKS.get(surface); if (!m) throw new Error(`No bullet mark for ${surface}`); return m; }
 

@@ -34,7 +34,7 @@ function hold(w, t, o) { w.settle(t); t.within = o; t.body.setBodyType(RAPIER.Ri
 function free(w, t) { t.within = null; if (t.gone) return; t.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); w.settle(t); }
 
 function wet(w, t, o, e) {
-  if (!filled(o)) return; const f = o.fluid, p = t.def.power; t.temp += (o.fluidTemp - t.temp) * 0.5; if (!f.puts_out) return;
+  if (!filled(o)) return; const f = o.fluid, p = t.def.power; t.cool(o.fluidTemp, 0.5); if (!f.puts_out) return;
   if (p?.watts > 0 && !t.cut && f.conducts > 0.5 && w.circuits.get(t.room.circuit).on) t.on = true; soak(w, t, 1, e);
 }
 

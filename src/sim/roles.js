@@ -5,6 +5,7 @@ import { plunge, shed } from './bits.js';
 import { PUBLIC_ROLES, animate, drift } from './habits-public.js';
 import { BACKROOM_ROLES } from './habits-backrooms.js';
 import { ROLES_OUTSIDE } from './habits-outside.js';
+import { giveWay } from './stools.js';
 
 const mat = part => MATERIALS[part.material];
 const back = d => ({ x: -d.x, y: Math.abs(d.y) + 0.4, z: -d.z });
@@ -116,7 +117,7 @@ export const ROLES = {
     if (t.def.carries && t.def.mount === 'cable' && t.has('brake')) { t.jammed = true; return w.emit('stuck', { thing: t, caught: true, loud: 0.6, cause: e }); }
     if (t.fixed && t.def.mount === 'wall') for (const q of Object.values(t.parts)) if (q.role === 'cable' && !q.broken) ROLES.cable(w, t, q, { ...c, cause: e });
     if (t.fixed && t.def.mount !== 'bolted') return w.release(t, e, 'fall');
-    const to = lean(t, p, c.dir); Object.assign(e, { toward: to.unit, walled: to.wall && to.front, front: to.front }); return w.topple(t, to.dir, e);
+    const to = lean(t, p, c.dir); Object.assign(e, { toward: to.unit, walled: to.wall && to.front, front: to.front }); if (t.def.seats) giveWay(w, t, to.dir, e); return w.topple(t, to.dir, e);
   },
 
   vessel(w, t, p, c) {
@@ -160,7 +161,7 @@ export const ROLES = {
     const loose = ['wax', 'plant', 'wood', 'stone'].includes(p.material), q = t.pos;
     if (loose) {
       const e = w.emit('embers', { thing: t, loud: 0.2, cause: c.cause }), n = Math.hypot(c.dir.x, c.dir.z) || 1, reach = t.half.x + 0.45; if (p.material === 'wax') { p.broken = true; t.lit = false; }
-      w.embers.push({ at: { x: q.x + c.dir.x / n * reach, y: q.y - t.half.y + 0.05, z: q.z + c.dir.z / n * reach }, r: 0.6, heat: 200, left: 7, loose: true, cause: e }); return e;
+      w.embers.push({ at: { x: q.x + c.dir.x / n * reach, y: q.y - t.half.y + 0.05, z: q.z + c.dir.z / n * reach }, r: 0.6, heat: 200, left: 7, loose: true, tiny: ['wax', 'plant'].includes(p.material), cause: e }); return e;
     }
     t.lit = false; p.broken = true; const e = w.emit('flame_out', { thing: t, loud: 0.2, cause: c.cause });
     if (t.def.holds?.fluid === 'gas') { t.leak = t.litres / 60; t.leakCause = w.emit('leak', { thing: t, fluid: 'gas', cause: e }); } return e;

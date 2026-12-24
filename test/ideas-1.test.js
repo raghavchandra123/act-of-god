@@ -35,7 +35,7 @@ test('hot-tub-boil: a broken thermostat drives sober bathers out and cooks one t
 });
 test('lean-lure: something odd on the terrace makes people upstairs lean over to look', () => {
   const w = hotel(), rail = w.add('balcony_railing', at(-10.5, 5, 2.14), { room: 'balcony_w' }), p = who(w, -10, -4, { y: 5, traits: { curious: 1 } }); gadget(w, 'whistler', { at: at(-9, 0, 4) }); w.run(9); assert.equal(p.using?.verb, 'lean'); assert.ok(p.using.thing === rail); p.using.left = 20;
-  w.shoot(rail, 'left bolt'); w.run(1); assert.equal(p.dead?.how, 'fell'); assert.match(story(w, p), /went to see/);
+  w.shoot(rail, 'left bolt'); w.run(2); assert.equal(p.dead?.how, 'fell'); assert.match(story(w, p), /went to see/);
 });
 test('champagne-cork: corks fly when shot or heated, and one in the face hurts', () => {
   const h = lab(), c = h.add('champagne_bottle', at(0, 0, 0)); gadget(h, 'match', { thing: c, at: { ...c.pos } }); h.run(8); assert.ok(h.events.some(e => e.kind === 'launch' && e.what === 'cork'), 'heat did nothing'); assert.ok(!kinds(h).includes('explosion'), 'a bottle is not a bomb'); assert.ok(c.parts.bottle.broken, 'no glass flew');

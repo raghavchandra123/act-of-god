@@ -4,7 +4,7 @@ import { check, moves, PULL } from './gadgets.js';
 import { limit, pulled } from './dangers.js';
 import { rules } from './hazards.js';
 
-const LONGEST = 330, GALLOP = 600, NOSE = 1.4, REACH = 17, STILL = 0.15, HEAD = 1.7, TREMOR = 0.15, NEAR = 1, FRESH = 1.2, TOUCHES = 0.2, TWINS = new Set(['drag', 'whip']), STATE = ['yaw', 'turn', 'berth', 'weak', 'rolling', 'litres', 'fluidTemp', 'temp', 'frozen', 'open', 'shut', 'jammed', 'speed', 'reach', 'askew', 'fled', 'strained'];
+const LONGEST = 330, GALLOP = 600, NOSE = 1.4, REACH = 17, STILL = 0.15, HEAD = 1.7, TREMOR = 0.15, NEAR = 1, FRESH = 1.2, TOUCHES = 0.2, TWINS = new Set(['drag', 'whip']), STATE = ['yaw', 'turn', 'berth', 'weak', 'rolling', 'litres', 'fluidTemp', 'temp', 'spot', 'frozen', 'open', 'shut', 'jammed', 'speed', 'reach', 'askew', 'fled', 'strained'];
 const level = (a, b) => { const n = flat(a, b); return n > 0.01 ? { x: (b.x - a.x) / n, z: (b.z - a.z) / n } : null; }, along = (from, to, d) => (to.x - from.x) * d.x + (to.z - from.z) * d.z;
 const tip = (t, d) => t.nearest({ x: t.pos.x + d.x * 99, y: t.pos.y, z: t.pos.z + d.z * 99 }), low = (t, floor) => t.nearest({ ...t.pos, y: -999 }).y - floor < HEAD, at = t => ({ at: { ...t.pos }, turn: t.body.rotation(), half: { ...t.half } });
 

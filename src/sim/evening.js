@@ -168,7 +168,7 @@ class Programme {
   get first() { return this.p.name.split(' ')[0]; }
   act() {
     const { w, p, stop: s } = this; if (s.kind === 'linger') { if (p.room.id === s.room) this.here ??= w.time; if (this.uses < s.uses && w.time - (this.here ?? w.time) < 60 && w.time - this.since < 110) return this.near(); this.next(); return this.stop.kind !== 'linger'; } if (s.kind === 'trance') return this.walk(w.rooms.get(s.room));
-    if (this.done || this.tries > 3) { this.step++; this.tries = 0; this.done = false; } const q = this.E.habits[s.habit].steps[this.step]; if (!q) return this.again(); const thing = this.things[q.thing]; this.tries++; if (thing.gone || thing.burning || spent(thing, q.verb)) { this.tries = 9; return true; } this.want = { thing, verb: q.verb, hold: q.hold }; p.idle = 1 + this.r() * 1.5; p.goUse(thing, q.verb); return false;
+    if (this.done || this.tries > 3) { this.step++; this.tries = 0; this.done = false; } const q = this.E.habits[s.habit].steps[this.step]; if (!q) return this.again(); const thing = this.things[q.thing]; this.tries++; if (thing.gone || thing.burning || spent(thing, q.verb) || p.sore(thing, q.verb)) { this.tries = 9; return true; } this.want = { thing, verb: q.verb, hold: q.hold }; p.idle = 1 + this.r() * 1.5; p.goUse(thing, q.verb); return false;
   }
   walk(o) { const { w, p, r } = this, { curious, nervous } = p.traits, at = (a, b, k) => a + (b - a) * (k + r() * 0.3); this.trance = { traits: { curious, nervous }, until: w.time + 80 }; Object.assign(p.traits, { curious: 0, nervous: 0 }); p.goTo({ x: at(o.min.x, o.max.x, 0.35), y: o.min.y, z: at(o.min.z, o.max.z, 0.4) }, { then: () => { p.idle = 15; if (this.trance) this.trance.until = w.time + 14; } }); return false; }
 

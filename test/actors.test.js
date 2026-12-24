@@ -15,6 +15,7 @@ import { World, DT } from '../src/sim/world.js';
 import { Person } from '../src/sim/person.js';
 import { THINGS } from '../src/sim/things.js';
 import { trap, HOLD } from '../src/sim/uses.js';
+import { makeBeds } from '../src/sim/habits-backrooms.js';
 import { shove } from '../src/sim/quarrel.js';
 import { CAUSES } from '../src/play/career.js';
 import { DEATHS } from './deaths.js';
@@ -52,10 +53,10 @@ test('every verb, reaction and death the game can produce has a pose', () => {
   const sim = readdirSync('src/sim').filter(f => f.endsWith('.js')).map(f => readFileSync(`src/sim/${f}`, 'utf8')).join('\n'), causes = new Set([...sim.matchAll(/die\(([^;]{0,60})/g)].flatMap(m => [...m[1].split(',')[0].matchAll(/'([^']+)'/g)].map(x => x[1])).filter(c => c !== 'lift')); assert.ok(causes.size > 12, `${[...causes]}`);
   for (const c of [...causes, 'trampled', 'stabbed', 'struck', 'explosion', 'shot by a guard']) { assert.ok(Object.keys(DEATH).some(k => c.startsWith(k)), `no death for ${c}`); const d = deathFor(c); if (d.pose) assert.ok(POSES[d.pose], c); }
 });
-test('every prop a pose asks for exists', () => { const c = { seat: 0.5, water: 0.6, top: 0.9, work: 0.9, gap: 0.3, quirk: 0.5, since: 0.2, short: 0.5, far: 0.3, left: 2, whole: 3, side: 1, sill: { y: 0.99, z: 0.62 }, pane: { gap: 0.46 }, bang: 1, hole: [1.2, 0.5], bore: 1.28, ahead: -1, aside: 0, glass: true }; for (const n in POSES) for (let t = 0; t < 8; t += 0.4) { const o = POSES[n](t, c); for (const k of [o.prop, o.propL]) if (k) { assert.ok(PROPS.includes(k), k); assert.ok(createProp(k)); } } });
+test('every prop a pose asks for exists', () => { const c = { seat: 0.5, water: 0.6, top: 0.9, work: 0.9, gap: 0.3, quirk: 0.5, since: 0.2, short: 0.5, far: 0.3, left: 2, whole: 3, side: 1, sill: { y: 0.99, z: 0.62 }, pane: { gap: 0.46 }, bang: 1, hole: [1.2, 0.5], bore: 1.28, ahead: -1, aside: 0, fall: { tip: 1, gone: 0.4, whole: 1, ahead: 1, rail: 0, over: 0, edge: 0, up: 0 }, thrown: true, arm: { t: -0.2, heavy: true, at: [-0.2, 0.9, 0.5], long: 0.27, gap: 0.8, high: 1.76, fast: false }, glass: true }; for (const n in POSES) for (let t = 0; t < 8; t += 0.4) { const o = POSES[n](t, c); for (const k of [o.prop, o.propL]) if (k) { assert.ok(PROPS.includes(k), k); assert.ok(createProp(k)); } } });
 
 test('ten seconds of every pose never breaks a bone', () => {
-  const look = castFor({ name: 'Zadie Mirza' }).look; for (const b of ['man_broad', 'woman_long']) for (const n in POSES) { const h = createHuman(b, look, 1), a = new HumanAnimator(h, { r: () => 0.4 }); a.pose = n; Object.assign(a.ctx, { seat: 0.5, water: 0.6, top: 0.9, work: 0.6, gap: 0.3, since: 0.2, short: 0.5, far: 0.3, left: 2, whole: 3, side: 1, sill: { y: 0.99, z: 0.62 }, pane: { gap: 0.46 }, bang: 1, hole: [1.2, 0.5], bore: 1.28, ahead: -1, aside: 0 }); for (let i = 0; i < 600; i++) { a.update(DT, 0); if (i % 60 === 0) sound(h, `${b} ${n}`); } sound(h, `${b} ${n}`); }
+  const look = castFor({ name: 'Zadie Mirza' }).look; for (const b of ['man_broad', 'woman_long']) for (const n in POSES) { const h = createHuman(b, look, 1), a = new HumanAnimator(h, { r: () => 0.4 }); a.pose = n; Object.assign(a.ctx, { seat: 0.5, water: 0.6, top: 0.9, work: 0.6, gap: 0.3, since: 0.2, short: 0.5, far: 0.3, left: 2, whole: 3, side: 1, sill: { y: 0.99, z: 0.62 }, pane: { gap: 0.46 }, bang: 1, hole: [1.2, 0.5], bore: 1.28, ahead: -1, aside: 0, fall: { tip: 1, gone: 0.4, whole: 1, ahead: 1, rail: 0, over: 0, edge: 0, up: 0 }, thrown: true, arm: { t: -0.2, heavy: true, at: [-0.2, 0.9, 0.5], long: 0.27, gap: 0.8, high: 1.76, fast: false } }); for (let i = 0; i < 600; i++) { a.update(DT, 0); if (i % 60 === 0) sound(h, `${b} ${n}`); } sound(h, `${b} ${n}`); }
 });
 test('feet stay within 3 cm of the floor when standing, walking and running', () => {
   for (const [name, role] of [['Tobias Quill', 'guest'], ['Zadie Mirza', 'guest'], ['Hester Brandt', 'guest'], ['Anton Drax', 'chef'], ['Mei Ashdown', 'cleaner']]) for (const mode of ['stand', 'walk', 'run']) {
@@ -165,6 +166,15 @@ test('the piano is played sitting on a stool, with hands over the keys', () => {
 test('the cello is bowed, and nothing else is bowed without a violin', () => {
   const u = using('cello', 'play'); assert.ok(u.a.props.bow?.visible && u.a.props.stool?.visible); assert.ok(!u.a.props.violin?.visible); const bow = u.a.props.bow, tip = new THREE.Vector3(0, 0, 0.6).applyMatrix4(bow.matrixWorld), heel = bow.getWorldPosition(new THREE.Vector3()), line = new THREE.Line3(heel, tip), string = new THREE.Vector3(0.02, 0.56, 0.375).multiplyScalar(1).applyMatrix4(u.a.root.matrixWorld); assert.ok(line.closestPointToPoint(string, true, new THREE.Vector3()).distanceTo(string) < 0.02, 'the bow misses the strings');
 });
+test('whoever sleeps under a blanket is a shape in it from the chest to the feet, alive or dead, and leaves no shape behind', () => {
+  for (const name of ['Tobias Quill', 'Zadie Quill', 'Mei Quill']) for (const how of ['electrocuted', 'burned', 'crushed']) {
+    const w = lab(), bed = w.add('four_poster_bed', { x: 0, y: 0, z: 0 }, { room: 'lab' }), t = w.add('electric_blanket', { x: 0.07, y: 0.675, z: 0.24 }, { room: 'lab' }); makeBeds(w); const c = cast(w, 0, { at: { x: 0, y: 0, z: 1.6 }, name }), at = n => c.a.human.bones[n].getWorldPosition(new THREE.Vector3()), shape = () => bulgesUnder([c.a])?.get(t.id) ?? []; play(w, [c], 0.2); assert.equal(shape().length, 0); c.p.use(bed, 'sleep'); play(w, [c], 3);
+    const under = when => { c.a.root.updateMatrixWorld(true); const all = shape(); assert.ok(all.length >= 6, `${name} ${when}: ${all.length} shapes`); for (const n of ['hips', 'chest', 'shinL', 'shinR', 'footL', 'footR']) assert.ok(all.some(b => Math.hypot(b.x - at(n).x, b.z - at(n).z) < 0.12 && b.y + b.r > at(n).y + 0.03), `${name} ${when}: ${n} shows`); assert.ok(at('head').z < t.pos.z - t.half.z + 0.12 || Math.abs(at('head').x - t.pos.x) > t.half.x, `${name} ${when}: the head is out`); const lift = b => { const s = Math.min(1, Math.max(0, (Math.hypot(b.x - 0.43, b.z - 0.76) - b.r * 0.5) / b.wide)); return (b.y + b.r + 0.04 - 0.68) * (1 - s * s * (3 - 2 * s)); }; assert.ok(when !== 'asleep' || Math.max(...all.map(lift)) < 0.03, `${name} ${when}: the dial is under ${(Math.max(...all.map(lift)) * 100).toFixed(1)} cm of cloth`); };
+    under('asleep'); c.p.die(how, null); play(w, [c], 4); under(how);
+  }
+  const w = lab(), bed = w.add('four_poster_bed', { x: 0, y: 0, z: 0 }, { room: 'lab' }), t = w.add('electric_blanket', { x: 0.07, y: 0.675, z: 0.24 }, { room: 'lab' }); makeBeds(w); const c = cast(w, 0, { at: { x: 0, y: 0, z: 1.6 } }); c.p.use(bed, 'sleep'); play(w, [c], 3); assert.ok(bulgesUnder([c.a]).has(t.id)); c.p.leave(); play(w, [c], 2); assert.equal(bulgesUnder([c.a]), null);
+});
+
 test('resting hands lie palm down on the lap, and folded hands face the belly', () => {
   const c = using('leather_armchair', 'sit'); for (const s of ['L', 'R']) { assert.ok(c.down(s) < -0.6, `${s} palm ${c.down(s).toFixed(2)}`); const h = c.at(`hand${s}`), hip = c.at('hips'); assert.ok(h.y > hip.y && h.y < hip.y + 0.2, `${s} hand ${(h.y - hip.y).toFixed(2)} above the hips`); }
   const b = using('four_poster_bed', 'sleep'), chest = b.at('chest'); for (const s of ['L', 'R']) assert.ok(b.at(`hand${s}`).y < chest.y + 0.30, `${s} hand sticks up`);

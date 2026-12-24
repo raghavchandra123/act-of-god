@@ -1,6 +1,6 @@
 const G = 9.81, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), DOWN = { x: 0, y: -1, z: 0 };
 const place = (r, x, z) => ({ x: clamp(x, r.min.x + 0.15, r.max.x - 0.15), y: r.min.y, z: clamp(z, r.min.z + 0.15, r.max.z - 0.15) }), fallTime = (from, to) => Math.sqrt(2 * Math.max(from.y - to.y, 0.05) / G);
-const turned = ({ x, y, z, w }, v) => { const a = 2 * (y * v.z - z * v.y), b = 2 * (z * v.x - x * v.z), c = 2 * (x * v.y - y * v.x); return { x: v.x + w * a + y * c - z * b, y: v.y + w * b + z * a - x * c, z: v.z + w * c + x * b - y * a }; };
+export const turned = ({ x, y, z, w }, v) => { const a = 2 * (y * v.z - z * v.y), b = 2 * (z * v.x - x * v.z), c = 2 * (x * v.y - y * v.x); return { x: v.x + w * a + y * c - z * b, y: v.y + w * b + z * a - x * c, z: v.z + w * c + x * b - y * a }; };
 
 function bit(w, t) {
   const a = w.random() * 2 * Math.PI, up = 0.2 + w.random() * 0.6, k = 1 - up * 0.7, o = turned(t.body.rotation(), { x: Math.sin(a) * t.half.x * k, y: (up * 2 - 1) * t.half.y, z: Math.cos(a) * t.half.z * k }), c = t.pos, r = t.room, from = { x: c.x + o.x, y: Math.max(c.y + o.y, r.min.y + 0.05), z: c.z + o.z };

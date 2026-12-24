@@ -1,13 +1,14 @@
 import { Synth, clamp, any } from './sound/synth.js';
 import { RATE } from './sound/loops.js';
 import { Life } from './sound/life.js';
+import { lullFor } from './sound/perils.js';
 import { HEARD, LEVEL, SILENT, CLOSE, VITAL, CUES, ECHO, FACADE, sideRow, anything, fired } from './sound/events.js';
 
-const FAR = 105, fade = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }, middle = r => ({ x: (r.min.x + r.max.x) / 2, y: r.min.y + 1.5, z: (r.min.z + r.max.z) / 2 });
+const LIFTS = 1.2, FAR = 105, fade = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }, middle = r => ({ x: (r.min.x + r.max.x) / 2, y: r.min.y + 1.5, z: (r.min.z + r.max.z) / 2 });
 let baked = null; const textures = () => (baked ??= new Promise((ok, no) => { const w = new Worker(new URL('./sound/worker.js', import.meta.url), { type: 'module' }), all = new Map(); w.onerror = no; w.onmessage = ({ data }) => { if (!data.done) return void all.set(data.name, data.samples); w.terminate(); ok(all); }; }));
 
 export class Sound {
-  constructor() { this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; }
+  constructor() { this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; this.lifted = new WeakMap(); }
 
   start() {
     if (this.ctx) return void this.ctx.resume(); const c = (this.ctx = new AudioContext()), limit = c.createDynamicsCompressor(), half = c.createGain(), clip = c.createWaveShaper(); this.synth = new Synth(c); this.out = c.createGain(); this.out.gain.value = this.volume;
@@ -34,14 +35,15 @@ export class Sound {
 
   update({ view, world, music = true, wind = 0.4, rate = 1, muted = false }) {
     this.view = view; this.rate = rate; const c = this.ctx; if (!c) return; if (world !== this.world) { this.world = world; this.life.clear(); this.last.clear(); }
-    this.out.gain.setTargetAtTime(muted ? 0 : this.volume, c.currentTime, 0.1); this.life.update(world, view, { wind, rate, music });
+    this.out.gain.setTargetAtTime(muted ? 0 : this.volume, c.currentTime, 0.1); this.life.update(world, view, { wind, rate, music }); this.arms(world);
   }
+  arms(w) { for (const a of w?.armed ?? []) { const g = a.wields; if (!g || g.at === null || g.at - w.time > LIFTS || w.time >= g.at || this.lifted.get(g) === g.at) continue; this.lifted.set(g, g.at); this.event({ kind: 'raises', thing: g.thing, part: g.part, armed: g.kind, who: a, with: g.on, at: a.pos, room: a.room, loud: 0.5, cause: null }); } }
 
   event(e) {
     const c = this.ctx; if (!c) return; const { kind, room } = e, k = this.synth, t = c.currentTime; this.life.heard(e, this.world); if (kind === 'gadget') fired(k, this.out, t, e.gadget); const play = HEARD[kind] ?? (e.loud >= 0.25 ? anything : null); if (!play || SILENT.has(kind) || sideRow(e)) return;
     const at = e.at ?? (room && middle(room)), ear = this.hear(at, !FACADE.has(kind) && (room ? !room.outdoors : !!at && at.z < 0)); if (CLOSE.has(kind) && ear.focus < 0.3) return;
     const id = `${kind}:${e.thing?.id ?? ''}:${e.who?.id ?? ''}`, bunch = this.last.get(kind); if (bunch && CUES.has(kind) && t - bunch.at < 1) return; if (t - (this.last.get(id) ?? -9) < 0.09) return; this.last.set(id, t); if (bunch && t - bunch.at < 0.1) { if (++bunch.n > 3) return; } else this.last.set(kind, { at: t, n: 1 }); if (k.live > (VITAL.has(kind) ? 420 : 170)) return;
-    const m = this.crush; m.n = m.n * Math.exp((m.at - t) / 0.15) + 1; m.at = t; const s = this.spot(ear, { echo: ECHO[kind] ?? (room && !room.outdoors ? 0.05 : 0.25) }); play(k, s.in, t + (kind === 'shot' || e.cause?.kind === 'shot' ? 0.09 : 0.005), e, clamp(0.3 + 0.55 * e.loud, 0.3, 1.25) * 10 ** ((LEVEL[kind] ?? 0) / 20) * (this.rate > 2 ? 0.6 : 1) / Math.sqrt(Math.max(1, m.n * 0.5))); if (!s.in.users) s.close();
+    const lull = lullFor(e); if (lull) this.life.lull(lull); const m = this.crush; m.n = m.n * Math.exp((m.at - t) / 0.15) + 1; m.at = t; const s = this.spot(ear, { echo: ECHO[kind] ?? (room && !room.outdoors ? 0.05 : 0.25) }); play(k, s.in, t + (kind === 'shot' || e.cause?.kind === 'shot' ? 0.09 : 0.005), e, clamp(0.3 + 0.55 * e.loud, 0.3, 1.25) * 10 ** ((LEVEL[kind] ?? 0) / 20) * (this.rate > 2 ? 0.6 : 1) / Math.sqrt(Math.max(1, m.n * 0.5))); if (!s.in.users) s.close();
   }
   shatter(material = 'glass', size = 1, delay = 0) { if (this.ctx) this.synth.shatter(this.spot(this.hear(null, false)).in, this.ctx.currentTime + delay, material, size, 0.5); }
 

@@ -5,7 +5,7 @@ import { trap, thrown, spent } from './uses.js';
 import { whenFed } from './mishaps.js';
 import { isWoman } from './names.js';
 import { steps } from './nav.js';
-import { chest } from './seats.js';
+import { chest, spotOn, COVER } from './seats.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -61,12 +61,11 @@ function slam(w, t, cause) {
 function enclose(w, p, t, cause, hidden = false) { p.pos = { x: t.pos.x, y: p.room.min.y, z: t.pos.z }; trap(w, p, t, cause); if (p.trapped) p.trapped.hidden = hidden; }
 function empty(w, t, name, cause) { const j = t.def.jugs[name], side = Object.keys(t.def.jugs).indexOf(name) ? 0.3 : -0.3; return w.pour(j.fluid, j.litres, { x: t.pos.x + side, y: t.pos.y, z: t.pos.z + 0.2 }, t.room.temp, cause, t.room); }
 function drench(w, p, fluid, cause) { if (p.drench?.fluid === fluid) p.drench.left = 45; else p.drench = { fluid, left: 45, cause: w.emit('drenched', { at: p.pos, who: p, fluid, cause }) }; }
-function yelp(w, p, cause) { p.leave(); p.reaction = { kind: 'yelp', left: 1.5 }; w.emit('burnt_hand', { at: p.pos, who: p, loud: 0.6, cause }); }
 
 const FAILS = {
   bursts(w, p, t, e) {
     const hot = t.fluidTemp > 60, wets = t.fluid.puts_out; w.spill(t, t.litres, e); if (wets) for (const o of w.near(t.pos, 0.35, o => o !== t)) soak(w, o, 0.7, e);
-    if (!hot) p.hurt({ energy: 420, how: 'struck', cause: e, thing: t }); else if (helpless(p)) p.die('scalded', e, t); else yelp(w, p, e);
+    if (!hot) p.hurt({ energy: 420, how: 'struck', cause: e, thing: t }); else if (helpless(p)) p.die('scalded', e, t); else p.burn(t, e);
   },
   drenches(w, p, t, e) { t.litres = 0; drench(w, p, t.def.holds.fluid, e); }
 };
@@ -92,8 +91,22 @@ function send(w, t, room, e) {
   if (o) { o.wanted = room.id; c.goUse(o, 'deliver', { why: e }); } else c.goTo({ x: (room.min.x + room.max.x) / 2, y: room.min.y, z: (room.min.z + room.max.z) / 2 }, { why: e });
 }
 
-function solid(w, t) { t.ghost = false; t.resting = null; t.collider.setSensor(false); if (t.fixed) t.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); }
-function ghost(t) { t.ghost = true; t.collider.setSensor(true); t.body.setBodyType(RAPIER.RigidBodyType.Fixed, true); }
+export function solid(w, t) { t.ghost = false; t.resting = null; t.collider.setSensor(false); if (t.fixed) t.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); }
+const heading = t => (t.turn ? 2 * Math.atan2(t.turn.y, t.turn.w) : t.yaw), laid = (bed, t) => ({ ...spotOn({ pos: bed.pos, room: bed.room, yaw: heading(bed) }, COVER), y: bed.pos.y - bed.half.y + BEDS[bed.type] + COVER.up + t.half.y });
+export const coverOf = t => { const c = t.cover; return c && !c.gone && c.resting?.by === t ? c : null; };
+// The bed a blanket covers, or null when it lies anywhere else.
+export const coveredBy = t => (t?.resting && coverOf(t.resting.by) === t ? t.resting.by : null);
+export function makeBeds(w) {
+  for (const t of w.things.values()) { const bed = t.def.covers && others(w, t).find(o => BEDS[o.type] && !o.folded && !coverOf(o) && over(o, t.pos, 0)); if (!bed) continue; ghost(t); bed.cover = t; t.resting = { by: bed }; t.body.setTranslation(laid(bed, t), true); }
+}
+const dropped = ({ by, at }) => by.gone || by.folded || (at ? Math.hypot(...['x', 'y', 'z'].map(k => by.pos[k] - at[k])) > 0.1 : by.up < 0.9);
+// The lead of a blanket from its corner over the edge of the bed to a socket in the wall behind it.
+export function flex(t) {
+  const bed = t.def.covers && coveredBy(t); if (!bed) return null; const r = t.room, on = (x, y, z) => ({ ...spotOn({ pos: bed.pos, room: r, yaw: heading(bed) }, { x, z }), y: bed.pos.y - bed.half.y + y }), h = bed.half, x = bed.pos.x + h.x + 0.14, wall = r.min.z;
+  const way = [on(COVER.x + 0.75, 0.70, COVER.z - 0.62), on(0.96, 0.64, -0.42), on(1.0, 0.03, -0.55), { x, y: r.min.y + 0.03, z: wall + 0.04 }, { x, y: r.min.y + 0.3, z: wall + 0.02 }]; return way.slice(1).map((p, i) => [way[i], p]);
+}
+export function flexes(w) { const out = []; for (const t of w.things.values()) { const way = t.def.covers && flex(t); if (!way) continue; const p = way.at(-1)[1]; out.push(...way, [{ ...p, z: p.z - 0.01 }, { ...p, z: t.room.min.z }, null, 4]); } return out; }
+export function ghost(t) { t.ghost = true; t.collider.setSensor(true); t.body.setBodyType(RAPIER.RigidBodyType.Fixed, true); }
 
 function lift(w, p, t) {
   p.leave(); const ids = t.def.delivers.filter(id => w.rooms.has(id) && id !== t.room.id), to = w.rooms.get(ids.includes(t.wanted) ? t.wanted : ids[Math.floor(w.random() * ids.length)]); t.wanted = null; if (!to) return true;
@@ -103,7 +116,7 @@ const clear = (t, here, by, at) => !here.some(q => q !== by && Math.abs(q.pos.x 
 function berth(w, t, room) {
   const here = [...w.things.values()].filter(o => o !== t && !o.gone && o.room === room), pick = a => a[Math.floor(w.random() * a.length)];
   if (t.def.lands === 'water') { const o = pick(here.filter(o => o.def.bathes && !o.shut)); if (o) return { by: o, at: { x: clamp(o.pos.x + o.half.x + t.half.x + 0.25, room.min.x + 0.6, room.max.x - 0.6), y: room.min.y + t.half.y + 0.01, z: clamp(o.pos.z + o.half.z * 0.6, room.min.z + 0.5, room.max.z - 0.5) } }; }
-  const bed = t.def.lands === 'bed' && pick(here.filter(o => BEDS[o.type] && !o.folded)); if (bed) return { by: bed, bed: true, at: { x: bed.pos.x + (w.random() - 0.5) * bed.half.x * 0.7, y: room.min.y + BEDS[bed.type] + t.half.y, z: bed.pos.z + bed.half.z * (0.35 + w.random() * 0.25) } };
+  const bed = t.def.lands === 'bed' && pick(here.filter(o => BEDS[o.type] && !o.folded)); if (bed) return { by: bed, bed: true, at: { x: bed.pos.x + (w.random() - 0.5) * bed.half.x * 0.7, y: room.min.y + BEDS[bed.type] + t.half.y + (coverOf(bed) ? 0.06 : 0), z: bed.pos.z + bed.half.z * (0.35 + w.random() * 0.25) } };
   const tops = here.filter(o => o.def.supports && !o.def.soft && o.half.x > t.half.x + 0.05 && o.half.z > t.half.z + 0.05 && o.pos.y + o.half.y < room.min.y + 1.4);
   for (let i = 0; i < 12 && tops.length; i++) { const o = pick(tops), at = { x: o.pos.x + (w.random() * 2 - 1) * (o.half.x - t.half.x - 0.05), y: o.pos.y + o.half.y + t.half.y + 0.005, z: o.pos.z + (w.random() * 2 - 1) * (o.half.z - t.half.z - 0.05) }; if (clear(t, here, o, at)) return { by: o, at }; }
   return null;
@@ -152,7 +165,7 @@ export function habit(w, p, dt) {
   if (t.def.mistaken?.verb === v && !u.mistook && u.t > 2.5) { u.mistook = true; MISTAKES[t.def.mistaken.does](w, p, t, w.emit('mixed_up', { thing: t, who: p, loud: 0.1, cause: why(w, t, 'message_changed') })); }
   if (t.set && inBath(u)) { enclose(w, p, t, t.set); return true; }
   if (t.def.bathes && broken(t, 'step')) { p.knock(8, w.emit('missed_step', { thing: t, who: p, loud: 0.5, cause: why(w, t, 'weaken') })); return true; }
-  if (t.overdosed && inBath(u) && u.t > 1.5) { if (helpless(p)) p.die('burned by chemicals', t.overdosed, t); else yelp(w, p, t.overdosed); return true; }
+  if (t.overdosed && inBath(u) && u.t > 1.5) { if (helpless(p)) p.die('burned by chemicals', t.overdosed, t); else p.burn(t, t.overdosed); return true; }
   if (t.fluid?.clings && broken(t, 'vessel') && u.t > 1) drench(w, p, t.def.holds.fluid, why(w, t, 'burst_open'));
   if (v === 'jiggle' && w.powered(t)) { if (broken(t, 'grab') && u.t > 0.7) { p.die('caught in the machinery', why(w, t, 'snagging'), t); return true; } if (t.runaway && (u.shaken = (u.shaken ?? 0) + dt) > 2.5) return thrown(w, p, t, why(w, t, 'speed_up'), 0); }
   return v === 'wash' && t.def.fills ? shower(w, p, t, dt) : false;
@@ -161,7 +174,7 @@ export function habit(w, p, dt) {
 const thief = (w, t) => w.powered(t) && [...w.things.values()].find(o => o !== t && o.leak > 0.2 && o.litres > 0 && o.def.holds?.fluid === 'water' && o.def.mount !== 'table');
 function shower(w, p, t, dt) {
   if (!p.using.inside) { p.using.inside = true; p.pos = { x: t.pos.x, y: p.room.min.y, z: t.pos.z }; }
-  if (t.jammed && t.has('shatter')) { enclose(w, p, t, why(w, t, 'stuck')); return true; }
+  p.wet = { until: w.time + 90, cause: p.using.cause }; if (t.jammed && t.has('shatter')) { enclose(w, p, t, why(w, t, 'stuck')); return true; }
   const o = thief(w, t); if (o) return leap(w, p, t, w.emit('cold_stolen', { thing: t, who: p, loud: 0.2, cause: o.leakCause })); if (t.fluidTemp > 46) return leap(w, p, t, why(w, t, 'runaway'));
   if (t.blocked && (t.depth = (t.depth ?? 0) + dt * 0.1) > 0.4) { t.depth = 0; w.pour('water', 10, { x: t.pos.x, y: t.pos.y, z: t.pos.z + 0.7 }, 36, w.emit('overflows', { thing: t, loud: 0.3, cause: t.blocked }), t.room); } return false;
 }
@@ -194,7 +207,7 @@ function waft(w, t, dt) {
   }
 }
 function stepThing(w, t, dt) {
-  const d = t.def; if (t.resting && (t.resting.by.gone || Math.hypot(...['x', 'y', 'z'].map(k => t.resting.by.pos[k] - t.resting.at[k])) > 0.1)) solid(w, t);
+  const d = t.def; if (t.resting) { if (dropped(t.resting)) solid(w, t); else if (coveredBy(t)) { t.body.setTranslation(laid(t.resting.by, t), true); t.face(heading(t.resting.by)); } }
   if (d.pressurised?.after && t.blocked && w.powered(t) && t.has('pressure') && t.litres > 0) simmer(w, t, dt); if (d.shakes && t.runaway && w.powered(t)) shake(w, t, dt); if (t.wafting && w.powered(t)) waft(w, t, dt);
   if (d.sets && t.runaway && !t.set && t.litres > 40 && t.fluidTemp > d.sets) { t.set = w.emit('sets', { thing: t, loud: 0.1, cause: why(w, t, 'runaway') }); t.jammed = true; }
   if (t.misdosed && !t.carrier) { const o = w.near(t.pos, 1.2, o => o.def.bathes && o.litres > 40 && o.litres < 5000)[0]; if (o) { o.overdosed = w.emit('overdosed', { thing: o, by: t, cause: t.misdosed }); t.misdosed = null; } }

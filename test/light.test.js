@@ -47,3 +47,7 @@ test('light: when the whole hotel loses power the rooms go out one after another
 test('light: a room stutters, then stays dark, and comes back the same way', () => {
   assert.equal(dying(-1), 1); assert.equal(dying(0.5), 0); assert.equal(dying(60), 0); assert.equal(waking(-1), 0); assert.equal(waking(2), 1); const seen = [0.03, 0.1, 0.15, 0.18].map(dying); assert.ok(seen[0] < seen[1] && seen[2] < seen[1] && seen[2] < seen[3]); for (let t = 0; t < 1; t += 0.01) for (const f of [dying, waking]) assert.ok(f(t) >= 0 && f(t) <= 1);
 });
+test('light: wool takes the shadow of the room in the same places at every pixel, so no pattern of dots shows on it', () => {
+  const read = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8'), light = read('../src/world/light.js'), shadow = light.match(/float roomShadow[^]*?return s\/[^}]*\}/)?.[0] ?? ''; assert.match(shadow, /an=roomCalm>0\.\?0\.:fract\(/); assert.match(read('../src/world/surfaces.js'), /P==35\)\{.*roomCalm=1\./);
+  const [, plain, calm] = light.match(/nW\*mix\(([\d.]+),([\d.]+),roomCalm\)/).map(Number), reach = 3.4 + 0.71, wide = Math.max(...ROOMS.filter(r => !r.outdoors).map(r => { const h = r.max.y - r.min.y, up = Math.max(h * 0.75, 4), half = Math.max(r.max.x - r.min.x, r.max.z - r.min.z) / 2 + 0.6; return 2 * half * (h + up - 0.7) / (h + up) / 1024; })); assert.equal(plain, 0.03); assert.ok(calm > reach * wide, `${calm} against ${(reach * wide).toFixed(3)}`);
+});

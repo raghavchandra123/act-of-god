@@ -1,4 +1,5 @@
-const CELL = 0.4, RIM = 0.3;
+export const CELL = 0.4;
+const RIM = 0.3;
 
 export const STEPS = 28;
 // How high the feet are on a flight of stairs: along the middle of the steps, level on the landing behind the last one.

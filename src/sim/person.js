@@ -1,14 +1,14 @@
 import { FLUIDS } from './materials.js';
-import { climb, closed, flightAt, inDoor, mouth, route, steps, vacant } from './nav.js';
+import { STEPS, climb, closed, flightAt, inDoor, mouth, route, steps, vacant } from './nav.js';
 import { detour, pass, queued, stepDoors } from './doors.js';
 import { Animal } from './animals.js';
 import { rules } from './hazards.js';
 import { mishaps, setup, drawn, land, minded, gawks, balks, blazes, barred, dreads, looks, FIREMEN, reveal, readSecret, rehang, stepHoists, giveWay } from './mishaps.js';
 import { byPlayer, jump, shuns, upsets } from './upsets.js';
 import { graze } from './worn.js';
-import { HOLD, ONLY, INSIDE, WORK, doorOf, places, rim, spent, cloth, enfold, during, dropped, stepRides, stepTrapped, harmed, inside, sink, dose, relight, thinIce } from './uses.js';
+import { HOLD, ONLY, INSIDE, WORK, doorOf, places, rim, spent, cloth, enfold, during, dropped, stepRides, stepTrapped, harmed, holding, tucked, inside, onBelt, sink, dose, relight, spillHand, strides, thinIce, thrown, treads } from './uses.js';
 import { duel, pinned, remedy, underfoot } from './habits-public.js';
-import { heed, keen, may, mayEat, stepBackrooms } from './habits-backrooms.js';
+import { coveredBy, heed, keen, may, mayEat, stepBackrooms } from './habits-backrooms.js';
 import { stepOutside, postAt } from './habits-outside.js';
 import { answered, looker, lure, rattle, settle, stepLure, vantage } from './lure.js';
 import { feet, getUp, seatOf, spotOn, wired } from './seats.js';
@@ -16,24 +16,25 @@ import { mendLeg, pullUp } from './stools.js';
 import { DANGER, haven, notices, pace, scares, spooky, sudden } from './flight.js';
 import { defies, quarrels, rage, stepQuarrels } from './quarrel.js';
 import { alarms, stepNerves } from './panic.js';
+import { comeDown, overEdge } from './plunge.js';
 
 export const WALK = 1.35; const RUN = 3.8;
 const reeks = r => (r.air.gas + r.air.flour * 0.2) / r.volume > 0.04, smoky = r => r.air.smoke / r.volume > 0.02, choking = r => reeks(r) || smoky(r);
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const JOBS = {
-  engineer: new Set(['dark', 'fuse_trips', 'leak', 'short', 'stuck', 'runaway', 'live_end', 'switched_off', 'feedback_howl', 'snap', 'swing', 'weaken', 'trapped', 'banging', 'springs', 'unbalanced', 'hisses']),
+  engineer: new Set(['dark', 'fuse_trips', 'leak', 'short', 'stuck', 'runaway', 'live_end', 'switched_off', 'feedback_howl', 'snap', 'swing', 'weaken', 'trapped', 'banging', 'springs', 'unbalanced', 'hisses', 'comes_back']),
   cleaner: new Set(['spill', 'shatter', 'pane_breaks', 'scatter', 'askew', 'topple', 'food_ruined', 'burst_open', 'knocked_off', 'comes_off', 'fumbles', 'overflows']),
   guard: new Set(['opened', 'explosion', 'body_found', 'argument', 'fall', 'crash', 'blade_flies', 'bang', 'launch']),
   chef: new Set(['food_ruined', 'boiling', 'eruption', 'flame_out'])
 };
-const GLANCE = new Set(['snap', 'swing', 'fall']), RELIGHT = new Set(['flame_out']);
+const OUT = { x: 0, z: 1 }, GLANCE = new Set(['snap', 'swing', 'fall']), RELIGHT = new Set(['flame_out']);
 export const HANDS_OFF = new Set(['look', 'admire', 'listen', 'dance', 'read', 'warm']);
 
 export class Person {
   constructor(world, { name, role = 'guest', traits = {}, at, target = false, allowed = null }) {
     this.world = world; this.id = world.nextId++; this.name = name; this.role = role; this.traits = traits; this.target = target; this.allowed = allowed;
     this.pos = { x: at.x, y: at.y ?? 0, z: at.z }; this.room = world.roomAt(this.pos); this.yaw = 0; this.path = []; this.goal = null; this.speed = 0; this.state = 'idle'; this.idle = world.random() * 3; this.wander = true;
-    this.dead = null; this.freeze = 0; this.down = 0; this.fleeing = null; this.wet = null; this.doused = null; this.drunk = 0; this.alert = 0; this.panic = 0; this.exposure = 0; this.feelings = new Map(); this.seen = new Set(); this.recent = []; this.reaction = null; this.glance = null; this.heldBy = null; this.using = null; this.moves = []; this.sent = []; this.minds = new Set();
+    this.dead = null; this.freeze = 0; this.down = 0; this.fleeing = null; this.wet = null; this.doused = null; this.drunk = 0; this.alert = 0; this.panic = 0; this.exposure = 0; this.feelings = new Map(); this.seen = new Set(); this.recent = []; this.reaction = null; this.glance = null; this.heldBy = null; this.plunge = null; this.wields = null; this.using = null; this.moves = []; this.sent = []; this.minds = new Set();
   }
 
   get able() { return !this.dead && this.down <= 0 && !this.trapped && !this.falling; }
@@ -48,8 +49,13 @@ export class Person {
   wayTo(at, room, spots) { const step = this.onStairs && this.stair, path = route(this.world, step || this.pos, step ? landing(step) : this.room, at, room, spots); if (step) path?.unshift(step); return path; }
   follow(path, goal) { this.leave(); this.path = path; this.goal = goal; this.state = goal.run ? 'run' : 'walk'; }
 
+  touches(verb) { return !['admire', 'look', 'warm'].includes(verb) && !(verb === 'repair' && this.job); }
+  burn(thing, cause) { (this.burnt ??= new Set()).add(thing); this.world.emit('burnt_hand', { at: this.pos, who: this, loud: 0.6, cause }); this.leave(); this.reaction = { kind: 'yelp', left: 1.5 }; }
+  sore(thing, verb) { if (!this.burnt?.has(thing)) return false; if (thing.scorching || thing.def.bathes && thing.fluidTemp > 45) return this.touches(verb); this.burnt.delete(thing); return false; }
+
   goUse(thing, verb, opts = {}) {
-    if (!opts.why && !WORK.has(verb) && spent(thing, verb)) return false; const go = at => { const going = this.goTo(at, { ...opts, then: () => this.use(thing, verb) }); if (going) { this.goal.use = thing; this.goal.verb = verb; } return going; }; return this.spots(thing, verb, !!opts.why).some(go);
+    const bed = coveredBy(thing); if (bed && ['sleep', 'warm'].includes(verb)) return this.goUse(bed, 'sleep', opts);
+    if (this.sore(thing, verb)) return false; if (!opts.why && !WORK.has(verb) && spent(thing, verb)) return false; const go = at => { const going = this.goTo(at, { ...opts, then: () => this.use(thing, verb) }); if (going) { this.goal.use = thing; this.goal.verb = verb; } return going; }; return this.spots(thing, verb, !!opts.why).some(go);
   }
 
   spots(thing, verb, sure) {
@@ -65,35 +71,37 @@ export class Person {
 
   use(thing, verb) {
     const w = this.world; if (thing.gone) return; const e = w.emit('uses', { thing, at: this.pos, who: this, verb, cause: thing.cause });
-    this.using = { thing, verb, left: (HOLD[verb] ?? 6) * (0.7 + w.random() * 0.6), cause: e }; this.state = 'use'; const p = thing.pos; if (flat(p, this.pos) > 0.3) this.yaw = Math.atan2(p.x - this.pos.x, p.z - this.pos.z); this.recent.push(thing); if (this.recent.length > 10) this.recent.shift(); this.stay = thing.room === this.lastRoom ? (this.stay ?? 0) + 1 : 1; this.lastRoom = thing.room; if (this.tour?.at(-1) !== thing.room) this.tour = [...(this.tour ?? []), thing.room].slice(-3);
+    this.using = { thing, verb, left: (HOLD[verb] ?? 6) * (0.7 + w.random() * 0.6), cause: e, had: new Set() }; this.state = 'use'; const p = thing.pos; if (flat(p, this.pos) > 0.3) this.yaw = Math.atan2(p.x - this.pos.x, p.z - this.pos.z); this.recent.push(thing); if (this.recent.length > 10) this.recent.shift(); this.stay = thing.room === this.lastRoom ? (this.stay ?? 0) + 1 : 1; this.lastRoom = thing.room; if (this.tour?.at(-1) !== thing.room) this.tour = [...(this.tour ?? []), thing.room].slice(-3);
     if (thing.charged || (thing.live && w.powered(thing) && !(verb === 'repair' && this.job))) return this.electrocute((thing.charged ?? thing.live).cause);
-    const touched = !['admire', 'look', 'warm'].includes(verb) && !(verb === 'repair' && this.job); if (touched && thing.live && this.wet && w.circuits.get(thing.room.circuit).on) return this.die('electrocuted', thing.live.cause, null, [this.wet.cause]);
-    if (thing.scorching && touched) { w.emit('burnt_hand', { at: this.pos, who: this, loud: 0.6, cause: thing.scorching }); this.leave(); this.reaction = { kind: 'yelp', left: 1.5 }; return; }
+    const touched = this.touches(verb); if (touched && thing.live && this.wet && w.circuits.get(thing.room.circuit).on) return this.die('electrocuted', thing.live.cause, null, [this.wet.cause]);
+    if (thing.scorching && touched) return this.burn(thing, thing.scorching);
     if (verb === 'lean' && thing.weak) return giveWay(w, this, thing);
-    if (verb === 'smoke' || verb === 'light') { w.embers.push({ at: { x: this.pos.x, y: this.pos.y + 1.4, z: this.pos.z }, r: 0.15, heat: 40, left: 2, small: true, cause: e }); }
-    if (verb === 'eat' || verb === 'drink') this.swallow(thing, e); if (['eat', 'drink', 'use'].includes(verb)) dose(w, this, thing); if (verb === 'light') relight(w, thing, this, e); if (verb === 'read' && thing.exposed) readSecret(w, thing, this); if (['smoke', 'light'].includes(verb) && this.doused) { const { cause } = this.doused; w.after(1, () => this.die('burned', cause)); }
+    if (verb === 'smoke' || verb === 'light') { w.embers.push({ at: { x: this.pos.x, y: this.pos.y + 1.4, z: this.pos.z }, r: 0.15, heat: 40, left: 2, small: true, tiny: true, cause: e }); }
+    if (verb === 'eat' || verb === 'drink') this.swallow(thing, e, this.using.had); if (['eat', 'drink', 'use'].includes(verb)) dose(w, this, thing, this.using.had); if (verb === 'light') relight(w, thing, this, e); if (verb === 'read' && thing.exposed) readSecret(w, thing, this); if (['smoke', 'light'].includes(verb) && this.doused) { const { cause } = this.doused; w.after(1, () => this.die('burned', cause)); }
     const inside = verb === 'repair' && w.people.find(q => q.trapped?.thing === thing); if (inside) w.emit('unlocks', { thing, at: this.pos, who: this, with: inside, loud: 0, cause: inside.trapped.cause });
     if (verb === 'play' && thing.stool) pullUp(w, thing);
     if (verb === 'repair' && this.job) w.after(this.using.left * 0.9, () => { if (this.using?.thing === thing && this.able) mend(w, thing, this, e); });
     if (verb === 'clean' && this.job) w.after(this.using.left * 0.9, () => { if (this.using?.thing === thing && this.able) tidy(w, thing.pos, this, e); });
   }
 
-  swallow(thing, e) {
-    const allergen = thing.tainted ?? thing.def.allergen; if (allergen && allergen === this.traits.allergy) this.swell(6, thing.taintCause ?? this.world.misread ?? e);
-    if (thing.poison) this.world.after(12, () => this.die('poisoned', thing.poison)); if (['champagne', 'wine', 'spirits'].includes(thing.def.holds?.fluid)) { thing.litres = Math.max(0, thing.litres - 0.15); this.drunk = Math.min(1, this.drunk + 0.18); } if (thing.drowsy) this.world.after(12, () => this.doze(thing.drowsy));
+  // Whatever is in it by the time somebody is at it reaches them, but only once a sitting.
+  swallow(thing, e, had = new Set()) {
+    const once = k => !had.has(k) && !!had.add(k), allergen = thing.tainted ?? thing.def.allergen; if (allergen && allergen === this.traits.allergy && once('allergen')) this.swell(6, thing.taintCause ?? this.world.misread ?? e);
+    if (thing.poison && once('poison')) this.world.after(12, () => this.die('poisoned', thing.poison)); if (['champagne', 'wine', 'spirits'].includes(thing.def.holds?.fluid) && once('glass')) { thing.litres = Math.max(0, thing.litres - 0.15); this.drunk = Math.min(1, this.drunk + 0.18); } if (thing.drowsy && once('drowsy')) this.world.after(12, () => this.doze(thing.drowsy));
   }
 
-  swell(delay, cause) { if (this.swelling) return; this.swelling = true; const w = this.world; w.after(delay, () => { if (this.dead) return; const s = w.emit('allergic', { at: this.pos, who: this, loud: 0.6, cause }); this.leave(); this.down = 99; this.state = 'down'; w.after(25, () => this.treated || this.die('allergic reaction', s)); }); }
+  swell(delay, cause) { if (this.swelling) return; this.swelling = true; const w = this.world; w.after(delay, () => { if (this.dead) return; const s = w.emit('allergic', { at: this.pos, who: this, loud: 0.6, cause }); this.letGo(s); this.leave(); this.down = 99; this.state = 'down'; w.after(25, () => this.treated || this.die('allergic reaction', s)); }); }
 
   douse(fluid, temp, litres, cause) {
     if (this.dead) return; const w = this.world, f = FLUIDS[fluid]; if (f.ignite < 100) this.doused = { until: w.time + 60, cause }; else if (f.puts_out) this.wet = { until: w.time + 90, cause };
     if (temp > 65 && litres * (temp - 50) > 400) return this.die('scalded', cause); if (temp > 55) this.knock(4, w.emit('hurt', { at: this.pos, who: this, how: 'scalded', loud: 0.6, cause }));
   }
+  soak(thing, cause) { const w = this.world; if (this.wet?.by !== thing) this.wet = { by: thing, cause: w.emit('drenched', { thing, at: this.pos, who: this, fluid: 'water', loud: 0.1, cause }) }; this.wet.until = w.time + 90; }
   scald(dt, cause) { if (this.dead) return; this.steamed = (this.steamed ?? 0) + dt; if (this.steamed > 1.5) return this.die('scalded', cause); if (this.down <= 0) this.knock(3, this.world.emit('hurt', { at: this.pos, who: this, how: 'scalded', loud: 0.6, cause })); }
 
   options() {
-    const w = this.world, shut = barred(w, this); return [...w.things.values()].filter(t => !t.gone && !t.def.belongs && !shut.has(t.room) && !this.recent.includes(t) && !shuns(this, t) && (!this.allowed || this.allowed.has(t.room.id)) && (mayEat(this, t) || w.misread && t.def.allergen === this.traits.allergy) && !t.burning && !w.people.some(p => p !== this && p.using?.thing === t && t.def.seats))
-      .flatMap(t => t.def.draws.filter(v => HOLD[v] && (!(v in ONLY) || ONLY[v] === this.role) && (v !== 'light' || !t.lit) && !(t.ride && v === 'ride') && (v !== 'smoke' || this.traits.smoker) && (WORK.has(v) || !spent(t, v)) && may(w, this, t, v)).map(verb => ({ thing: t, verb, score: (1 + (this.traits.likes?.includes(verb) ? 3 : 0) + (ONLY[verb] === this.role ? 3 : 0) + (this.wet && verb === 'warm' ? 8 : 0)) * (DULL.has(verb) ? 0.45 : keen(this, verb)) * (t.room === this.room ? (this.stay >= (this.target ? 1 : 2) ? 0.1 : 2) : this.tour?.includes(t.room) ? 0.3 : 1) * (0.3 + w.random()) / (1 + flat(t.pos, this.pos) * 0.05) })));
+    const w = this.world, shut = barred(w, this); return [...w.things.values()].filter(t => !t.gone && !t.def.belongs && !coveredBy(t) && !shut.has(t.room) && !this.recent.includes(t) && !shuns(this, t) && (!this.allowed || this.allowed.has(t.room.id)) && (mayEat(this, t) || w.misread && t.def.allergen === this.traits.allergy) && !t.burning && !w.people.some(p => p !== this && p.using?.thing === t && t.def.seats))
+      .flatMap(t => t.def.draws.filter(v => HOLD[v] && (!(v in ONLY) || ONLY[v] === this.role) && (v !== 'light' || !t.lit) && !((t.ride || t.unfit) && v === 'ride') && (v !== 'smoke' || this.traits.smoker) && (WORK.has(v) || !spent(t, v)) && !this.sore(t, v) && may(w, this, t, v)).map(verb => ({ thing: t, verb, score: (1 + (this.traits.likes?.includes(verb) ? 3 : 0) + (ONLY[verb] === this.role ? 3 : 0) + (this.wet && verb === 'warm' ? 8 : 0)) * (DULL.has(verb) ? 0.45 : keen(this, verb)) * (t.room === this.room ? (this.stay >= (this.target ? 1 : 2) ? 0.1 : 2) : this.tour?.includes(t.room) ? 0.3 : 1) * (0.3 + w.random()) / (1 + flat(t.pos, this.pos) * 0.05) })));
   }
 
   cover(thing, cause) { if (this.dead || this.under === thing) return; this.under = thing; this.knock(9, this.world.emit('covered', { thing, at: this.pos, who: this, loud: 0.3, cause })); }
@@ -110,7 +118,8 @@ export class Person {
   jolted() { const { thing: t, verb } = this.using ?? {}, by = t && (t.charged ?? (t.live && this.world.powered(t) && !HANDS_OFF.has(verb) && !this.job ? t.live : null)); if (by) this.electrocute(by.cause); return !!by; }
   electrocute(cause) { this.die('electrocuted', cause); }
   doze(cause) { if (!this.able) return; const u = this.using; this.asleep = true; const e = this.world.emit('dozes_off', { at: this.pos, who: this, cause }); this.knock(45, e, u); }
-  knock(seconds, cause, u = this.using) { if (this.dead) return; sink(this.world, this, u, cause); this.leave(); this.felled = this.down > 0 ? this.felled ?? this.downCause : null; if (this.down <= 90) this.downCause = cause; this.down = Math.max(this.down, seconds); this.state = 'down'; }
+  letGo(cause) { if (this.using && holding(this)) spillHand(this.world, this, cause); }
+  knock(seconds, cause, u = this.using) { if (this.dead) return; this.letGo(cause); sink(this.world, this, u, cause); this.leave(); this.felled = this.down > 0 ? this.felled ?? this.downCause : null; if (this.down <= 90) this.downCause = cause; this.down = Math.max(this.down, seconds); this.state = 'down'; }
 
   tumble(cause) {
     if (this.tumbling) return; const l = this.stair?.link, foot = !l ? { ...this.pos, y: this.room.min.y } : l.at.y <= l.end.y ? l.at : l.end, room = !l ? this.room : foot === l.at ? l.a : l.b, run = !!this.goal?.run, e = this.world.emit('tumbles', { at: this.pos, who: this, loud: 0.6, cause });
@@ -125,11 +134,13 @@ export class Person {
     this.down = 0; if (!land(w, this, e, { run })) this.knock(from < 1 ? 3.5 : 14, e);
   }
 
-  fall(cause, height = null, bare = false) {
-    const w = this.world, out = this.pos.z + 1.4, below = [...w.rooms.values()].filter(r => r.min.y < this.pos.y - 1 && this.pos.x >= r.min.x && this.pos.x <= r.max.x && out >= r.min.z && out <= r.max.z).sort((a, b) => b.min.y - a.min.y)[0], drop = height ?? (below ? this.pos.y - below.min.y : this.pos.y);
-    this.leave(); if (below && height === null) { this.pos = { x: this.pos.x, y: below.min.y, z: Math.min(Math.max(this.pos.z + 1.4, below.min.z + 0.3), below.max.z - 0.3) }; this.room = below; }
-    const soft = !bare && w.near(this.pos, 0.8, t => t.def.soft || t.type === 'roof_snow').length > 0; w.emit('thud', { at: this.pos, who: this, loud: 0.8, cause });
-    if (drop > 4.5 && !soft) this.die('fell', cause); else this.knock(3 + drop * 3, cause);
+  fall(cause, height = null, { shaft = false, hidden = false, dir = OUT, speed = 0 } = {}) {
+    const w = this.world, { pos, room } = this, over = height === null && overEdge(this, dir, speed, hidden ? 0 : undefined), drop = height ?? (over ? pos.y - over.at.y : pos.y);
+    const land = () => {
+      if (shaft) this.pos = pos; const soft = !shaft && w.near(this.pos, 0.8, t => t.def.soft || t.type === 'roof_snow').length > 0; w.emit('thud', { at: this.pos, who: this, loud: 0.8, cause });
+      if (drop > 4.5 && !soft) this.die('fell', cause); else this.knock(3 + drop * 3, cause); if (this.dead && (shaft || hidden)) this.dead.hidden = true;
+    };
+    if (over) comeDown(w, this, over.at, { cause, room: over.room, dir, edge: over.edge, hidden, land }); else if (shaft) comeDown(w, this, { ...pos, y: pos.y - height }, { cause, room, land }); else { this.leave(); land(); }
   }
 
   die(how, cause, thing = null, by = []) {
@@ -138,6 +149,7 @@ export class Person {
   }
 
   flee(from, cause) {
+    if (tucked(this)) return;
     const w = this.world; if (this.fleeing || this.dead || defies(this, from)) return; const { room, at } = haven(w, this, from);
     this.fleeing = { cause, left: 14, from: { ...from } }; this.panic = 1;
     this.fleeing.to = at; this.goTo(at, { run: true, why: cause }); this.beside = null; this.bring(w.emit('flees', { at: this.pos, who: this, loud: 0.5, cause }), room);
@@ -157,16 +169,16 @@ export class Person {
 
   walk(dt) {
     const n = this.path[0], l = n.stairs && n.link, dx = n.x - this.pos.x, dy = l ? n.y - this.pos.y : 0, dz = n.z - this.pos.z, d = Math.hypot(dx, dy, dz), v = (this.goal?.run || this.hurry ? RUN : this.goal?.pace ?? WALK) * (1 - this.drunk * 0.25) * pace(this, dx, dz, dt); if (n.through) { if (closed(n.door) && !inDoor(n.door, this.pos)) detour(this); else if (pass(this, n, v, dt)) this.path[0] = { x: n.x, y: n.y, z: n.z }; return; } if (queued(this)) { this.speed = 0; return; } this.speed = v;
-    if (d <= v * dt + (l ? 0.02 : 0)) { this.pos = { x: n.x, y: l ? n.y : this.room.min.y, z: n.z }; this.path.shift(); const next = this.path[0], r = l ? landing(n) : this.world.roomAt(next ?? n); if (r && (l || next?.stairs || Math.abs(r.min.y - this.pos.y) < 1)) this.room = r; this.onStairs = !!next?.stairs; this.stair = next?.stairs ? next : null; if (!next) this.speed = 0; return; }
-    const z = this.pos.z + (dz / d) * v * dt; this.onStairs = !!l; this.stair = l ? n : null; this.pos = { x: this.pos.x + (dx / d) * v * dt, y: !l ? this.room.min.y : l.end.top ? climb(l, z) : this.pos.y + (dy / d) * v * dt, z }; this.yaw = Math.atan2(dx, dz); const r = this.world.roomAt(this.pos); if (r && !n.stairs && Math.abs(r.min.y - this.pos.y) < 1) this.room = r;
+    if (d <= v * dt + (l ? 0.02 : 0)) { this.pos = { x: n.x, y: l ? n.y : this.room.min.y, z: n.z }; this.path.shift(); if (n.back) { this.stair = n.back; this.speed = 0; return; } const next = this.path[0], r = l ? landing(n) : this.world.roomAt(next ?? n); if (r && (l || next?.stairs || Math.abs(r.min.y - this.pos.y) < 1)) this.room = r; this.onStairs = !!next?.stairs; this.stair = next?.stairs ? next.back ?? next : null; if (!next) this.speed = 0; return; }
+    const z = this.pos.z + (dz / d) * v * dt; this.onStairs = !!l; this.stair = l ? n.back ?? n : null; this.pos = { x: this.pos.x + (dx / d) * v * dt, y: !l ? this.room.min.y : l.end.top ? climb(l, z) : this.pos.y + (dy / d) * v * dt, z }; this.yaw = Math.atan2(dx, dz); const r = this.world.roomAt(this.pos); if (r && !n.stairs && Math.abs(r.min.y - this.pos.y) < 1) this.room = r;
   }
 
   ground(dt) {
-    const w = this.world, on = w.puddles.length ? feet(this) : null, box = w.puddles.length ? wired(this) : null; if (on || box) for (const q of w.puddles) {
-      if (box && q.live && !q.frozen && !q.flight && q.room === box.room && box.pos.y - box.half.y < q.at.y + 0.1 && box.gap({ x: q.at.x, y: box.pos.y, z: q.at.z }) < q.r) return this.electrocute(q.shock ?? q.live.cause); if (!on) continue;
-      if (!steps(q, on === this.pos ? this : { pos: on, room: this.room })) continue; if (q.live && !q.frozen) return this.electrocute(q.shock ?? q.live.cause); if (q.burning) { this.scorch({ at: q.at, cause: q.burning.cause }, dt * 3); if (this.dead) return; } if (this.path.length && this.down <= 0 && !this.trapped) this.slip((q.frozen ? 0.9 : FLUIDS[q.fluid].slip) * (q.cause && w.time - q.cause.time < 3 ? 2.2 : 1), q.cause, dt, q.frozen ? 'ice' : q.fluid);
+    const w = this.world, on = w.puddles.length ? feet(this) : null, box = w.puddles.length ? wired(this) : null, walks = this.path.length > 0, moves = walks || strides(this.using), belt = !on && !walks && moves ? this.using.thing : null; if (on || box || belt) for (const q of w.puddles) {
+      if (box && q.live && !q.frozen && !q.flight && q.room === box.room && box.pos.y - box.half.y < q.at.y + 0.1 && box.gap({ x: q.at.x, y: box.pos.y, z: q.at.z }) < q.r) return this.electrocute(q.shock ?? q.live.cause); if (!on && !(belt && onBelt(q, belt))) continue;
+      if (!steps(q, on === this.pos ? this : { pos: on ?? this.pos, room: this.room })) continue; if (q.live && !q.frozen) return this.electrocute(q.shock ?? q.live.cause); if (q.burning) { this.scorch({ at: q.at, cause: q.burning.cause }, dt * 3); if (this.dead) return; } if (moves && this.down <= 0 && !this.trapped && !(q.frozen && this.using?.verb === 'skate')) this.slip((q.frozen ? 0.9 : FLUIDS[q.fluid].slip) * (q.cause && w.time - q.cause.time < 3 ? 2.2 : 1), q.cause, dt, q.frozen ? 'ice' : q.fluid);
     }
-    if (underfoot(w, this) || !this.path.length || this.down > 0 || this.trapped) return; for (const q of w.wires) { if (q.left <= 0 || (this.wired ?? -9) > w.time - 2) continue; const dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, k = Math.min(1, Math.max(0, ((this.pos.x - q.a.x) * dx + (this.pos.z - q.a.z) * dz) / (dx * dx + dz * dz || 1))), y = q.a.y + (q.b.y - q.a.y) * k - this.pos.y; if (y < 0 || y > 1.7 || Math.hypot(q.a.x + dx * k - this.pos.x, q.a.z + dz * k - this.pos.z) > 0.25) continue; q.left--; this.wired = w.time; return this.trip(w.emit('trips', { at: this.pos, who: this, loud: 0.5, cause: q.cause })); }
+    if (underfoot(w, this) || !moves || this.down > 0 || this.trapped) return; if (walks) for (const q of w.wires) { if (q.left <= 0 || (this.wired ?? -9) > w.time - 2) continue; const dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, k = Math.min(1, Math.max(0, ((this.pos.x - q.a.x) * dx + (this.pos.z - q.a.z) * dz) / (dx * dx + dz * dz || 1))), y = q.a.y + (q.b.y - q.a.y) * k - this.pos.y; if (y < 0 || y > 1.7 || Math.hypot(q.a.x + dx * k - this.pos.x, q.a.z + dz * k - this.pos.z) > 0.25) continue; q.left--; this.wired = w.time; return this.trip(w.emit('trips', { at: this.pos, who: this, loud: 0.5, cause: q.cause })); }
     for (const t of w.things.values()) { if (t.gone || t.room !== this.room) continue; if (t.scattered && flat(t.pos, this.pos) < t.scattered.r) this.slip(t.scattered.slip, t.scattered.cause, dt, t.def.scatters); if (t.cause && t.def.trips && t.half.y < 0.5 && t.gap({ ...this.pos, y: t.pos.y }) < 0.25) this.slip(0.6, t.cause, dt, t.type); if (this.dead || this.down > 0) return; }
   }
 
@@ -179,8 +191,8 @@ export class Person {
   }
 
   slip(grip, cause, dt, on = null) {
-    if (this.careful > this.world.time) return; const run = this.goal?.run, odds = grip * (run ? 3.6 : 1.8) * (1 + this.drunk * 2 + (this.traits.clumsy ?? 0)) * dt; if (this.world.random() > odds) return; const w = this.world, e = w.emit('slipped', { at: this.pos, who: this, on, loud: 0.6, cause });
-    if (this.onStairs) return this.tumble(e); if (!land(w, this, e, { run })) this.knock(run ? 6 : 3, e); this.careful = this.world.time + this.down + 3;
+    if (this.careful > this.world.time) return; const belt = !this.path.length && !!this.using && treads(this.using) && this.world.powered(this.using.thing), run = this.goal?.run || belt, odds = grip * (run ? 3.6 : 1.8) * (1 + this.drunk * 2 + (this.traits.clumsy ?? 0)) * dt; if (this.world.random() > odds) return; const w = this.world, e = w.emit('slipped', { at: this.pos, who: this, on, loud: 0.6, cause });
+    if (this.onStairs) return this.tumble(e); if (belt) { this.careful = w.time + 6; return thrown(w, this, this.using.thing, e, 0); } if (!land(w, this, e, { run })) this.knock(run ? 6 : 3, e); this.careful = this.world.time + this.down + 3;
   }
 }
 
@@ -188,11 +200,32 @@ const DULL = new Set(['use', 'open', 'carry', 'walk', 'hide', 'smell', 'feed', '
 const landing = n => (flat(n, n.link.at) < 0.1 ? n.link.a : n.link.b);
 
 function mend(w, thing, who, cause) {
-  rehang(w, thing); mendLeg(w, thing); thing.leak = 0; thing.venting = null; thing.live = null; thing.frayed = null; thing.cut = false; thing.dark = false; thing.weak = false; thing.runaway = false; thing.surprise = false; thing.jammed = false; thing.askew = false; for (const p of Object.values(thing.parts)) if (['light', 'switch', 'valve', 'cable', 'breaker', 'latch', 'grab', 'brake', 'step'].includes(p.role) || p.role === 'support' && (thing.fixed || thing.def.traps && p.name === 'hinge')) p.broken = false; if (thing.def.power) thing.on = thing.def.power.on;
+  rehang(w, thing); mendLeg(w, thing); thing.leak = 0; thing.venting = null; thing.live = null; thing.frayed = null; thing.cut = false; thing.dark = false; thing.weak = false; thing.runaway = false; thing.surprise = false; thing.jammed = false; thing.askew = false; thing.unfit = false; for (const p of Object.values(thing.parts)) if (['light', 'switch', 'valve', 'cable', 'breaker', 'latch', 'grab', 'brake', 'step'].includes(p.role) || p.role === 'support' && (thing.fixed || thing.def.traps && p.name === 'hinge')) p.broken = false; if (thing.def.power) thing.on = thing.def.power.on;
   remedy(thing); if (thing.type === 'fuse_box') for (const c of w.circuits.values()) Object.assign(c, { on: true, fused: true, trip: null }); w.emit('repaired', { thing, who, cause });
 }
 const endOf = (w, p, at) => { const l = flightAt(w.links, at); return l && (p.room.min.y > l.at.y + 1 ? { x: l.end.x, y: l.end.y, z: l.end.z } : { ...l.at }); };
-function tidy(w, at, who, cause) { w.puddles = w.puddles.filter(q => flat(q.at, at) > q.r + 1.2 || q.burning || q.flight && Math.abs(q.at.y - at.y) > 1.5); for (const t of w.near(at, 1.5)) { t.shards = null; t.scattered = null; t.askew = false; } w.emit('cleaned', { at, who, cause }); }
+const REACH = 1.8, WIPING = 5, SHORT = 0.35, messOn = (w, at) => { const l = flightAt(w.links, at); return l && at.y < climb(l, at.z) + 1 ? l : null; };
+// How far up and down its flight a puddle reaches.
+const stretch = ({ at, end }, q) => { const way = Math.sign(at.z - end.z), step = Math.abs(end.top - at.z) / STEPS; return { way, up: q.at.z - way * q.r, down: q.at.z + way * (q.r + step * q.run) }; };
+const inReach = (q, { x, y, z }) => { if (!q.flight) return Math.hypot(q.at.x - x, q.at.z - z) < q.r + REACH && Math.abs(q.at.y - y) < 1; const { way, up, down } = stretch(q.flight, q); return Math.abs(x - q.flight.at.x) < REACH && (z - up) * way > -REACH && (z - down) * way < REACH && Math.abs(y - climb(q.flight, z)) < 0.6; };
+// Nobody wipes what is out of reach: a mess on the stairs is walked up to from the end they come to, as far as its edge.
+function climbTo(w, who, l, j) {
+  const at = j.thing && !j.thing.gone ? { ...j.thing.pos } : j.at, q = w.puddles.find(o => o.flight === l && flat(o.at, at) < o.r + 0.2) ?? { at, r: 0.3, run: 0 }, high = who.room.min.y > l.at.y + 1, end = high ? l.end : l.at, r = high ? l.b : l.a, { way, up, down } = stretch(l, { ...q, run: q.flight && !q.frozen ? 6 : 0 });
+  const z = high ? Math.max(way * l.end.top, way * up - SHORT) * way : Math.min(way * l.at.z, way * down + SHORT) * way, back = { x: end.x, y: end.y, z: end.z, stairs: true, link: l }, off = { x: Math.min(r.max.x - 0.3, Math.max(r.min.x + 0.3, end.x)), y: r.min.y, z: Math.min(r.max.z - 0.3, Math.max(r.min.z + 0.3, end.z)) };
+  if (!who.goTo(off, { why: j.cause, then: () => wipe(w, who, j, at, off) })) return; if (high && (up - end.z) * way < SHORT) return; if (flat(off, end) > 0.1) who.path.push({ x: end.x, y: end.y, z: end.z }); if (Math.abs(z - end.z) > 0.1 && (high ? z !== l.end.top : true)) who.path.push({ x: l.at.x, y: climb(l, z), z, stairs: true, link: l, back });
+}
+// On the floor the way there ends where the wet begins.
+function stopAt(who, q) {
+  const r = q.r + SHORT; let from = who.pos; for (let i = 0; i < who.path.length; i++) {
+    const n = who.path[i], x = n.x - from.x, z = n.z - from.z, a = x * x + z * z, px = from.x - q.at.x, pz = from.z - q.at.z, b = px * x + pz * z, c = px * px + pz * pz - r * r; if (n.stairs || n.through || Math.abs(n.y - q.at.y) > 0.5) { from = n; continue; }
+    if (c <= 0) { who.path.length = i; return; } const d = b * b - a * c, k = d > 0 && a > 0 ? (-b - Math.sqrt(d)) / a : -1; if (k >= 0 && k <= 1) { who.path.length = i; who.path.push({ x: from.x + x * k, y: n.y, z: from.z + z * k }); return; } from = n;
+  }
+}
+function wipe(w, who, j, at, off = null) {
+  who.using = null; const q = w.puddles.find(q => q.live && !q.frozen && flat(q.at, at) <= q.r + 1.2 && inReach(q, who.pos)); if (q) return who.electrocute(q.shock ?? q.live.cause); j.busy = w.time + WIPING + 0.1; who.idle = WIPING + 0.2;
+  w.after(WIPING, () => { if (!who.able || who.job !== j || who.path.length) return; tidy(w, at, who, j.cause); j.done = true; who.job = null; if (who.onStairs) who.goTo(off); });
+}
+function tidy(w, at, who, cause) { w.puddles = w.puddles.filter(q => flat(q.at, at) > q.r + 1.2 || q.burning || !inReach(q, who.pos)); for (const t of w.near(at, 1.5)) { t.shards = null; t.scattered = null; t.askew = false; } w.emit('cleaned', { at, who, cause }); }
 
 export class Crowd {
   constructor(world) { this.world = world; this.jobs = []; this.tick = 0; setup(world); }
@@ -223,7 +256,7 @@ export class Crowd {
     const w = this.world; stepRides(w, dt); stepDoors(w, dt); stepHoists(w, dt); stepBackrooms(w, dt); stepOutside(w, dt); stepQuarrels(w); stepNerves(w); if (this.tick % 6 === 0) thinIce(w); for (const p of w.people) p.step?.(dt); for (const a of w.animals) a.step(dt); if (++this.tick % 12) return;
     const fires = blazes(w); for (const p of w.people) { if (p.dead || !p.sees) continue; const r = p.room; if (r.air.smoke / r.volume > 0.12) { p.exposure += 0.25; if (p.exposure > 8) p.die('smoke', r.smokeBy); } p.stifled = r.air.gas / r.volume > 0.12 ? (p.stifled ?? 0) + (p.able ? 0.05 : 0.2) : 0; if (p.stifled > 12) p.die('poisoned', w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas')); if (!p.able) continue; if (reeks(r) && !p.traits.noNose && !p.fleeing) { const e = w.emit('smells_gas', { at: p.pos, who: p, cause: w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas') }); p.flee(p.pos, e); } if (smoky(r) && !p.fleeing) p.flee(p.pos, r.smokeBy); const f = !p.fleeing && dreads(w, p, fires); if (f) p.flee(f.at, f.cause);
       for (const d of w.people) if (d.dead && !d.dead.found && !d.dead.hidden && d !== p && p.sees(d.pos)) { d.dead.found = true; d.dead.foundBy = p; w.emit('body_found', { at: d.pos, who: p, body: d, loud: 1, cause: d.dead.event }); } }
-    for (const j of this.jobs) { if (j.who?.able && j.who.job === j) { if (!j.who.goal && !j.who.using) { j.done = true; j.who.job = null; } continue; } const who = w.people.filter(p => p.role === j.role && p.able && (FIREMEN.has(j.role) || !barred(w, p).has(j.room)) && !p.job && !p.fleeing && !p.carrying).sort((a, b) => flat(a.pos, j.at) - flat(b.pos, j.at))[0]; if (!who) continue; j.who = who; who.job = j; const verb = j.role === 'engineer' ? 'repair' : j.role === 'guard' ? 'look' : RELIGHT.has(j.cause.kind) ? 'light' : 'clean'; const box = j.cause.kind === 'fuse_trips' && [...w.things.values()].find(t => t.type === 'fuse_box' && !t.gone), thing = box || j.thing; if (thing && !thing.gone) who.goUse(thing, verb, { why: j.cause }); else who.goTo(endOf(w, who, j.at) ?? { ...j.at, y: j.room?.min.y ?? j.at.y }, { why: j.cause, then: () => { who.using = null; w.after(5, () => who.able && j.role === 'cleaner' && tidy(w, j.at, who, j.cause)); } }); }
+    for (const j of this.jobs) { if (j.done) continue; if (j.who?.able && j.who.job === j) { if (!j.who.goal && !j.who.using && !(j.busy > w.time)) { j.done = true; j.who.job = null; } continue; } const who = w.people.filter(p => p.role === j.role && p.able && (FIREMEN.has(j.role) || !barred(w, p).has(j.room)) && !p.job && !p.fleeing && !p.carrying).sort((a, b) => flat(a.pos, j.at) - flat(b.pos, j.at))[0]; if (!who) continue; j.who = who; who.job = j; const verb = j.role === 'engineer' ? 'repair' : j.role === 'guard' ? 'look' : RELIGHT.has(j.cause.kind) ? 'light' : 'clean'; const box = j.cause.kind === 'fuse_trips' && [...w.things.values()].find(t => t.type === 'fuse_box' && !t.gone), thing = box || j.thing, on = !!thing && !thing.gone, flight = verb === 'clean' && messOn(w, on ? thing.pos : j.at); if (flight) climbTo(w, who, flight, j); else if (on) who.goUse(thing, verb, { why: j.cause }); else if (who.goTo(endOf(w, who, j.at) ?? { ...j.at, y: j.room?.min.y ?? j.at.y }, { why: j.cause, then: () => (verb === 'clean' ? wipe(w, who, j, j.at) : who.using = null) }) && verb === 'clean' && w.puddles.includes(j.cause.puddle)) stopAt(who, j.cause.puddle); }
     this.jobs = this.jobs.filter(j => !j.done && w.time - j.since < 90);
   }
 }

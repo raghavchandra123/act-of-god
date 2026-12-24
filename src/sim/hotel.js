@@ -16,7 +16,7 @@ export const ROOMS = [
   R('balcony_r', 'Royal balcony', [], 22, 34, 5, 9.8, 0, 2.2, { outdoors: true, balcony: true, solids: [[22, 23.5, 5, 6.1, 2.1, 2.18], [26.5, 29.5, 5, 6.1, 2.1, 2.18], [32.5, 34, 5, 6.1, 2.1, 2.18], [33.96, 34.04, 5, 6.1, 0.1, 2.2]] }),
   R('terrace', 'Terrace', ['terrace'], -40, 34, 0, 18, 0, 16, { outdoors: true, solids: [[-40, -7, 0, 1.1, 15.64, 15.96], [-3, 34, 0, 1.1, 15.64, 15.96]] }),
   R('lake', 'Frozen lake', ['lake'], -30, 20, 0, 12, 16, 48, { outdoors: true }),
-  R('station', 'Cable car station', ['station'], 34, 44, 0, 12, -6, 16, { outdoors: true })
+  R('station', 'Cable car station', ['station'], 34, 44, 0, 12, -6, 16, { outdoors: true, solids: [[36.5, 43.5, -0.8, 0, 17, 48]] })
 ];
 
 export const LINKS = [

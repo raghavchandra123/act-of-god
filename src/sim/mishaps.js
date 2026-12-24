@@ -11,11 +11,11 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const over = (r, p) => p.x >= r.min.x && p.x <= r.max.x && p.z >= r.min.z && p.z <= r.max.z;
 const JOLT = new Set(['snap', 'scatter', 'burst_open', 'knocked_off', 'topple', 'fall', 'crash', 'rattle', 'dragged', 'shatter', 'food_ruined', 'ping']), HUNG = new Set(['wall', 'ceiling']);
 const SWITCHED = new Set(['switched_on', 'switched_off', 'lights_on', 'speed_up']), WINDY = new Set(['storm', 'snow']), LOADED = new Set(['snow', 'storm', 'thaw']), REVEALS = new Set(['message_changed', 'knocked_off', 'dragged', 'fall', 'crash']);
-export const HEARTH = new Set(['fire_pit', 'fireplace', 'sauna_stove']), deep = t => t.def.bathes && t.type !== 'frozen_lake' && t.litres > 40;
+export const HEARTH = new Map([['fire_pit', 1], ['fireplace', 0.6], ['sauna_stove', 1]]), deep = t => t.def.bathes && t.type !== 'frozen_lake' && t.litres > 40;
 const torso = (t, p) => (p.spot ? { ...p.spot, y: clamp(t.pos.y, p.pos.y, p.pos.y + 1.7) } : nearest(t, p));
 const pin = (t, still) => t.body.setBodyType(still ? RAPIER.RigidBodyType.Fixed : RAPIER.RigidBodyType.Dynamic, true);
 export const setup = w => Object.assign(w, { hoists: [], plumes: [], tremors: [], drips: [], slid: null, misread: null });
-const span = t => { const h = t.half, { x, y, z, w } = t.body.rotation(), a = Math.abs; return { x: h.x * a(1 - 2 * (y * y + z * z)) + h.y * a(2 * (x * y - w * z)) + h.z * a(2 * (x * z + w * y)), y: h.x * a(2 * (x * y + w * z)) + h.y * a(1 - 2 * (x * x + z * z)) + h.z * a(2 * (y * z - w * x)), z: h.x * a(2 * (x * z - w * y)) + h.y * a(2 * (y * z + w * x)) + h.z * a(1 - 2 * (x * x + y * y)) }; };
+export const span = t => { const h = t.half, { x, y, z, w } = t.body.rotation(), a = Math.abs; return { x: h.x * a(1 - 2 * (y * y + z * z)) + h.y * a(2 * (x * y - w * z)) + h.z * a(2 * (x * z + w * y)), y: h.x * a(2 * (x * y + w * z)) + h.y * a(1 - 2 * (x * x + z * z)) + h.z * a(2 * (y * z - w * x)), z: h.x * a(2 * (x * z - w * y)) + h.y * a(2 * (y * z + w * x)) + h.z * a(1 - 2 * (x * x + y * y)) }; };
 export const apart = (a, b) => { const p = a.pos, q = b.pos, h = span(a), k = span(b); return Math.hypot(Math.max(Math.abs(p.x - q.x) - h.x - k.x, 0), Math.max(Math.abs(p.y - q.y) - h.y - k.y, 0), Math.max(Math.abs(p.z - q.z) - h.z - k.z, 0)); };
 
 export function zap(w, t, cause) { const e = w.emit('spark', { thing: t, loud: 0.35, cause }); w.embers.push({ at: { ...t.pos }, r: 0.7, heat: 260, left: 0.5, spark: true, cause: e }); return e; }
@@ -87,9 +87,9 @@ function ahead(w, p, skip, yaw) {
 }
 const STANDS = 1.65, TORSO = 0.8, HEAD = 5 * 9.81, ROUND = Array.from({ length: 12 }, (_, i) => i * Math.PI / 6);
 export const headOf = (t, verb) => { const s = seatOf(t, verb); return !s ? STANDS : (s.seat ?? 0.5) + (s.kind === 'bed' ? 0.15 : TORSO); };
-export function headfall(w, p, skip, high) {
+export function headfall(w, p, skip, high, ways = ROUND) {
   const r = p.room, out = {}, torso = Math.min(high, TORSO), seat = high - torso, far = torso + seat / 2, here = [...w.things.values()].filter(t => t.room === r && t !== skip), glass = here.find(t => t.shards?.sharp && flat(t.pos, p.pos) < t.shards.r + 0.4), solid = here.filter(t => !t.gone && t.def.mass >= 30 && t.pos.y - t.half.y < p.pos.y + 1 && t.pos.y + t.half.y > p.pos.y + 0.2 && t.gap({ ...p.pos, y: t.pos.y }) < far); if (glass) out.cut = glass;
-  for (const turn of ROUND) for (let s = 0.3; s < far; s += 0.1) {
+  for (const turn of ways) for (let s = 0.3; s < far; s += 0.1) {
     const q = { x: p.pos.x + Math.sin(turn) * s, y: p.pos.y, z: p.pos.z + Math.cos(turn) * s }; if (!over(r, q)) break; const pit = s < 1 && w.pits?.find(t => t.open && !t.gone && t.room === r && Math.abs(q.x - t.pos.x) < t.half.x && Math.abs(q.z - t.pos.z) < t.half.z); if (pit) { out.pit = pit; break; }
     const t = solid.find(t => t.gap({ ...q, y: t.pos.y }) < 0.1); if (!t) continue; if (s <= 0.6 && t.lit && HEARTH.has(t.type)) out.fire = t; if (s <= 0.6 && deep(t)) out.pool = t;
     const top = t.def.edge ?? t.pos.y + t.half.y - p.pos.y, a = Math.asin(s / far), head = seat * (1 - a / (Math.PI / 2)) + torso * Math.cos(a), of = MATERIALS[RIMS[t.type]]; if (of && (head > top || !of.pierce) && HEAD * (high - Math.min(top, head)) >= of.skull) out.hard = t; break;
@@ -109,9 +109,12 @@ export const blazes = w => { const out = []; for (const t of w.things.values()) 
 export const barred = (w, p) => new Set(bold(p) ? [] : blazes(w).filter(f => f.large).map(f => f.room));
 const perils = (w, r, spot) => [...[...w.things.values()].filter(t => t.type === 'frozen_lake' && t.room === r).flatMap(t => (t.holes ?? []).map(h => ({ gap: p => flat(p, h.at) - (flat(spot, h.at) < 0.1 ? 2.6 : 2) }))), ...w.puddles.filter(q => q.live && !q.frozen && q.room === r).map(q => ({ gap: p => flat(p, q.at) - q.r })), ...blazes(w).filter(f => f.room === r).map(f => ({ gap: f.gap, shines: true }))];
 export const balks = (w, p) => { const body = p.goal?.why?.body; if (!body || p.room !== body.room || p.onStairs || p.drunk > 0.5 || p.blind > w.time) return false; const x = perils(w, p.room, body.pos).find(x => (x.shines || lightIn(p.room)) && x.gap(body.pos) < 1 && x.gap(p.pos) < 1); if (x) p.yaw = Math.atan2(body.pos.x - p.pos.x, body.pos.z - p.pos.z); return !!x; };
+const unmoved = p => p.asleep || p.using?.verb === 'sleep' || p.job && FIREMEN.has(p.role), beside = (p, fires) => fires.filter(f => f.room === p.room && f.gap(p.pos) < (p.drunk > 0.5 ? 1.2 : 5)), spies = (p, by) => (p.drunk > 0.5 ? null : by.find(f => p.sees(f.at))), SNIFFS = 2;
+// When this person will start to run from what burns now, and away from where. It only asks, dreads keeps the count.
+export function uneasy(w, p) { if (!p.able || p.fleeing || unmoved(p)) return null; const by = beside(p, blazes(w)), seen = spies(p, by), f = seen ?? by[0]; return f ? { at: f.at, after: seen ? 0 : Math.max(0, SNIFFS - (w.time - (p.sniffs ?? w.time))) } : null; }
 export const dreads = (w, p, fires) => {
-  if (p.asleep || p.using?.verb === 'sleep' || p.job && FIREMEN.has(p.role)) return null; const drunk = p.drunk > 0.5, by = fires.filter(f => f.room === p.room && f.gap(p.pos) < (drunk ? 1.2 : 5)), seen = !drunk && by.find(f => p.sees(f.at)); if (seen) return seen;
-  p.sniffs = by.length ? p.sniffs ?? w.time : null; return by.length && w.time - p.sniffs > 2 ? by[0] : null;
+  if (unmoved(p)) return null; const by = beside(p, fires), seen = spies(p, by); if (seen) return seen;
+  p.sniffs = by.length ? p.sniffs ?? w.time : null; return by.length && w.time - p.sniffs > SNIFFS ? by[0] : null;
 };
 const asItIs = t => `${!!t.on} ${!!t.burning} ${Object.values(t.parts).filter(p => p.broken).length}`;
 export const looks = (w, p, t) => (p.looked ??= new Map()).set(t, { at: w.time, as: asItIs(t) });
@@ -140,9 +143,9 @@ function taint(w, t, e) {
 
 function howl(w, e) { let n = 0; for (const t of w.near(e.at, 7, t => t.room === e.room)) for (const p of Object.values(t.parts)) if (!p.broken && p.material === 'crystal' && ['shatter', 'vessel'].includes(p.role)) w.after(0.2 + n++ * 0.12, () => t.gone || p.broken || w.breakPart(t, p, { dir: { x: 0.01, y: -1, z: 0 }, cause: e, how: 'howl' })); }
 
-export function overlook(w, p, at) {
-  const rooms = [p.room, ...w.links.filter(l => l.open && (l.a === p.room || l.b === p.room)).map(l => (l.a === p.room ? l.b : l.a))].filter(r => r.min.y - at.y > 2.5 && (!p.allowed || p.allowed.has(r.id)));
-  return [...w.things.values()].filter(t => t.def.guards_drop && !t.gone && t.fixed && rooms.includes(t.room) && flat(t.pos, at) < 11).sort((a, b) => flat(a.pos, at) - flat(b.pos, at))[0] ?? null;
+export function overlook(w, p, at, fits = t => !p.allowed || p.allowed.has(t.room.id)) {
+  const rooms = [p.room, ...w.links.filter(l => l.open && (l.a === p.room || l.b === p.room)).map(l => (l.a === p.room ? l.b : l.a))].filter(r => r.min.y - at.y > 2.5);
+  return [...w.things.values()].filter(t => t.def.guards_drop && !t.gone && t.fixed && rooms.includes(t.room) && flat(t.pos, at) < 11).sort((a, b) => flat(a.pos, at) - flat(b.pos, at)).find(fits) ?? null;
 }
 
 export function reveal(w, e, aware) {
@@ -215,7 +218,7 @@ export const leansNext = (w, p, t) => p.able && !p.job && !p.path.length && (p.u
 // Whoever stands about near a loose railing steps up and leans on it.
 function leansOn(w, t, dt) {
   for (const p of w.people) {
-    if (p.room !== t.room || !p.step) continue; const on = p.using?.thing === t && p.using.verb !== 'repair', near = leansNext(w, p, t);
+    if (p.room !== t.room || !p.step) continue; const on = p.using?.thing === t && p.using.verb !== 'repair', near = leansNext(w, p, t) && !p.sore(t, 'lean');
     if (!near) { if (p.rail?.thing === t) p.rail = null; continue; } p.rail = { thing: t, t: (p.rail?.thing === t ? p.rail.t : 0) + dt }; if (p.rail.t < RAIL_WAIT) continue; if (on) return giveWay(w, p, t); p.lure = null; p.freeze = 0; p.goUse(t, 'lean');
   }
 }

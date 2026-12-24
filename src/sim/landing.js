@@ -1,6 +1,7 @@
 import { World, DT } from './world.js';
 
-const CRUSHES = 350, STEP = 0.4, SIDES = [-2.4, -1.2, 0, 1.2, 2.4], AHEAD = 9, LONGEST = 200, known = new WeakMap(), half = v => Math.round(v * 2) / 2;
+export const STEP = 0.4;
+const CRUSHES = 350, SIDES = [-2.4, -1.2, 0, 1.2, 2.4], AHEAD = 9, LONGEST = 200, known = new WeakMap(), half = v => Math.round(v * 2) / 2;
 
 function around(w, t, ground) {
   const c = t.pos; return [...w.things.values()].filter(o => o === t || !o.gone && !o.carrier && o.pos.y + o.half.y > ground + 2 && Math.abs(o.pos.x - c.x) < t.half.x + o.half.x + 1.5 && o.pos.z + o.half.z > c.z - 2 && o.pos.z - o.half.z < c.z + AHEAD);
@@ -14,6 +15,6 @@ export function landing(w, t, floor) {
   const rows = Array.from({ length: Math.ceil((AHEAD + 1.5) / STEP) }, (_, i) => { const z = c.z - 1.5 + i * STEP; return { z, y: floor(c.x, z), hits: [], spots: SIDES.map(x => ({ x: c.x + x, z })) }; }).filter(r => r.y === ground);
   const crowd = rows.flatMap(r => r.spots.map(s => ({ pos: { ...s, y: r.y }, down: 0, falling: false, hit: false, hurt({ energy }) { if (energy < CRUSHES || this.hit) return; this.hit = true; r.hits.push(lab.time); } })));
   lab.release(twin, null, 'slide'); for (let k = 0, still = 0; k < LONGEST && still < 90 && !twin.gone; k++) { lab.run(DT); const m = lab.moving.get(twin), at = twin.pos, reach = twin.reach + 0.6; if (m?.was > 1) { still = 0; if (at.y - reach < ground + 2) for (const p of crowd) if (!p.hit && Math.abs(p.pos.z - at.z) <= reach) lab.crush(twin, m, p); } else still++; } lab.physics.free();
-  const runs = []; let run = null; for (const r of rows) { if (r.hits.length < SIDES.length) { run = null; continue; } if (!run) runs.push((run = { y: r.y, from: r.z, to: r.z, after: r.hits[0] })); run.to = r.z; run.after = Math.min(run.after, r.hits[0]); }
+  const runs = []; let run = null; for (const r of rows) { if (r.hits.length < SIDES.length) { run = null; continue; } if (!run) runs.push((run = { y: r.y, from: r.z, to: r.z, after: r.hits[0], rows: [] })); run.to = r.z; run.rows.push(r.hits[SIDES.length >> 1]); run.after = Math.min(run.after, r.hits[0]); }
   const long = runs.filter(r => r.to - r.from >= STEP); known.set(t, { key, runs: long }); return long;
 }

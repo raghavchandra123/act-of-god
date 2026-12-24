@@ -11,6 +11,8 @@ export const SEATS = {
   ice_yacht: { kind: 'chair', seat: 0.46, x: -0.9, yaw: Math.PI / 2, only: 'ride' }, fishing_hut: { kind: 'chair', seat: 0.44, x: -0.45, z: 0.1, yaw: 0, only: 'fish' }, spruce_log: { kind: 'ledge', seat: 0.37, z: 0, yaw: 0 }
 };
 
+// Where a blanket lies on a bed: from the chest of whoever sleeps there to the feet, and a little to the side its cord comes out at.
+export const COVER = { x: 0.07, z: 0.24, up: 0.02 };
 const AFOOT = new Set(['repair', 'clean', 'look', 'admire', 'use', 'carry', 'fear']), CLOSE = 0.3, STEP = 0.45, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const TOUCH = new Set(['lean', 'repair', 'clean', 'use', 'cook', 'carry', 'open', 'light', 'decorate', 'water', 'answer']);
 export function seatOf(t, verb) {
@@ -51,6 +53,8 @@ export const body = p => { const q = seated(p); return q ? drawn(p, q) : (p.down
 
 // How high above the floor of a bed whatever is under its canopy reaches; 0 if nothing is.
 export const beneath = (t, points) => { const floor = t.pos.y - t.half.y; return Math.max(0, ...points.filter(q => q.y > floor + 0.5 && q.y < floor + t.def.canopy.high && t.gap(q) < 0.01).map(q => q.y - floor)); };
+// Whether somebody is on a bed already and not still climbing in: the canopy and the blanket ask the same.
+export const abed = (t, p) => (t.def.canopy ? beneath(t, body(p)) > 0 : aboard(p, t));
 export const chest = (p, up = 0.9) => { const q = seated(p); return q ? drawn(p, q).at(-2) : at(p, up); };
 export const head = (p, up = 1.6) => { const q = seated(p); return q ? drawn(p, q).at(-1) : at(p, up); };
 export const feet = p => { const q = seated(p); if (!q) return p.pos; const [f] = drawn(p, q); return q.s.water || f.y - p.pos.y > 0.2 ? null : { ...f, y: p.pos.y }; };

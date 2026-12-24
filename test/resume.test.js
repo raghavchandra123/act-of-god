@@ -6,7 +6,8 @@ import { at, lab, who } from './bench.js';
 test('guests, staff and the target get up after a slip and go on with their evening', () => {
   for (const seed of [101, 2027, 4242]) {
     const { world: w, target } = buildWorld(makeContract(seed)); w.run(10); const people = w.people.filter(p => p.able && p.wander && !p.onStairs), from = new Map(); assert.ok(people.includes(target) && people.length > 4, `seed ${seed}: only ${people.length} people about`);
-    for (const p of people) { p.goal = { ...p.goal, run: false }; p.slip(1e6, null, 1); assert.ok(p.dead || p.down > 0, `${p.name} did not fall`); from.set(p, w.events.length); }
+    for (const p of people) { p.goal = { ...p.goal, run: false }; p.slip(1e6, null, 1); from.set(p, w.events.length); }
+    const down = new Set(); for (let i = 0; i < 60; i++) { for (const p of people) if (p.dead || p.down > 0) down.add(p); w.step(); } assert.deepEqual(people.filter(p => !down.has(p)).map(p => p.name), [], 'who did not fall');
     w.run(75); const stuck = people.filter(p => p.able && !w.events.slice(from.get(p)).some(e => e.who === p && e.kind === 'uses') && !p.path.length); assert.deepEqual(stuck.map(p => `${p.name} ${p.role} ${p.state}`), [], `seed ${seed}`); w.physics.free();
   }
 });

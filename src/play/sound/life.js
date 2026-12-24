@@ -1,7 +1,7 @@
 import { clamp, any } from './synth.js';
 import { compose, STYLE } from './band.js';
 
-const KEEP = 14, WEARY = new Set(['buzz', 'hiss', 'motor', 'water']), LID = { strings: 2600, swing: 5200, piano: 5600, cello: 2300, violin: 3600 }, PLAYS = { strings: 0.5, swing: 0.22, piano: 0.2, cello: 0.38, violin: 0.46 };
+const KEEP = 14, LULL = 0.36, WEARY = new Set(['buzz', 'hiss', 'motor', 'water']), LID = { strings: 2600, swing: 5200, piano: 5600, cello: 2300, violin: 3600 }, PLAYS = { strings: 0.5, swing: 0.22, piano: 0.2, cello: 0.38, violin: 0.46 };
 const QUIET = { talk: 16, crowd: 16, telly: 10, air: 17, fire: 2, sizzle: 12, water: 11, bubble: 8, hiss: 5, blow: 6, motor: 0, buzz: 2, clock: 0, bees: 8, gallop: 4, bark: 4, caw: 3, skate: 6, snore: 0, drip: 6, crackle: 4, alarm: 7 };
 export const SETS = Object.fromEntries(Object.entries(QUIET).map(([k, db]) => [k, 0.42 * 10 ** (-db / 20)]));
 const MACHINE = { floor_polisher: ['motor', 1.6, 0.4], belt_massager: ['motor', 1.1, 0.4], shoe_polisher: ['motor', 1.9, 0.35], pool_chemicals: ['motor', 2.7, 0.16], pressure_cooker: ['bubble', 0.7, 0.3], mud_bath: ['bubble', 0.55, 0.3], mechanical_bull: ['motor', 0.8, 0.6], revolving_buffet: ['motor', 0.5, 0.2], snow_groomer: ['motor', 0.55, 1.4], static_machine: ['buzz', 0.8, 0.3], stand_mixer: ['motor', 1.5, 0.5], meat_slicer: ['motor', 2.3, 0.4], treadmill: ['motor', 1.25, 0.4], hair_dryer: ['motor', 3.4, 0.4], snow_cannon: ['motor', 2, 0.9], generator: ['motor', 0.62, 0.8], steam_press: ['motor', 0.8, 0.4], ceiling_fan: ['motor', 0.5, 0.16], lift: ['motor', 0.9, 0.35], cable_car: ['motor', 0.7, 0.5], snowmobile: ['motor', 1.2, 1], hot_tub: ['bubble', 1, 0.4], deep_fryer: ['sizzle', 1, 0.45], chocolate_fountain: ['bubble', 1.3, 0.14] };
@@ -10,10 +10,11 @@ const busy = (w, t, verbs) => w.people.some(p => !p.dead && p.using?.thing === t
 
 export class Life {
   constructor(sound) {
-    this.sound = sound; this.on = new Map(); this.plinks = new Map(); this.stopped = new Set(); this.rings = []; this.hush = new Map(); this.quiet = 0; this.tune = null; this.nextBar = 0; this.due = 0; const { ctx, out, synth } = sound;
-    this.wind = [-0.7, 0.7].map(side => { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner(); s.buffer = synth.noise; s.loop = true; f.type = 'bandpass'; f.Q.value = 0.9; f.frequency.value = 260; g.gain.value = 0; p.pan.value = side; s.connect(f).connect(g).connect(p).connect(out); s.start(0, side + 1); return { f, g, side }; });
-    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(); this.howl = ctx.createGain(); this.howl.gain.value = 0; this.howlF = f; s.buffer = synth.noise; s.loop = true; f.type = 'bandpass'; f.Q.value = 26; f.frequency.value = 620; s.connect(f).connect(this.howl).connect(out); s.start();
+    this.sound = sound; this.on = new Map(); this.plinks = new Map(); this.stopped = new Set(); this.rings = []; this.hush = new Map(); this.quiet = 0; this.tune = null; this.nextBar = 0; this.due = 0; this.lulled = 0; const { ctx, out, synth } = sound; this.gale = ctx.createGain(); this.gale.connect(out);
+    this.wind = [-0.7, 0.7].map(side => { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner(); s.buffer = synth.noise; s.loop = true; f.type = 'bandpass'; f.Q.value = 0.9; f.frequency.value = 260; g.gain.value = 0; p.pan.value = side; s.connect(f).connect(g).connect(p).connect(this.gale); s.start(0, side + 1); return { f, g, side }; });
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(); this.howl = ctx.createGain(); this.howl.gain.value = 0; this.howlF = f; s.buffer = synth.noise; s.loop = true; f.type = 'bandpass'; f.Q.value = 26; f.frequency.value = 620; s.connect(f).connect(this.howl).connect(this.gale); s.start();
   }
+  lull(secs) { const { gain } = this.gale, t = this.sound.ctx.currentTime; if (t + secs <= this.lulled) return; this.lulled = t + secs; gain.cancelScheduledValues(t); gain.setTargetAtTime(LULL, t, 0.07); gain.setTargetAtTime(1, this.lulled, 0.45); }
   playing(w, t) { if (t.gone || this.stopped.has(t) || t.burning) return false; if (t.type === 'gramophone') return t.on || busy(w, t, ['listen', 'use']); return w.powered(t); }
 
   heard(e, w) {

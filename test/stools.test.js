@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { at, doing, kinds, lab, mine, story, who } from './bench.js';
 import { makeContract, buildWorld } from '../src/sim/contract.js';
 import { giveStool } from '../src/sim/stools.js';
+import { THINGS } from '../src/sim/things.js';
 
 const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), BOTH = ['grand_piano', 'cello'];
 const recital = (type, o = {}) => { const w = lab(o), t = w.add(type, at(0, 0, 0), { yaw: o.yaw ?? 0 }), s = giveStool(w, t), p = who(w, 3, 4); w.run(0.5); assert.ok(doing(w, p, t, 'play', 10), type); w.run(3); return { w, t, s, p }; };
@@ -23,13 +24,23 @@ for (const type of BOTH) {
 test('stool-shot: with a plinth beside the stool the fall kills, and the report says how it began', () => {
   for (let seed = 1; seed <= 6; seed++) { const { w, s, p } = recital('cello', { seed }); w.add('plinth', at(p.pos.x + 1.1, 0, p.pos.z)); w.run(0.3); w.shoot(s, 'leg', at(0, -0.1, -1)); w.run(2); assert.equal(p.dead?.how, 'cracked their head'); assert.match(story(w, p), /stool/); w.physics.free(); }
 });
-test('the stools change nobody\'s evening: the first contract starts as it did before there were any', () => {
-  const { world: w, target: t } = buildWorld(makeContract(6955347, { level: 1 })); assert.ok([...w.things.values()].some(t => t.type === 'piano_stool')); w.run(10); assert.equal(t.using?.verb, 'sit'); assert.equal(t.using.thing.type, 'spruce_log'); w.physics.free();
+test('the stools do not change the target\'s evening: with and without them the first ten seconds are the same, unless a stool stands in the way', () => {
+  const build = (c, stools) => { const was = BOTH.map(k => THINGS[k].stool); if (!stools) for (const k of BOTH) THINGS[k].stool = false; try { const { world, target } = buildWorld(c); world.people.splice(0, world.people.length, target); return { w: world, t: target, spots: [...world.things.values()].filter(t => t.type === 'piano_stool').map(t => ({ ...t.pos })) }; } finally { BOTH.forEach((k, i) => (THINGS[k].stool = was[i])); } };
+  const past = (s, a, b) => { const x = b.x - a.x, z = b.z - a.z, k = Math.max(0, Math.min(1, ((s.x - a.x) * x + (s.z - a.z) * z) / (x * x + z * z || 1))); return Math.hypot(a.x + x * k - s.x, a.z + z * k - s.z); }, does = p => [p.pos.x, p.pos.z, p.goal?.verb, p.goal?.use?.type, p.using?.verb, p.using?.thing.type].join(' ');
+  let same = 0; for (let i = 1; same < 5; i++) {
+    assert.ok(i < 30, `only ${same} hotels where no stool stands in the way`); const c = makeContract(i * 7919, { level: 1 }), a = build(c, true), b = build(c, false); assert.equal(b.spots.length, 0);
+    let clear = a.spots.length > 0; for (let k = 0; k <= 40 && clear; k++) { if (k) { a.w.run(0.25); b.w.run(0.25); } clear = !a.spots.some(s => [b.t.pos, ...b.t.path].some((q, j, l) => past(s, l[Math.max(0, j - 1)], q) < 1)); if (clear) assert.equal(does(a.t), does(b.t), `contract ${c.seed} after ${k / 4} s`); } if (clear) same++; a.w.physics.free(); b.w.physics.free();
+  }
 });
 test('chair-at-table: a chair or a bar stool that can only lean against the table still drops whoever sits on it', () => {
   for (const type of ['dining_chair', 'bar_stool', 'leather_armchair']) for (const beside of ['steel_worktop', 'bar_counter']) for (const d of [at(0, -0.1, -1), at(0.3, -0.2, -1)]) {
     const w = lab(), t = w.add(type, at(0, 0, 0)), b = w.add(beside, at(0, 0, -8)); b.body.setTranslation({ x: 0, y: b.pos.y, z: -t.half.z - b.half.z - 0.12 }, true); const p = who(w, 3, 3); w.run(0.4); assert.ok(doing(w, p, t, 'sit', 8), type); w.run(2); w.shoot(t, 'leg', d); w.run(0.1); assert.ok(!(p.down > 0), 'not before the leg has given way'); w.run(1); assert.ok(p.dead || p.down > 0, `${type} at ${beside}: ${kinds(w).join(' ')}`);
     assert.ok(mine(w, w.events.find(e => ['tipped_out', 'hurt'].includes(e.kind) && e.who === p))); const q = who(w, -3, 3, { name: 'Bram Holt' }); assert.ok(!doing(w, q, t, 'sit', 8), `${type}: nobody sits down on it again`); w.physics.free();
+  }
+});
+test('stool-shot, chair-at-table: a seat whose leg is gone does not stay standing, whatever it leaned on', () => {
+  for (const type of ['grand_piano', 'cello', 'dining_chair', 'bar_stool']) for (const d of [at(0.05, -0.1, -1), at(-0.3, -0.1, -1), at(0.3, -0.1, -1)]) {
+    const w = lab(), t = w.add(type, at(0, 0, 0)), s = t.def.stool ? giveStool(w, t) : t, p = who(w, 3, 3), verb = t.def.stool ? 'play' : 'sit'; if (s === t) { const b = w.add('bar_counter', at(0, 0, -8)); b.body.setTranslation({ x: 0, y: b.pos.y, z: -t.half.z - b.half.z - 0.12 }, true); } w.run(0.4); assert.ok(doing(w, p, t, verb, 8), type); w.run(2); w.shoot(s, 'leg', d); w.run(4); assert.ok(s.gone || s.up < 0.9, `${type} ${d.x}: up ${s.up.toFixed(2)}`); assert.ok(p.dead || p.down > 0, type); w.physics.free();
   }
 });
 test('stool-shot: once the engineer has mended the stool or a chair, it stands up again and is used again', () => {

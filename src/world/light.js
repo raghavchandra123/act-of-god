@@ -22,12 +22,12 @@ const VERT_BODY = /* glsl */`
 #endif
 }`;
 const FRAG_HEAD = /* glsl */`
-flat varying float vRoom, vFig; varying vec3 vWP, vRU; uniform sampler2D uRooms, uGlass; uniform sampler2DShadow uShadow; uniform float uVale; float roomAO=1.;
+flat varying float vRoom, vFig; varying vec3 vWP, vRU; uniform sampler2D uRooms, uGlass; uniform sampler2DShadow uShadow; uniform float uVale; float roomAO=1., roomCalm=0.;
 const vec4 BAY[${IN}]=vec4[${IN}](${ROOMS.slice(0, IN).map(r => `vec4(${[r.min.x, r.max.x, r.min.y, r.max.y].map(f)})`)});
 const float LEDGE[${IN}]=float[${IN}](${ROOMS.slice(0, IN).map(r => f(ROOMS.some(b => b.balcony && b.min.x === r.min.x && b.min.y === r.min.y) ? r.min.y + 0.9 : r.min.y))});
 float within(vec4 b, vec2 q, vec2 e){ vec2 a=smoothstep(b.xz-e,b.xz+e,q), c=1.-smoothstep(b.yw-e,b.yw+e,q); return a.x*a.y*c.x*c.y; }
-float roomShadow(int R, vec3 p){ vec4 c0=texelFetch(uRooms,ivec2(4,R),0); if(c0==vec4(0.)) return 1.; mat4 M=mat4(c0,texelFetch(uRooms,ivec2(5,R),0),texelFetch(uRooms,ivec2(6,R),0),texelFetch(uRooms,ivec2(7,R),0)); vec4 q=M*vec4(p,1.); q.xyz/=max(q.w,1e-4); vec2 u=q.xy*.5+.5; if(any(lessThan(u,vec2(.004)))||any(greaterThan(u,vec2(.996)))) return 1.; float z=q.z*.5+.5-.0009, s=0.; vec2 cell=vec2(float(R%${GRID}),float(R/${GRID})); float an=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))*6.2832;
- for(int i=0;i<5;i++){ float r=sqrt((float(i)+.5)/5.)*3.4/${TILE}., a=an+float(i)*2.39996; s+=texture(uShadow,vec3((cell+clamp(u+vec2(cos(a),sin(a))*r,.002,.998))/${GRID}.,z)); } return s*.2; }
+float roomShadow(int R, vec3 p){ vec4 c0=texelFetch(uRooms,ivec2(4,R),0); if(c0==vec4(0.)) return 1.; mat4 M=mat4(c0,texelFetch(uRooms,ivec2(5,R),0),texelFetch(uRooms,ivec2(6,R),0),texelFetch(uRooms,ivec2(7,R),0)); vec4 q=M*vec4(p,1.); q.xyz/=max(q.w,1e-4); vec2 u=q.xy*.5+.5; if(any(lessThan(u,vec2(.004)))||any(greaterThan(u,vec2(.996)))) return 1.; float z=q.z*.5+.5-.0009, s=0.; vec2 cell=vec2(float(R%${GRID}),float(R/${GRID})); float an=roomCalm>0.?0.:fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))*6.2832; int N=roomCalm>0.?12:5;
+ for(int i=0;i<N;i++){ float r=sqrt((float(i)+.5)/float(N))*3.4/${TILE}., a=an+float(i)*2.39996; s+=texture(uShadow,vec3((cell+clamp(u+vec2(cos(a),sin(a))*r,.002,.998))/${GRID}.,z)); } return s/float(N); }
 float moonGate(int R){ return R<${IN}?within(BAY[R],vWP.xy+vec2(${f(MOON.x / MOON.z)},${f(MOON.y / MOON.z)})*max(-vWP.z,0.),vec2(.05)):1.; }
 vec3 spill(vec3 p, vec3 n, out vec3 near){
  vec3 s=vec3(0.); near=vec3(0.); float z=max(p.z,0.);
@@ -47,7 +47,7 @@ const LIGHTS = /* glsl */`
  if(!inside&&uVale>.5){ vec3 c=material.diffuseContribution; float face=clamp(dot(nW,vec3(-.28,.12,.95))*.60+.40,0.,1.), pale=smoothstep(.12,.50,min(c.r,min(c.g,c.b))); vec3 sky=kc.rgb*(face*face*(1.-smoothstep(.45,.92,nW.y))*(1.-.9*pale)*mix(.45,1.,ao)*smoothstep(.3,1.2,vWP.z)*(fig?1.3:1.)); reflectedLight.indirectDiffuse+=sky*RECIPROCAL_PI*(c+.028); }
  radiance*=flo.w*mix(.35,1.,ao)*min(shade,1.); iblIrradiance=vec3(0.);
  if(kp.w>0.){ vec3 d=kp.xyz-vWP; float l2=dot(d,d); vec3 L=d*inversesqrt(l2+1e-6); if(fig||dot(nW,L)>0.){ vec4 pl=texelFetch(uRooms,ivec2(11,R),0); float pool=mix(1.,pl.w,smoothstep(.25,1.,length(vec2((fract(u.x*pl.x)-.5)/pl.x,u.z-kc.w)/pl.yz)));
-  rl.direction=normalize((viewMatrix*vec4(L,0.)).xyz); rl.color=kc.rgb*(roomShadow(R,vWP+nW*.03)*pool*kp.w/(l2+1e-4)*mix(.6,1.,ao)); RE_Direct(rl,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight); } }
+  rl.direction=normalize((viewMatrix*vec4(L,0.)).xyz); rl.color=kc.rgb*(roomShadow(R,vWP+nW*mix(.03,.07,roomCalm))*pool*kp.w/(l2+1e-4)*mix(.6,1.,ao)); RE_Direct(rl,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight); } }
  vec3 dif=vec3(0.), spc=vec3(0.); float al=max(material.roughness*material.roughness,.002), a2=al*al, norm=al*4.+2., ao2=mix(.55,1.,ao); ivec3 at=ivec3(min(u*vec3(${SPLIT.map(f)}),vec3(${SPLIT.map(n => f(n - 0.5))}))); vec4 list=texelFetch(uRooms,ivec2(${CELLS}+at.x+${SPLIT[0]}*(at.y+${SPLIT[1]}*at.z),R),0);
  for(int k=0;k<${SLOTS};k++){ int i=(int(list[k>>2])>>(5*(k&3)))&31; if(i==${NONE}) break; vec4 a=texelFetch(uRooms,ivec2(${FIRST}+i*2,R),0); vec3 d=a.xyz-vWP; float l2=dot(d,d), q=l2*a.w; if(q>=1.) continue; vec3 L=d*inversesqrt(l2+1e-6); float nl=dot(nW,L); if(fig) nl=(nl+.25)*.8; if(nl<=0.) continue; vec4 lc=texelFetch(uRooms,ivec2(${FIRST + 1}+i*2,R),0); q=1.-q*q; vec3 ir=lc.rgb*(nl*q*q/(l2+lc.w)); dif+=ir;
   if(lc.w<.5){ vec3 H=normalize(L+vW); float nh=clamp(dot(nW,H),0.,1.), lh=clamp(dot(L,H),0.,1.), g=nh*nh*(a2-1.)+1.0001; spc+=ir*(a2/(g*g*max(.1,lh*lh)*norm)); } }

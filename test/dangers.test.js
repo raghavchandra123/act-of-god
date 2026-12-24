@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { THINGS } from '../src/sim/things.js';
 import { World } from '../src/sim/world.js';
 import { buildWorld } from '../src/sim/contract.js';
-import { evening } from './hotels.js';
+import { evening, seek } from './hotels.js';
 import { at, lab, who, doing, hotel, gadget } from './bench.js';
 import { dangers, catches, of, live, plant, away, trigger, harmed, aimAt } from './spots.js';
 import { arrives, gap, pulled, ready } from '../src/sim/dangers.js';
+import { lit } from '../src/play/plan.js';
 import { giveStool } from '../src/sim/stools.js';
 
 const KINDS = ['falls', 'fire', 'shock', 'blast', 'blade', 'drop', 'water', 'gas', 'hot', 'slides', 'food'];
@@ -222,8 +223,9 @@ test('what still hangs by one of two supports hits whom it reaches, and has no l
   const over = run('double_chandelier', 3.4, 'left chain', () => [[0, 0], [0.6, 0], [1.2, 0]]); assert.ok(!over.d.live); assert.deepEqual(over.dead, [false, false, false]);
 });
 
-test('the weathervane has no live ring on the terrace where the hotel sign catches its fall', () => {
-  for (const [k, live] of [[0, true], [5, false]]) { const { world: w } = buildWorld(evening(k)); w.people.length = 0; w.run(0.3); const t = [...w.things.values()].find(t => t.type === 'weathervane'), d = of(w, t, 'falls').find(d => d.part === 'pivot'); assert.ok(d); assert.equal(d.live, live, `evening ${k}`); w.physics.free(); }
+test('the weathervane has a live ring on the terrace unless the hotel sign catches its fall', () => {
+  const hangs = c => { const [t, sign] = ['weathervane', 'hotel_sign'].map(type => c.placements.find(p => p.type === type)); return t && sign ? Math.abs(t.at.x - sign.at.x) < THINGS.hotel_sign.size[0] / 2 && Math.abs(t.at.z - sign.at.z) < (THINGS.hotel_sign.size[2] + THINGS.weathervane.size[2]) / 2 : null; };
+  for (const above of [false, true]) { const { world: w } = buildWorld(seek(c => hangs(c) === above)); w.people.length = 0; w.run(0.3); const t = [...w.things.values()].find(t => t.type === 'weathervane'), d = of(w, t, 'falls').find(d => d.part === 'pivot'), p = who(w, t.pos.x, t.pos.z); assert.ok(d); assert.ok(d.live === !above, `above the sign ${above}`); w.shoot(t, 'pivot', at(0, 0, -1)); w.run(d.wait + 2); assert.ok(!!p.dead === !above, `above the sign ${above}, ${p.dead?.how}`); w.physics.free(); }
 });
 test('water that freezes as it leaves the hose gives nobody a shock', () => {
   for (const [temp, shocks] of [[-6, false], [12, true]]) { const w = lab({ outdoors: true, temp }), t = w.add('snow_cannon', at(0, 0, 0)); t.on = true; t.fluidTemp = temp; w.run(0.3); const d = dangers(w).find(d => d.thing === t && d.part === 'hose' && d.kind === 'shock'); assert.equal(!!d, shocks, `${temp} degrees`); }
@@ -233,7 +235,7 @@ test('a mark on the ice says where the shot has to land, and a shot there takes 
 });
 
 test('what runs into a puddle that is already there has its ring where that puddle lies', () => {
-  const w = lab(), t = w.add('snow_cannon', at(0, 0, 0)); t.on = true; w.run(0.2); const old = w.pour('water', 6, at(0.9, 0, 0), 20, null); const [d] = of(w, t, 'shock').filter(d => d.part === 'hose'); assert.ok(d); assert.ok(Math.hypot(d.spot.x - old.at.x, d.spot.z - old.at.z) < 0.05, `${d.spot.x}, ${d.spot.z}`); assert.ok(d.r > old.r * 0.92);
+  const w = lab(), t = w.add('snow_cannon', at(0, 0, 0)); t.on = true; w.run(0.2); const old = w.pour('water', 6, at(-0.6, 0, 0.8), 20, null); const [d] = of(w, t, 'shock').filter(d => d.part === 'hose'); assert.ok(d); assert.ok(Math.hypot(d.spot.x - old.at.x, d.spot.z - old.at.z) < 0.05, `${d.spot.x}, ${d.spot.z}`); assert.ok(d.r > old.r * 0.92);
 });
 
 test('the ring of a drum lies where that drum empties itself', () => {
@@ -323,6 +325,17 @@ test('a lamp under power kills whoever has a hand on it, not whoever only looks'
 });
 
 const balcony = () => { const w = hotel(), { min, max } = w.rooms.get('balcony_w'), t = w.add('balcony_railing', at((min.x + max.x) / 2, min.y, max.z - 0.06), { room: 'balcony_w' }); w.run(0.2); return { w, t, y: min.y }; };
+const smoker = verb => { const { w, t, y } = balcony(), p = who(w, t.pos.x + 0.4, t.pos.z - 0.4, { y, traits: { smoker: true, nervous: 0.3, curious: 0.4 } }); p.use(t, verb); w.run(1.2); assert.ok(p.using?.thing === t); return { w, t, p }; };
+for (const verb of ['lean', 'look']) test(`one bolt is enough for whoever is at the railing to ${verb}`, () => {
+  const { w, t, p } = smoker(verb), d = dangers(w).find(d => d.thing === t && d.verbs && d.live); assert.ok(d && catches(d, p)); trigger(w, d, 2.5); assert.equal(p.dead?.how, 'fell'); w.physics.free();
+});
+test('whoever smokes at a sound railing has a mark that is not live, because a shot makes him let go, and once a bolt is gone it is live', () => {
+  const { w, t, p } = smoker('smoke'), mine = () => dangers(w).filter(d => d.thing === t && d.verbs?.includes('smoke')); const [d] = mine(); assert.ok(d && catches(d, p) && !d.live, 'before the shot'); w.shoot(t, 'left bolt'); w.run(0.3); assert.ok(!p.dead && p.using?.thing !== t, 'he lets go'); w.physics.free();
+  const b = balcony(); b.w.shoot(b.t, 'left bolt'); b.w.run(1); const q = who(b.w, b.t.pos.x, b.t.pos.z - 0.4, { y: b.y }); q.use(b.t, 'smoke'); const now = dangers(b.w).find(d => d.thing === b.t && d.verbs?.includes('smoke')); assert.ok(now?.live && catches(now, q), 'after the shot'); b.w.run(2); assert.equal(q.dead?.how, 'fell'); b.w.physics.free();
+});
+test('a smoker beside somebody who leans on the same railing is not promised', () => {
+  const { w, t, p } = smoker('smoke'), q = who(w, t.pos.x - 0.8, t.pos.z - 0.4, { y: p.pos.y }); q.use(t, 'lean'); w.run(0.3); const live = dangers(w).filter(d => d.thing === t && d.live); assert.ok(live.some(d => catches(d, q)) && !live.some(d => catches(d, p))); w.physics.free();
+});
 test('a loose railing has a ring along its length for whoever stands still there, a sound one has none, and nobody who walks past or came to look is caught', () => {
   const rings = w => dangers(w).filter(d => d.thing.type === 'balcony_railing' && !d.verbs && d.live); { const { w } = balcony(); assert.equal(rings(w).length, 0); w.physics.free(); }
   let fell = 0, stood = 0; for (const x of [-1.2, 0, 1.2]) for (const z of [0.25, 0.6, 0.95]) { const { w, t, y } = balcony(); w.shoot(t, 'left bolt'); w.run(1.5); const [d] = rings(w), p = who(w, t.pos.x + x, t.pos.z - z, { y }); p.idle = 9; assert.ok(catches(d, p), `${x} ${z}`); w.run(3); stood++; fell += p.dead?.how === 'fell'; w.physics.free(); } assert.ok(fell === stood, `${fell} of ${stood}`);
@@ -351,7 +364,7 @@ test('a live thing whose cord is cut still kills whoever takes hold of it with w
   for (const wet of [true, false]) { const w = lab(), t = w.add('jukebox', at(0, 0, 0)), cord = Object.values(t.parts).find(p => p.role === 'cable').name, verb = t.def.draws.find(v => !['admire', 'look', 'warm'].includes(v)); w.run(0.3); w.shoot(t, cord, aimAt(t)); w.run(0.2); assert.ok(t.live && t.cut); const p = who(w, 3, 0); if (wet) p.wet = { until: w.time + 90, cause: null }; p.goUse(t, verb, { why: null }); p.goal ??= { use: t, verb }; assert.equal(dangers(w).some(d => d.thing === t && d.kind === 'shock' && d.live && catches(d, p)), wet); w.physics.free(); }
 });
 test('the cellar hatch catches whoever is on it, walking across it or standing still', () => {
-  for (const walks of [true, false]) { const w = lab(), t = w.add('cellar_hatch', at(0, 0, 0)), p = who(w, 0, 0); w.run(0.3); if (walks) p.path = [at(3, 0, 0)]; const m = live(w, t, 'drop').find(d => d.part === 'doors'); assert.ok(catches(m, p)); w.shoot(t, 'doors', aimAt(t)); w.run(0.3); assert.ok(p.dead); w.physics.free(); }
+  for (const walks of [true, false]) { const w = lab(), t = w.add('cellar_hatch', at(0, 0, 0)), p = who(w, 0, 0); w.run(0.3); if (walks) p.path = [at(3, 0, 0)]; const m = live(w, t, 'drop').find(d => d.part === 'doors'); assert.ok(catches(m, p)); w.shoot(t, 'doors', aimAt(t)); w.run(0.3); assert.ok(p.falling); w.run(1.2); assert.ok(p.dead); w.physics.free(); }
 });
 test('the ring of the pendulum ends where it is too slow to kill, and there is none where it swings over their heads', () => {
   const put = y => { const w = lab({ min: at(-9, 0, -9), max: at(9, 9, 9) }), t = w.add('foucault_pendulum', at(-2, y, 0)); w.run(0.3); return { w, t }; }, high = put(2.4); assert.equal(of(high.w, high.t, 'slides').length, 0);
@@ -394,4 +407,27 @@ test('a chair leg is yellow exactly where the fall kills whoever sits there, and
     const marks = dangers(w).filter(d => d.thing === seat && d.part === 'leg' && d.use === t), gold = marks.some(d => ready(d) && catches(d, p)), what = `${type}, ${beside} at ${gap}`; assert.equal(marks.length, gold ? 1 : 0, what); w.shoot(seat, 'leg', aimAt(seat)); w.run(1.2); assert.equal(!!p.dead, gold, `${what}: marked ${gold}`); if (gold) kills++; else spares++; played += verb === 'play'; w.physics.free();
   }
   assert.ok(kills > 2 && spares > 2 && played > 3, `${kills} kill, ${spares} do not, ${played} at the piano`);
+});
+
+test('water that runs towards a live cable is marked where it will kill, before it does, and never as live', () => {
+  const set = (cut = true) => { const w = lab(room), t = w.add('hot_tub', at(0, 0, 0)), lamp = w.add('desk_lamp', at(4, 0, 0)); w.run(0.3); if (cut) w.shoot(lamp, Object.values(lamp.parts).find(p => p.role === 'cable').name); w.shoot(t, 'drain'); w.run(0.4); return { w, t, d: dangers(w).filter(d => d.thing === t && d.grows) }; };
+  const { w, t, d: [d, ...more] } = set(); assert.ok(d && !more.length); assert.ok(d.kind === 'shock' && !d.live && d.armed && d.wait > 0.3 && d.wait < 2, `${d.wait}`); assert.ok(!ready(d));
+  const near = plant(w, d, -d.r + 0.05), far = plant(w, d, -d.r - 0.7); w.run(d.wait + 0.3); assert.ok(!near.dead && w.puddles.some(q => q.live), 'live, but not there yet'); const [on] = dangers(w).filter(d => d.kind === 'shock' && d.live && !d.verbs); assert.ok(on.grows > on.r + 0.2, `${on.r} grows to ${on.grows}`); w.run(1.6); assert.equal(near.dead?.how, 'electrocuted'); assert.ok(!far.dead); w.physics.free();
+  const dry = lab(room), s = dry.add('sprinkler', at(0, 4.4, 0)); dry.run(0.3); dry.shoot(s, 'head'); dry.run(0.4); assert.ok(!dangers(dry).some(d => d.grows), 'nothing electric near'); dry.physics.free();
+});
+
+const cornice = () => { for (let k = 0; k < 24; k++) { const c = evening(k), w = buildWorld(c).world; w.people.length = 0; w.run(0.4); const d = dangers(w).find(d => d.kind === 'slides' && d.reaches && d.thing.def.mount === 'roof'), [near, far] = d ? [-1, 1].map(s => arrives(d, null, at(d.spot.x, d.spot.y, d.spot.z + s * d.r * 0.85))) : []; w.physics.free(); if (d && far > near + 0.8) return c; } return null; };
+const stood = (c, spots) => { const { world: w } = buildWorld(c); w.people.length = 0; w.run(0.4); const d = dangers(w).find(d => d.kind === 'slides' && d.reaches && d.thing.def.mount === 'roof'), people = spots.map(([x, z]) => { const p = who(w, d.spot.x + x, d.spot.z + z * d.r); p.yaw = 0; return p; }), said = people.map(p => arrives(d, p)), gold = people.map(p => lit([d], p).length > 0), from = w.time; w.shoot(d.thing, d.part, at(0, 0, -1)); w.run(4); const out = people.map((p, i) => ({ gold: gold[i], said: said[i], after: p.dead ? p.dead.time - from : null })); w.physics.free(); return out; };
+test('snow that lands on its edge by the wall and tips over later tells everybody his own time', () => {
+  const c = cornice(); assert.ok(c); for (const x of [-1.5, 0, 1.5]) { const [p] = stood(c, [[x, 0.5]]); assert.ok(p.said > 1.4 && p.gold && p.after !== null && Math.abs(p.after - p.said) < 0.35, `${x}: ${JSON.stringify(p)}`); }
+});
+test('whoever is hit last has no lit ring while somebody nearer dies first and warns him', () => {
+  const c = cornice(); assert.ok(c); const [near, far] = stood(c, [[1.2, -0.85], [0, 0.3]]); assert.ok(near.after !== null && near.after < 1, JSON.stringify(near)); assert.ok(far.after === null && !far.gold, JSON.stringify(far));
+});
+test('a nervous guard draws and steps back from the railing at the shot, so only a calm one is promised', () => {
+  for (const jumpy of [0.2, 0.9]) { const { w, t, p } = smoker('lean'); Object.assign(p, { role: 'guard' }); p.traits.jumpy = jumpy; assert.ok(p.using?.verb === 'lean'); const on = lit(dangers(w), p).some(d => d.thing === t); w.shoot(t, 'left bolt', at(0, 0, -1)); w.run(0.2); const lets = p.using?.thing !== t && !p.falling && !p.dead; assert.ok(on === (jumpy < 0.6) && lets === !on, `${jumpy}: lit ${on}, lets go ${lets}`); w.physics.free(); }
+});
+test('poison is certain for whoever is eating at that moment, and for nobody on the way or finished', () => {
+  for (const [type, verb] of [['soup_tureen', 'eat'], ['champagne_bottle', 'drink']]) for (const when of ['eats', 'heads', 'left']) { const w = lab(), t = w.add(type, at(0, 0, 0)), tin = w.add('rat_poison', at(t.half.x + 0.7, 0, 0)), p = who(w, 0, 3); w.run(0.3); if (when === 'heads') { p.goUse(t, verb); w.run(0.2); } else { assert.ok(doing(w, p, t, verb, 8)); p.using.left = 30; w.run(3); if (when === 'left') { p.leave(); w.run(0.1); } }
+    const d = lit(dangers(w), p).find(d => d.use === t && d.thing === tin); assert.ok(!!d === (when === 'eats'), `${type}, ${when}`); if (d) { w.shoot(tin, d.part, at(0, 0, -1)); w.run(d.wait + 1); assert.equal(p.dead?.how, 'poisoned', type); } w.physics.free(); }
 });

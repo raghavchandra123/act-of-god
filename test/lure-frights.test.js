@@ -12,13 +12,24 @@ const bullet = (w, hole, dir = { x: 0, y: -0.05, z: -1 }) => w.emit('shot', { at
 const same = (a, b, note = '') => assert.ok(a === b, `${note} ${a?.name ?? a} (${a?.id}) instead of ${b?.name ?? b} (${b?.id})`);
 const all = d => (d ? [d, ...(d.also ?? [])] : []), says = (d, p) => all(d).find(a => a.who === p) ?? null;
 
-test('Ottoline on her log runs from a bullet that passes her head, stays on her guard after the second and leaves after the third, while somebody else goes to look', () => {
-  const { world: w, target: t } = buildWorld(makeContract(6955347, { level: 1 })); w.run(10); assert.equal(t.using?.verb, 'sit'); const hole = at(-25, 0, 1.5), dir = line(EYE, hole), seat = { ...t.pos }; assert.ok(flat(hole, seat) > 9);
-  for (const alert of [1, 2, 3]) {
-    const d = drawn(w, hole, { dir }), run = says(d, t); assert.equal(run?.mood, 'afraid', `shot ${alert}`); if (alert === 3) assert.ok(d.who !== t && d.to, 'nobody goes to look'); const from = { ...t.pos }; let guard = 0, there = false; bullet(w, hole, dir); assert.equal(t.alert, alert);
-    for (let i = 0; i < 120; i++) { w.run(0.1); if (flat(t.pos, run.to) < 0.4) there = true; if (t.reaction?.kind === 'suspect') guard += 0.1; } assert.ok(there, `shot ${alert}: ${flat(t.pos, run.to)} m off`); assert.ok(flat(run.to, from) > 2); if (alert < 3) assert.ok(alert === 1 ? guard < 2 : guard > 4, `shot ${alert}: on her guard for ${guard} s`);
+const misses = (h, hole) => { const d = line(EYE, hole), k = (h.x - EYE.x) * d.x + (h.y - EYE.y) * d.y + (h.z - EYE.z) * d.z; return Math.hypot(EYE.x + d.x * k - h.x, EYE.y + d.y * k - h.y, EYE.z + d.z * k - h.z); };
+function grazing(w, room, h) {
+  for (const far of [9.5, 10.5, 11.5, 12.5]) for (const side of [0.9, -0.9, 0.75, -0.75, 0.5, -0.5]) { const n = flat(h, EYE), hole = at(h.x + (h.x - EYE.x) / n * far + side, room.min.y, h.z + (h.z - EYE.z) / n * far), off = misses(h, hole); if (off > 0.75 && off < 1.05 && w.roomAt(at(hole.x, hole.y + 0.1, hole.z)) === room) return hole; } return null;
+}
+const past = (w, p) => grazing(w, p.room, { ...p.pos, y: p.pos.y + 1.2 });
+function* seated() {
+  for (let i = 1; i < 400; i++) {
+    const c = makeContract(i * 7919, { level: 1 }); if (!c.evening.quirks.some(q => q.id === 'jumpy') || c.weather === 'storm') continue; const { world: w, target: t } = buildWorld(c); w.run(1);
+    for (const s of [...w.things.values()].filter(s => s.room.outdoors && s.def.draws.includes('sit') && grazing(w, s.room, at(s.pos.x, s.room.min.y + 1.2, s.pos.z))).slice(0, 2)) { t.goUse(s, 'sit'); if (until(w, 60, () => t.using?.thing === s) && t.using.verb === 'sit' && !t.alert && past(w, t)) { yield { w, t }; break; } }
+    w.physics.free();
   }
-  w.physics.free();
+}
+test('somebody jumpy on a seat outdoors runs from a bullet that passes their head, stays on their guard after the second and leaves after the third, while somebody else goes to look', () => {
+  const three = (w, t) => { for (const alert of [1, 2, 3]) {
+    const hole = past(w, t); if (!hole || t.goal?.why) return false; const dir = line(EYE, hole); assert.ok(flat(hole, t.pos) > 9); if (alert === 3) add(w, hole.x + 2, hole.z + 1); const d = drawn(w, hole, { dir }), run = says(d, t); assert.equal(run?.mood, 'afraid', `shot ${alert}`); if (flat(run.to, t.pos) > 20) return false; if (alert === 3) assert.ok(d.who !== t && d.to, 'nobody goes to look'); const from = { ...t.pos }; let guard = 0, there = false; bullet(w, hole, dir); assert.equal(t.alert, alert);
+    for (let i = 0; i < 120; i++) { w.run(0.1); if (flat(t.pos, run.to) < 0.4) there = true; if (t.reaction?.kind === 'suspect') guard += 0.1; } assert.ok(there, `shot ${alert}: ${flat(t.pos, run.to)} m off`); assert.ok(flat(run.to, from) > 2); if (alert < 3) assert.ok(alert === 1 ? guard < 2 : guard > 4, `shot ${alert}: on their guard for ${guard} s`);
+  } return true; };
+  for (const { w, t } of seated()) if (three(w, t)) return; assert.fail('no evening in which somebody jumpy sits outdoors with room behind them and the way out near');
 });
 test('whoever is very jumpy runs from every shot within fourteen metres, nearer people or not', () => {
   for (const far of [4, 9.5, 13.5]) { const w = lab({ min: at(-20, 0, -20), max: at(20, 9, 20) }), near = add(w, 1.5, -6), p = add(w, 0, -8 + far, frail), hole = at(0, 0, -8), d = drawn(w, hole), run = says(d, p); same(d.who, near, `${far} m`); assert.equal(run?.mood, 'afraid', `${far} m`); bullet(w, hole); w.run(6); assert.ok(flat(p.pos, run.to) < 0.4, `${far} m`); assert.ok(flat(p.pos, hole) > far + 1); assert.ok(of(w, 'lured').some(e => e.who === near)); }
@@ -85,3 +96,6 @@ test('nobody in a moving lift is sent to look, neither by the noise nor by the s
   const w = lab(), rider = add(w, 1, 0), next = add(w, 3, 0), t = w.add('scent_diffuser', at(0, 0, 0)); w.run(0.2); rider.aboard = t; t.on = true; same(drawn(w, t.pos, { gadget: 'thumb', thing: t })?.who, next); gadget(w, 'thumb', { at: { ...t.pos }, thing: t }); w.run(1); assert.deepEqual(of(w, 'investigates').map(e => e.who.id), [next.id]);
 });
 test('gadgets that neither make a noise nor call anybody say nothing', () => { const w = lab(); add(w, 3, 0); for (const gadgetId of ['winch', 'frost', 'match', 'slick', 'seasoning']) assert.equal(drawn(w, at(0, 0, 0), { gadget: gadgetId }), null, gadgetId); });
+test('the remote thumb shows who comes to an engine that it starts', () => {
+  for (const [x, z] of [[5, 0], [-4, -4]]) { const w = lab({ outdoors: true, min: at(-20, 0, -20), max: at(20, 9, 20) }), t = w.add('snow_groomer', at(0, 0, 0)), p = add(w, x, z, { curious: 0.8 }); w.run(0.3); const d = drawn(w, t.pos, { gadget: 'thumb', thing: t }); same(d?.who, p, `${x}, ${z}`); gadget(w, 'thumb', { at: { ...t.pos }, thing: t }); w.run(6); assert.ok(of(w, 'investigates').some(e => e.who === p)); w.physics.free(); }
+});

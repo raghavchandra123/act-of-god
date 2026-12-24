@@ -10,6 +10,8 @@ import { OBJECTS } from '../src/play/sound/objects.js';
 import { Sound } from '../src/play/sound.js';
 import { SETS } from '../src/play/sound/life.js';
 import { SLIPS } from '../src/play/sound/shared.js';
+import { FALLS, PROPS, WEAPONS } from '../src/actors/props.js';
+import { at as spot, doing, gadget, lab, who as guest } from './bench.js';
 
 const sane = (v, at) => { if (!Number.isFinite(v) || !Number.isFinite(at) || at < 0) throw new Error(`bad automation ${v} at ${at}`); };
 class Param { constructor(v = 0) { this.value = v; } setValueAtTime(v, t) { sane(v, t); this.before ??= [this.value, v]; this.value = v; } linearRampToValueAtTime(v, t) { sane(v, t); this.value = v; } exponentialRampToValueAtTime(v, t) { sane(v, t); if (v <= 0) throw new Error('ramp to nothing'); this.value = v; } setTargetAtTime(v, t, k) { sane(v, t); sane(k, 0); this.value = v; } cancelScheduledValues() {} }
@@ -31,7 +33,7 @@ const begin = async () => { const s = new Sound(); s.start(); await s.ready; ret
 const kinds = () => { const src = fs.readdirSync(new URL('../src/sim/', import.meta.url)).map(f => fs.readFileSync(new URL(`../src/sim/${f}`, import.meta.url), 'utf8')).join('\n'), out = new Set(['fall']); for (const x of src.matchAll(/emit\(([^{]*?), \{/g)) for (const y of x[1].matchAll(/'([a-z_]+)'/g)) out.add(y[1]); return [...out]; };
 
 test('every kind of event the hotel can produce makes a sound of its own', async () => {
-  const [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)), t = [...w.things.values()].find(t => t.type === 'chandelier'), other = w.people.find(p => p !== target), all = [...new Set([...kinds(), ...Object.keys(OBJECTS), 'pane_breaks', 'draught', 'dazzled', 'wary', 'snowed', 'hat_off', 'hem_torn', 'coat_burns', 'doused', 'trails', 'hooked', 'pulled_off', 'dunked', 'lured', 'alarmed'])]; assert.ok(all.length > 100); s.update({ view: look(t.pos, 8), world: w });
+  const [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)), t = [...w.things.values()].find(t => t.type === 'chandelier'), other = w.people.find(p => p !== target), all = [...new Set([...kinds(), ...Object.keys(OBJECTS), 'pane_breaks', 'draught', 'dazzled', 'wary', 'snowed', 'hat_off', 'hem_torn', 'coat_burns', 'doused', 'trails', 'hooked', 'pulled_off', 'dunked', 'lured', 'alarmed', 'raises'])]; assert.ok(all.length > 100); s.update({ view: look(t.pos, 8), world: w });
   for (const kind of all) { if (SILENT.has(kind)) continue; assert.ok(HEARD[kind], `${kind} has no sound of its own`); const was = c.started; s.event({ kind, thing: t, part: 'frame', at: t.pos, room: t.room, who: target, with: other, how: 'crushed', what: 'cork', verb: 'eat', mood: 'wary', animal: 'dog', gadget: 'match', fluid: 'water', loud: 0.6, cause: null }); assert.ok(c.started > was, `${kind} is silent`); c.advance(9); }
   for (const kind of all) { if (SILENT.has(kind) || kind === 'uses') continue; const was = c.started; s.event({ kind, thing: null, at: t.pos, room: t.room, who: target, with: other, how: 'crushed', what: 'cork', mood: 'wary', animal: 'dog', gadget: 'match', fluid: 'water', loud: 0.6, cause: null }); assert.ok(c.started > was, `${kind} is silent without an object`); c.advance(9); }
   for (const kind of ['dark', 'lights_on']) { const was = c.started; s.event({ kind, thing: null, at: null, room: null, loud: 0, cause: null }); assert.ok(c.started > was, `${kind} is silent when the whole hotel loses power`); c.advance(9); }
@@ -60,7 +62,7 @@ test('a bursting window is bigger than a bottle, drops shards after it, and is h
 });
 
 test('what falls from a hand sounds like what it is made of', async () => {
-  const props = fs.readFileSync(new URL('../src/actors/props.js', import.meta.url), 'utf8').match(/export const PROPS = \[(.*?)\]/)[1].match(/\w+/g), held = [...props, 'cigar', 'load'], [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)); s.view = look(target.pos, 8);
+  const props = [...new Set([...PROPS, ...FALLS, ...WEAPONS])], held = [...props, 'cigar', 'load'], [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)); s.view = look(target.pos, 8);
   const hits = new Set(); for (const name of ['hit', 'shatter']) { const real = s.synth[name].bind(s.synth); s.synth[name] = (to, at, m, ...rest) => { hits.add(m); return real(to, at, m, ...rest); }; } const made = (what, thing) => { hits.clear(); const was = c.started; s.event({ kind: 'dropped', what, thing, who: target, at: target.pos, room: target.room, loud: 0.4, cause: null }); assert.ok(c.started > was, `a dropped ${what} is silent`); c.advance(9); return [...hits]; };
   assert.ok(props.length > 12); for (const what of held) { assert.ok(SLIPS[what], what); made(what); } made('something new'); assert.deepEqual(made('plate'), ['ceramic']); assert.deepEqual(made('glass'), ['crystal']); assert.ok(!made('book').some(m => ['glass', 'crystal', 'ceramic'].includes(m))); assert.ok(made('cloth').every(m => m === 'fabric')); assert.deepEqual(made('load', { id: 1, type: 'x', def: { mass: 4, parts: [{ name: 'a', material: 'brass', role: 'body' }] }, parts: {} }), ['brass']);
 });
@@ -168,4 +170,42 @@ test('the crowd itself, drawn by real shots, makes each of these sounds', async 
 
 test('a lid that slams with nobody sitting there makes its noise and nobody cries out', async () => {
   for (const part of ['lid prop', 'wheel brake']) { const [s, c] = await begin(), w = new World({ seed: 1 }), r = w.addRoom({ id: 'hall', min: { x: -14, y: 0, z: -14 }, max: { x: 14, y: 9, z: 0 } }), t = w.add('grand_piano', { x: 0, y: 0.01, z: -7 }); assert.ok(r && t.parts[part], part); tick(s, w, 0.3); const before = c.started; w.shoot(t, part); tick(s, w, 3); assert.ok(w.events.some(e => e.kind === 'slams' && !e.who) && c.started > before, part); w.physics.free(); }
+});
+
+const listen = (s, kind) => { const seen = [], event = s.event.bind(s); s.event = e => { if (e.kind !== kind) return event(e); const old = new Set(s.ctx.running), calls = []; for (const n of ['hit', 'thud', 'voice', 'tone', 'hiss', 'iceCrack', 'splash']) { const real = Object.getPrototypeOf(s.synth)[n]; s.synth[n] = function (to, at, ...rest) { calls.push([n, at - s.ctx.currentTime, ...rest]); return real.call(this, to, at, ...rest); }; } event(e); for (const n of ['hit', 'thud', 'voice', 'tone', 'hiss', 'iceCrack', 'splash']) delete s.synth[n]; seen.push({ e, time: s.world.time, calls, ends: Math.max(0, ...[...s.ctx.running].filter(n => !old.has(n)).map(n => n.end)) - s.ctx.currentTime }); }; return seen; };
+const rivals = type => { const w = lab(), t = w.add(type, spot(-6, 0, 0)), a = guest(w, -6, t.half.z + 0.45, { name: 'Ada Quill' }), b = guest(w, 0, 0, { name: 'Bo Drax', target: true }); a.feelings.set(b, -0.6); b.idle = 60; w.run(0.2); w.told = w.events.length; gadget(w, 'letter', { who: a, at: { ...a.pos, y: 1.2 } }); return { w, a, b, t }; };
+
+test('a raised weapon is heard once, about a second before the blow, and is over before it falls', async () => {
+  for (const [type, blow, armed] of [['carving_station', 'stabs', 'blade'], ['back_bar', 'clubs', 'heavy']]) {
+    const [s] = await begin(), { w, a, b } = rivals(type); s.update({ view: look(a.pos, 6), world: w }); const up = listen(s, 'raises'); tick(s, w, 12, look(b.pos, 6)); const hit = w.events.find(e => e.kind === blow); assert.ok(hit, `${type}: ${w.events.map(e => e.kind)}`); assert.equal(up.length, 1, `${type}: raised ${up.length} times`);
+    const { e, time, ends } = up[0], ahead = hit.time - time; assert.ok(e.who === a && e.armed === armed && e.loud > 0); assert.ok(ahead > 1 && ahead < 1.3, `${ahead.toFixed(2)} s ahead`); assert.ok(ends > 0.3 && ends < 0.8, `lasts ${ends.toFixed(2)} s`);
+  }
+});
+
+test('whoever is put out of action with the weapon raised is not heard raising it again', async () => {
+  const [s] = await begin(), { w, a, b } = rivals('carving_station'); s.update({ view: look(a.pos, 6), world: w }); const up = listen(s, 'raises'); for (let i = 0; i < 360 && !up.length; i++) tick(s, w, 1 / 30, look(b.pos, 6)); assert.equal(up.length, 1); a.knock(20, w.events.at(-1)); tick(s, w, 5, look(b.pos, 6)); assert.ok(!b.dead); assert.equal(up.length, 1);
+});
+
+test('somebody under the ice bangs dully on ice with a smothered cry, and behind a door they bang on the door', async () => {
+  const [s] = await begin(), w = lab(), tub = w.add('plunge_pool', spot(0, 0, 0)), p = guest(w, 3, 2); assert.ok(doing(w, p, tub, 'bathe', 12)); w.run(1); w.told = w.events.length; s.update({ view: look(tub.pos, 6), world: w }); const bangs = listen(s, 'banging'), sheet = listen(s, 'frosted'), caught = listen(s, 'trapped');
+  gadget(w, 'frost', { thing: tub, part: tub.def.parts.at(-1).name, at: { x: 0, y: tub.pos.y + tub.half.y * 0.9, z: 0 }, dir: spot(0.05, 0, -1) }); assert.equal(p.trapped?.thing, tub); tick(s, w, 12, look(tub.pos, 6)); assert.ok(bangs.length >= 2, `${bangs.length} times`);
+  for (const { calls } of bangs) { assert.ok(calls.filter(c => c[0] === 'thud').length >= 4); assert.equal(calls.filter(c => c[0] === 'voice').length, 1); assert.ok(!calls.some(c => c[0] === 'hit' && c[2] !== 'ice'), 'ice, not the tub'); } assert.ok(sheet[0].calls.filter(c => c[0] === 'hiss').length >= 12 && !sheet[0].calls.some(c => c[0] === 'voice'), 'the sheet closes with a crackle'); assert.ok(!caught[0].calls.some(c => c[0] === 'hit' && c[2] !== 'ice'), 'no latch falls shut on them');
+  const door = w.add('sauna_door', spot(6, 1, 0)), n = bangs.length; s.event({ kind: 'banging', thing: door, who: p, at: door.pos, room: door.room, loud: 0.6, cause: null }); assert.ok(bangs[n].calls.some(c => c[0] === 'hit' && c[2] !== 'ice') && !bangs[n].calls.some(c => c[0] === 'voice'));
+  const free = listen(s, 'freed'); s.event({ kind: 'freed', thing: tub, who: p, at: tub.pos, room: tub.room, loud: 0, cause: caught[0].e }); assert.ok(free[0].calls.some(c => c[0] === 'splash') && !free[0].calls.some(c => c[0] === 'hit' && c[2] === 'steel'));
+});
+
+test('what swings into somebody hits with its own material and weight, and a runner is flung off a squealing belt', async () => {
+  const [s, c] = await begin(), w = lab(), p = guest(w, 0, 0), heard = kind => (thing, more = {}) => { c.advance(9); const seen = listen(s, kind); s.event({ kind, thing, who: p, at: p.pos, room: p.room, loud: 0.5, cause: null, ...more }); s.event = Object.getPrototypeOf(s).event; return seen[0]; }; s.update({ view: look(p.pos, 6), world: w });
+  const swings = heard('swings_into'), meat = swings(w.add('hanging_carcass', spot(0, 2, -1))), lamp = swings(w.add('chandelier', spot(4, 4, 0))), made = x => x.calls.filter(c => c[0] === 'hit').map(c => c[2]); assert.equal(made(meat)[0], 'food', 'the blow is soft, the hook clanks after it'); assert.ok(!made(meat).some(m => ['brass', 'crystal', 'glass'].includes(m)), made(meat).join(' ')); assert.ok(made(lamp).some(m => ['brass', 'steel', 'crystal', 'glass'].includes(m)), made(lamp).join(' ')); for (const x of [meat, lamp]) assert.ok(x.calls.some(c => c[0] === 'thud') && x.calls.some(c => c[0] === 'voice'));
+  const flung = heard('thrown'), squeals = x => x.calls.some(c => c[0] === 'hiss' && c[2].q > 5 && c[2].end > c[2].f); assert.ok(squeals(flung(w.add('treadmill', spot(-4, 0, 0))))); assert.ok(!squeals(flung(w.add('snowmobile', spot(-8, 0, 0)))));
+  const falls = heard('falls_out'), car = w.add('cable_car', spot(8, 6, 0)), cry = secs => { p.plunge = { secs }; const x = falls(car).calls.find(c => c[0] === 'voice')[2].len; p.plunge = null; return x; }; assert.ok(Math.abs(cry(1.5) - 1.5) < 0.2, 'they scream until they land'); assert.ok(cry(0.8) < 1);
+  const slips = heard('slips_out'), balloon = w.add('gala_balloon', spot(8, 0, 6)), out = slips(balloon).ends; p.plunge = { secs: 2.4 }; const down = slips(balloon); p.plunge = null; assert.ok(down.ends > 2.2 && down.ends < 3 && down.ends > out + 0.8, `${out} then ${down.ends}`);
+});
+
+test('the wind drops while a raised weapon or a fist under the ice is heard, and for nothing else', async () => {
+  const [s, c] = await begin(), w = lab({ weather: 'storm' }), p = guest(w, 0, 0), tub = w.add('plunge_pool', spot(4, 0, 0)), door = w.add('sauna_door', spot(-6, 1, 0)); s.update({ view: look(p.pos), world: w, wind: 3.2, rate: 1 }); const { life } = s, { gain } = life.gale, set = [], real = gain.setTargetAtTime.bind(gain); gain.setTargetAtTime = (v, t, k) => { set.push([v, t - c.currentTime, k]); real(v, t, k); };
+  for (const n of [...life.wind.map(x => [...x.g.to][0]), life.howl]) assert.ok(n.to.has(life.gale) && !n.to.has(s.out), 'every part of the wind goes through it'); assert.ok(life.gale.to.has(s.out));
+  const after = (kind, thing, more = {}) => { c.advance(9); set.length = 0; s.event({ kind, thing, who: p, at: p.pos, room: p.room, loud: 0.6, cause: null, ...more }); return set.map(x => [...x]); }, ice = { kind: 'frosted', thing: tub }, raise = () => after('raises', door, { armed: 'blade' }), knock = () => after('banging', tub, { cause: ice });
+  for (const [name, [down, up], secs] of [['raised', raise(), 0.5], ['ice', knock(), 1.1]]) { assert.ok(down[0] > 0.1 && down[0] < 0.4 && down[1] === 0 && down[2] <= 0.1, `${name}: ${down}`); assert.ok(up[0] === 1 && up[1] >= secs && up[1] < secs + 0.4 && up[2] >= 0.3, `${name}: ${up}`); }
+  assert.deepEqual(after('banging', door), []); assert.deepEqual(after('crash', tub), []); knock(); c.advance(0.2); set.length = 0; s.event({ kind: 'raises', thing: door, armed: 'blade', who: p, at: p.pos, room: p.room, loud: 0.5, cause: null }); assert.deepEqual(set, [], 'a short signal does not end a longer one early');
 });

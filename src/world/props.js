@@ -3,19 +3,22 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { loadPack } from './pack.js';
 import { INDEX, INDOORS } from './light.js';
 import { surfaceTable, GLASSY } from './surfaces.js';
+import { HANDS } from '../actors/hands.js';
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
+// Surfaces that a model gets here and not in its file.
+const WOOL = ['wool', 0.07, 0.22, 0.12, 0.95, 0], DRESSED = { electric_blanket: { pink: 'wool' } };
 function split(head, attrs) {
   const glassy = new Set(head.surfaces.map(([n], i) => (GLASSY.has(n) ? i : -1))), out = {};
   for (const [name, it] of Object.entries(head.items)) {
-    const [v0, vn] = it.v, [t0, tn] = it.t, P = new Float32Array(vn * 3), S = attrs.S.subarray(v0 * 4, (v0 + vn) * 4), T = attrs.T.subarray(t0 * 3, (t0 + tn) * 3), a = [], b = []; for (let i = 0; i < vn * 3; i++) P[i] = attrs.P[v0 * 3 + i] * it.scale; for (let i = 0; i < tn; i++) (glassy.has(S[T[i * 3] * 4]) ? b : a).push(T[i * 3], T[i * 3 + 1], T[i * 3 + 2]);
+    const [v0, vn] = it.v, [t0, tn] = it.t, P = new Float32Array(vn * 3), S = attrs.S.subarray(v0 * 4, (v0 + vn) * 4), T = attrs.T.subarray(t0 * 3, (t0 + tn) * 3), a = [], b = [], dress = DRESSED[name]; if (dress) for (let i = 0; i < vn; i++) { const to = dress[head.surfaces[S[i * 4]][0]]; if (to) S[i * 4] = head.surfaces.findIndex(s => s[0] === to); } for (let i = 0; i < vn * 3; i++) P[i] = attrs.P[v0 * 3 + i] * it.scale; for (let i = 0; i < tn; i++) (glassy.has(S[T[i * 3] * 4]) ? b : a).push(T[i * 3], T[i * 3 + 1], T[i * 3 + 2]);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(attrs.N.slice(v0 * 4, (v0 + vn) * 4), 4, true)); g.setAttribute('surf', new THREE.BufferAttribute(S.slice(), 4)); g.setIndex([...a, ...b].length > 65535 || vn > 65535 ? new THREE.BufferAttribute(Uint32Array.from(a.concat(b)), 1) : new THREE.BufferAttribute(Uint16Array.from(a.concat(b)), 1)); if (a.length) g.addGroup(0, a.length, 0); if (b.length) g.addGroup(a.length, b.length, 1); g.computeBoundingSphere(); g.computeBoundingBox(); const size = g.boundingBox.getSize(new THREE.Vector3()), bulk = it.parts.map((_, k) => { const b = new THREE.Box3(), q = new THREE.Vector3(); for (let i = 0; i < vn; i++) if (S[i * 4 + 1] === k) b.expandByPoint(q.fromArray(P, i * 3)); if (b.isEmpty()) return 0; b.getSize(q); return (q.x / size.x + q.y / size.y + q.z / size.z) / 3; }); out[name] = { geometry: g, parts: it.parts, bulk, surfaces: head.surfaces };
   }
   return out;
 }
 
 export async function loadModels() {
-  const [t, h] = await Promise.all([loadPack('./things'), loadPack('./hotel')]); return { things: split(t.head, t.attrs), thingTable: surfaceTable(t.head.surfaces), hotel: split(h.head, h.attrs), hotelTable: surfaceTable(h.head.surfaces) };
+  const [t, h] = await Promise.all([loadPack('./things'), loadPack('./hotel')]); t.head.surfaces.push(WOOL); return { things: split(t.head, t.attrs), thingTable: surfaceTable(t.head.surfaces), hotel: split(h.head, h.attrs), hotelTable: surfaceTable(h.head.surfaces) };
 }
 
 const bvhs = new WeakMap(); export const withBVH = g => { if (!bvhs.has(g)) { g.boundsTree = new MeshBVH(g, { indirect: true }); bvhs.set(g, true); } return g; };
@@ -40,7 +43,7 @@ export class Props {
   show(view, part) { const i = view.parts.indexOf(part); view.hidden.delete(i); view.state.uHide.value &= ~(1 << i); }
   update(world, time) {
     for (const v of this.views.values()) {
-      const t = v.thing; if (t.gone) { v.mesh.visible = false; continue; } if ((v.shape ?? null) !== (t.shape ?? null)) this.reshape(v); this.place(v); v.mesh.layers.set(t.fixed && t.def.mount === 'ceiling' && !t.room.outdoors ? 1 : 0); const powered = t.def.power ? world.powered(t) && !t.dark : true, flick = t.live || t.runaway ? (Math.sin(time * 41 + v.flick) + Math.sin(time * 67) > 0.2 ? 1.3 : 0.25) : 1; v.state.uGlow.value.set(powered ? flick : 0, t.lit || t.burning ? 1 : 0);
+      const t = v.thing; if (t.gone) { v.mesh.visible = false; continue; } if ((v.shape ?? null) !== (t.shape ?? null)) this.reshape(v); this.place(v); if (HANDS.size) HANDS.get(t)?.hold(v.mesh); v.mesh.layers.set(t.fixed && t.def.mount === 'ceiling' && !t.room.outdoors ? 1 : 0); const powered = t.def.power ? world.powered(t) && !t.dark : true, flick = t.live || t.runaway ? (Math.sin(time * 41 + v.flick) + Math.sin(time * 67) > 0.2 ? 1.3 : 0.25) : 1; v.state.uGlow.value.set(powered ? flick : 0, t.lit || t.burning ? 1 : 0);
       v.state.uChar.value = charred(t); v.state.uWet.value = t.wet; const sl = v.state.uSlide.value; if (t.slid || sl.w >= 0) { if (t.slid) sl.w = [t.slid.part].flat().reduce((m, n) => m | 1 << v.parts.indexOf(n), 0); [sl.x, sl.y, sl.z] = [sl.x, sl.y, sl.z].map((q, i) => q + ((t.slid?.by[i] ?? 0) - q) * 0.3); } if (t.def.bucks) { v.state.uBuck.value = t.buck ? t.def.bucks.parts.reduce((m, n) => m | 1 << v.parts.indexOf(n), 0) : 0; v.state.uBend.value.set(t.buck?.yaw ?? 0, t.buck?.pitch ?? 0, t.def.bucks.y, t.def.bucks.z ?? 0); } const s = t.ice < 1 && t.materials().every(m => m.becomes) ? 0.35 + 0.65 * t.ice : 1; if (!t.flat && v.mesh.scale.y !== s) { v.mesh.scale.set(0.6 + 0.4 * s, s, 0.6 + 0.4 * s); v.mesh.updateMatrixWorld(); }
       const r = INDEX[t.room.id]; if (r !== v.room) { this.groups[r].add(v.mesh); v.room = r; }
     }

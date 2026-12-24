@@ -2,18 +2,20 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { FLUIDS, MATERIALS } from './materials.js';
 import { THINGS } from './things.js';
 import { flames } from './fields.js';
-import { landing } from './landing.js';
+import { landing, STEP as STRIDE } from './landing.js';
 import { fed, headfall, headOf, leansNext, RAIL_REACH, snatches, waiting } from './mishaps.js';
 import { swings as tilts } from './roles.js';
-import { cloth, inside as lodged } from './uses.js';
+import { bites, cloth, inside as lodged } from './uses.js';
 import { HANDS_OFF as AWAY } from './person.js';
-import { mayEat } from './habits-backrooms.js';
+import { coveredBy, mayEat } from './habits-backrooms.js';
 import { iceAt, postAt, wind } from './habits-outside.js';
-import { aboard, beneath, body, feet, seatOf, spotOn, wired } from './seats.js';
+import { patch, lands } from './falls.js';
+import { abed, aboard, body, feet, seatOf, spotOn, wired } from './seats.js';
 import { yields } from './world.js';
+import { SPILLS } from './upsets.js';
 
 export const EYE = { x: 0, y: 10.3, z: 103 }, SOON = 3, NOW = 5;
-const G = 9.81, BODY = 0.25, HEAD = 1.6, CRUSHES = 350, PIERCES = 90, KILLING_DROP = 4.5, CHARGES = 9, SPARKS = 0.12, STEP = 0.25;
+const CLIMB = 3, G = 9.81, BODY = 0.25, HEAD = 1.6, CRUSHES = 350, PIERCES = 90, KILLING_DROP = 4.5, CHARGES = 9, SPARKS = 0.12, STEP = 0.25, FUSE = 1.4, FORESEES = 8;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), level = (x, z) => { const n = Math.hypot(x, z) || 1; return { x: x / n, z: z / n }; };
 const along = yaw => ({ x: Math.sin(yaw), z: Math.cos(yaw) }), aside = d => ({ x: d.z, z: -d.x }), dot = (a, b) => a.x * b.x + a.z * b.z, off = (p, d, s) => ({ x: p.x + d.x * s, y: p.y, z: p.z + d.z * s });
 const whole = (t, role) => Object.values(t.parts).find(p => p.role === role && !p.broken), broken = (t, role) => Object.values(t.parts).find(p => p.role === role && p.broken);
@@ -33,7 +35,7 @@ const lane = (from, d, a, b, half) => area(off(from, d, (a + b) / 2), d, (b - a)
 
 class Look {
   constructor(w, eye) {
-    this.w = w; this.eye = eye; this.out = []; this.fires = flames(w); this.users = new Map(); this.byRoom = new Map(); for (const p of w.people) { const u = p.dead ? null : lodged(p); if (u) this.users.set(u.thing, [...(this.users.get(u.thing) ?? []), p]); }
+    this.w = w; this.eye = eye; this.out = []; this.fires = flames(w); this.users = new Map(); this.asks = new Map(); this.byRoom = new Map(); const asks = (t, v) => { if (t && v) this.asks.set(t, (this.asks.get(t) ?? new Set()).add(v)); }; for (const p of w.people) { if (p.dead) continue; const u = lodged(p); if (u) this.users.set(u.thing, [...(this.users.get(u.thing) ?? []), p]); asks(u?.thing, u?.verb); asks(p.goal?.use, p.goal?.verb); }
     for (const t of w.things.values()) if (!t.gone) { const l = this.byRoom.get(t.room); if (l) l.push(t); else this.byRoom.set(t.room, [t]); }
   }
   in(room) { return this.byRoom.get(room) ?? []; }
@@ -42,12 +44,12 @@ class Look {
 
   place(t, p, kind, where, wait, more = {}) {
     if (!(where.r >= STEP)) return; const y = floorUnder(this.w, { x: where.spot.x, y: more.y ?? t?.pos.y ?? 0, z: where.spot.z }); if (!Number.isFinite(y)) return;
-    this.out.push({ thing: t, part: p?.name ?? null, kind, ...where, spot: { ...where.spot, y }, room: this.w.roomAt({ x: where.spot.x, y: y + 0.1, z: where.spot.z }), live: more.live ?? wait <= SOON, wait: Math.max(0, wait), use: null, verbs: null, remote: !!more.remote, tips: !!more.tips, mild: !!more.mild, walks: !!more.walks, ...(more.floor ? { floor: true } : {}), ...(more.seeks ? { seeks: more.seeks } : {}), ...(more.rolls ? { rolls: more.rolls } : {}), ...(more.seen ? { seen: true } : {}), ...(more.aim ? { aim: more.aim } : {}), ...(more.nearest ? { nearest: more.nearest } : {}), ...(more.rail ? { rail: more.rail } : {}) });
+    this.out.push({ thing: t, part: p?.name ?? null, kind, ...where, spot: { ...where.spot, y }, room: this.w.roomAt({ x: where.spot.x, y: y + 0.1, z: where.spot.z }), live: more.live ?? wait <= SOON, wait: Math.max(0, wait), use: null, verbs: null, remote: !!more.remote, tips: !!more.tips, mild: !!more.mild, walks: !!more.walks, ...(more.floor ? { floor: true } : {}), ...(more.seeks ? { seeks: more.seeks } : {}), ...(more.rolls ? { rolls: more.rolls } : {}), ...(more.seen ? { seen: true } : {}), ...(more.reaches ? { reaches: more.reaches } : {}), ...(more.aim ? { aim: more.aim } : {}), ...(more.nearest ? { nearest: more.nearest } : {}), ...(more.rail ? { rail: more.rail } : {}), ...(more.grows ? { grows: more.grows } : {}) });
   }
 
-  use(t, kind, verbs, p, { armed = false, ready = true, wait = 1, by = t, allergy = null, next = false, after = 0, mild = false, remote = false, wet = false } = {}) {
-    const mine = verbs.filter(v => t.def.draws.includes(v)); if (!mine.length || !p && !armed) return; const user = this.users.get(t)?.find(q => mine.includes(lodged(q).verb) && (!allergy || q.traits.allergy === allergy)), at = user?.pos ?? stand(t, mine[0]), under = floorUnder(this.w, { x: at.x, y: t.pos.y, z: at.z }), y = user && user.pos.y - under > 1 ? user.pos.y : under; if (!Number.isFinite(y)) return;
-    this.out.push({ thing: by, part: p?.name ?? null, kind, spot: { x: at.x, y, z: at.z }, room: t.room, r: 0.6, span: { x: 0, z: 0 }, live: !!armed || !!user && ready && (user.using?.t ?? 0) >= after, wait, use: t, verbs: mine, next, mild, remote, wet, armed: !!armed, ...(allergy ? { allergy } : {}) });
+  use(t, kind, verbs, p, { armed = false, ready = true, wait = 1, by = t, allergy = null, next = false, after = 0, mild = false, remote = false, wet = false, taken = false } = {}) {
+    const mine = verbs.filter(v => t.def.draws.includes(v) || this.asks.get(t)?.has(v)); if (!mine.length || !p && !armed) return; const user = this.users.get(t)?.find(q => mine.includes(lodged(q).verb) && (!allergy || q.traits.allergy === allergy)), at = user?.pos ?? stand(t, mine[0]), under = floorUnder(this.w, { x: at.x, y: t.pos.y, z: at.z }), y = user && user.pos.y - under > 1 ? user.pos.y : under; if (!Number.isFinite(y)) return;
+    this.out.push({ thing: by, part: p?.name ?? null, kind, spot: { x: at.x, y, z: at.z }, room: t.room, r: 0.6, span: { x: 0, z: 0 }, live: !!armed || !!user && ready && (user.using?.t ?? 0) >= after, wait, use: t, verbs: mine, next, mild, remote, wet, armed: !!armed, ...(taken ? { taken } : {}), ...(allergy ? { allergy } : {}) });
   }
 }
 
@@ -76,7 +78,7 @@ function hangs(L, t, p) {
 
 function slides(L, t, p) {
   const low = t.pos.y - t.half.y; if (low - floorUnder(L.w, t.pos) < 1.5) return;
-  for (const r of landing(L.w, t, (x, z) => floorUnder(L.w, { x, y: low, z }))) L.place(t, p, 'slides', area({ x: t.pos.x, z: (r.from + r.to) / 2 }, { x: 1, z: 0 }, t.half.x, { x: 0, z: 1 }, (r.to - r.from) / 2 + 0.1), r.after, { y: r.y, seen: true });
+  for (const r of landing(L.w, t, (x, z) => floorUnder(L.w, { x, y: low, z }))) L.place(t, p, 'slides', area({ x: t.pos.x, z: (r.from + r.to) / 2 }, { x: 1, z: 0 }, t.half.x, { x: 0, z: 1 }, (r.to - r.from) / 2 + 0.1), r.after, { y: r.y, seen: true, reaches: (_, q) => r.rows[Math.min(r.rows.length - 1, Math.max(0, Math.round((q.z - r.from) / STRIDE)))] });
 }
 
 const sideOf = name => (name.startsWith('left') ? -1 : name.startsWith('right') ? 1 : 0);
@@ -143,7 +145,7 @@ export function picks({ seeks }, p) {
   if (!seeks) return true; const { from, a, seek, far } = seeks, turn = q => { const k = Math.atan2(q.pos.x - from.x, q.pos.z - from.z) - a; return Math.atan2(Math.sin(k), Math.cos(k)); }, mine = turn(p), others = (p.world?.people ?? []).filter(q => q !== p && Math.hypot(q.pos.x - from.x, q.pos.y - from.y, q.pos.z - from.z) < far).map(turn).filter(k => Math.abs(k) < seek + 0.1);
   return Math.abs(mine) <= seek && Math.hypot(p.pos.x - from.x, p.pos.y - from.y, p.pos.z - from.z) < far && [-0.1, 0, 0.1].every(k => others.every(o => Math.abs(mine - k) < Math.abs(o - k)));
 }
-export const arrives = ({ rolls, wait, meets }, p, at = p.pos) => (meets ? meets(body(p).map(q => ({ x: q.x + at.x - p.pos.x, y: q.y + at.y - p.pos.y, z: q.z + at.z - p.pos.z }))) : rolls ? Math.max(wait, dot({ x: at.x - rolls.from.x, z: at.z - rolls.from.z }, rolls.d) / rolls.v) : wait);
+export const arrives = ({ rolls, wait, meets, reaches, spot }, p, at = p.pos) => (reaches ? reaches(flat(at, spot), at) : meets ? meets(body(p).map(q => ({ x: q.x + at.x - p.pos.x, y: q.y + at.y - p.pos.y, z: q.z + at.z - p.pos.z }))) : rolls ? Math.max(wait, dot({ x: at.x - rolls.from.x, z: at.z - rolls.from.z }, rolls.d) / rolls.v) : wait);
 
 function bursts(L, t, p, at, power, wait, kind = 'blast', more = {}) {
   const R = 2 + Math.sqrt(power) * 0.6, far = R * (1 - CRUSHES / (60 * power)), own = floorUnder(L.w, t.pos); let back = 0, y = floorUnder(L.w, at); const way = { x: t.pos.x - at.x, z: t.pos.z - at.z }, long = Math.hypot(way.x, way.z); if (y < own - 1) for (y = own; back < long && floorUnder(L.w, { ...at, x: at.x + way.x * back / long, z: at.z + way.z * back / long }) < own - 0.3;) back = Math.min(long, back + 0.1); const h = at.y - y; if (far <= h) return; if (back) at = { ...at, x: at.x + way.x * back / long, z: at.z + way.z * back / long }; L.place(t, p, kind, round(at, Math.sqrt(far * far - h * h) * 0.92 - back), wait, more);
@@ -173,11 +175,16 @@ function runsTo(L, t) {
   return { x: clamp(t.pos.x + d.x * (k + 0.25), r.min.x + 0.2, r.max.x - 0.2), z: clamp(t.pos.z + d.z * (k + 0.25), r.min.z + 0.2, r.max.z - 0.2) };
 }
 
+// How long until water that spreads as `when` tells is live: it reaches a bare end, or it soaks something that has power.
+const charges = (L, room, at, y, when, rain) => Math.min(...L.in(room).map(o => { const far = flat(o.pos, at), left = Math.max(0, 0.5 - o.wet), stands = low(o, y + 0.08) ? when(far - Math.min(o.half.x, o.half.z)) : Infinity, soaked = !L.w.powered(o) || o.def.bathes || o.def.fills || !(o.def.power.watts > 0) ? Infinity : !rain ? stands + left / 0.35 : left / 0.25 <= stands ? left / 0.25 : (left + 0.35 * stands) / 0.6; return Math.max(o.live ? 0 : soaked, low(o, y + 0.35) ? when(far - Math.max(o.half.x, o.half.z) - 0.5) : Infinity); }));
 function lets(L, t, p, fluid, litres, rate = null, to = t.pos) {
-  if (litres <= 0) return; const f = FLUIDS[fluid], room = t.room, y = room.min.y, old = L.w.puddles.find(q => q.fluid === fluid && q.room === room && !q.flight && flat(q.at, to) < q.r + 0.2), at = { x: (old?.at ?? to).x, y, z: (old?.at ?? to).z }; if (f.explodes) return fills(L, t, p, fluid, litres, rate); if (f.airborne) return;
-  const there = old?.litres ?? 0, spread = s => size(there + (rate ? Math.min(litres, rate * s) : litres));
+  if (litres <= 0) return; const f = FLUIDS[fluid], room = t.room, y = room.min.y, old = L.w.puddles.find(q => q.fluid === fluid && q.room === room && !q.flight && flat(q.at, to) < q.r + 0.2), wet = to.r ? patch(old ?? { at: to, r: 0 }, to) : { at: old?.at ?? to, r: old?.wide ?? 0 }, at = { x: wet.at.x, y, z: wet.at.z }; if (f.explodes) return fills(L, t, p, fluid, litres, rate); if (f.airborne) return;
+  const there = old?.litres ?? 0, spread = s => Math.min(5, Math.max(size(there + (rate ? Math.min(litres, rate * s) : litres)), wet.r)), most = Math.max(size(litres), wet.r);
   const ice = f.freeze > -Infinity && room.temp < f.freeze ? Math.max(0, Math.log((t.fluidTemp - room.temp) / (f.freeze - room.temp)) / (room.outdoors ? 0.12 : 0.04)) || 0 : Infinity;
-  if (f.conducts > 0.5) { const r = spread(1.8), here = L.in(room), ends = here.some(o => o.live && earths(o, at, y, r)) && L.w.circuits.get(room.circuit).on; if (ice > 1.7 && (ends || here.some(o => wets(L, o, at, y, r)))) L.place(t, p, 'shock', round(at, r * 0.92), ends ? 0.2 : 1.7, { floor: true }); else if (ice > 9 && here.some(o => o !== t && sparks(o) && L.w.powered(o) && earths(o, at, y, size(litres)))) L.place(t, p, 'shock', round(at, size(litres) * 0.92), 9, { floor: true }); }
+  if (f.conducts > 0.5) {
+    const c = L.w.circuits.get(room.circuit), r = spread(1.8), here = L.in(room), when = far => { const need = far <= wet.r ? 0 : Math.max(0, far * far * 5 - there); return need > litres ? Infinity : rate ? need / rate : 0; };
+    const wait = c.on && here.some(o => o.live && earths(o, at, y, spread(1)) || wets(L, o, at, y, r)) ? charges(L, room, at, y, when, t.type === 'sprinkler') + 0.2 : Infinity, reaches = far => { const s = Math.max(wait, when(far / 0.95)); return c.fused && s > wait + FUSE ? Infinity : s; };
+    if (ice > wait) L.place(t, p, 'shock', round(at, spread(wait + 0.8) * 0.92), wait, { floor: true, reaches }); else if (ice > 9 && here.some(o => o !== t && sparks(o) && L.w.powered(o) && earths(o, at, y, most))) L.place(t, p, 'shock', round(at, most * 0.92), 9, { floor: true }); }
   if (f.ignite < 100) { const r = spread(1.5); if (L.fires.some(q => q.self !== t && lights(q, room, at, r))) L.place(t, p, 'fire', round(at, r * 0.9), rate ? 1.5 : 0.2); }
 }
 
@@ -216,14 +223,14 @@ function rockets(L, t, p, yaw, more) { const d = along(yaw), from = { ...t.pos, 
 const PARTS = {
   support(L, t, p) {
     sits(L, t, p); if (t.def.drives) L.use(t, 'falls', ['ride'], p, { mild: true, wait: 0.9 });
-    const d = t.def, left = t.supports().length - 1; if (d.lid) return L.use(t, 'falls', ['play', 'lean'], p, { wait: 0.05, mild: true }); if (d.canopy) return L.use(t, 'falls', ['sleep', 'sit'], p, { wait: 0.5, ready: !!L.users.get(t)?.some(q => beneath(t, body(q))) }); if (d.hoists && t.fixed) return shaft(L, t, p); if (t.joint) return left ? null : falls(L, t, p); if (d.floats && t.fixed || d.guards_drop) return; if (t.fixed && d.mount === 'roof' && d.slides) return slides(L, t, p); if (left && t.fixed) return hangs(L, t, p);
+    const d = t.def, left = t.supports().length - 1; if (d.lid) return L.use(t, 'falls', ['play', 'lean'], p, { wait: 0.05, mild: true }); if (d.canopy) return L.use(t, 'falls', ['sleep', 'sit'], p, { wait: 0.5, ready: !!L.users.get(t)?.some(q => abed(t, q)) }); if (d.hoists && t.fixed) return shaft(L, t, p); if (t.joint) return left ? null : falls(L, t, p); if (d.floats && t.fixed || d.guards_drop) return; if (t.fixed && d.mount === 'roof' && d.slides) return slides(L, t, p); if (left && t.fixed) return hangs(L, t, p);
     if (left && !d.brittle && d.mount !== 'floor' || d.traps && p.name === 'hinge' || d.mount === 'fixed' || d.carries && d.mount === 'cable') return; if (t.fixed && d.mount !== 'bolted') return d.mount === 'wall' ? offTheWall(L, t, p) : falls(L, t, p); topples(L, t, p); spills(L, t, p); scalds(L, t, p);
   },
   loose: (L, t, p) => plunges(L, t, p),
   vessel: (L, t, p) => t.fluid && lets(L, t, p, t.def.holds.fluid, t.litres, null, runsTo(L, t)),
   grip(L, t, p) { for (const o of L.w.near(t.pos, 0.8, o => o.type === t.def.grips)) { const k = tilts(t, o); topples(L, o, p, level(k.x, k.z), t); } if (t.fluid) lets(L, t, p, t.def.holds.fluid, t.litres * 0.4, null, runsTo(L, t)); },
   grab: (L, t, p) => t.def.bathes || snags(L, t, p),
-  valve(L, t, p) { if (!t.fluid) return PARTS.vent(L, t, p); if (t.def.vents === 'steam' && t.litres > 0 && t.fluidTemp > 55) steams(L, t, p); lets(L, t, p, t.def.holds.fluid, t.litres, Math.max(t.litres / 40, 0.25)); },
+  valve(L, t, p) { if (!t.fluid) return PARTS.vent(L, t, p); if (t.def.vents === 'steam' && t.litres > 0 && t.fluidTemp > 55) steams(L, t, p); const leak = Math.max(t.litres / 40, 0.25); lets(L, t, p, t.def.holds.fluid, t.litres, leak, t.fluid.airborne ? t.pos : lands(t, leak)); },
   vent(L, t, p) { if (t.def.vents === 'steam') return steams(L, t, p); if (['monoxide', 'coolant'].includes(t.def.vents) && !t.room.outdoors) L.place(t, p, 'gas', round(off(t.pos, box(t).Z, t.half.z + 0.9), 1.4), 9); },
   jug(L, t, p) { const j = t.def.jugs[p.name], mate = FLUIDS[j.fluid].reacts?.with, other = Object.entries(t.def.jugs).find(([n, o]) => n !== p.name && (o.fluid === mate || FLUIDS[o.fluid].reacts?.with === j.fluid)); lets(L, t, p, j.fluid, j.litres, null, { x: t.pos.x + (Object.keys(t.def.jugs).indexOf(p.name) ? 0.3 : -0.3), z: t.pos.z + 0.2 }); if (other) L.place(t, p, 'gas', round(t.pos, size(j.litres) + 0.8), 16); },
   gasbag: (L, t, p) => lets(L, t, p, t.def.holds.fluid, t.litres, t.litres / 6),
@@ -251,7 +258,7 @@ const PARTS = {
     const b = wind(L.w), v = d.sails * b.k; if (0.5 * d.mass * v * v < CRUSHES * 1.6) return; const go = along(Math.atan2(b.x, b.z) + (t.helm ?? 0)), a = reach(box(t), go); L.place(t, p, 'slides', lane(t.pos, d.faces === undefined ? level(b.x, b.z) : go, a, a + 3, reach(box(t), aside(go)) * 0.7), 1.8);
   },
   winch(L, t, p) { const h = t.def.hung; if (!h || 0.5 * t.def.mass * 12.25 < CRUSHES) return; const y = t.pos.y - t.half.y - floorUnder(L.w, t.pos); if (y - h.run < 1.4) L.place(t, p, 'falls', underneath(t), Math.max(y - HEAD, 0) / 3.5 + 0.05); },
-  clutch(L, t, p) { const d = along(t.yaw + (t.def.faces ?? 0)), a = reach(box(t), d), half = reach(box(t), aside(d)); L.place(t, p, 'slides', lane(t.pos, d, a, a + 2.4, half * 0.9), 2, { live: false }); },
+  clutch(L, t, p) { if (t.on) return; const d = along(t.yaw + (t.def.faces ?? 0)), a = reach(box(t), d), half = reach(box(t), aside(d)); L.place(t, p, 'slides', lane(t.pos, d, a, a + 2.4, half * 0.9), 2, { live: false, remote: true }); },
   weight(L, t, p) { const o = THINGS[t.def.hangs], foot = t.pos.y - t.half.y, drop = foot - floorUnder(L.w, t.pos); if (o.mass * G * (drop - 0.2) >= CRUSHES) L.place(t, p, 'falls', round(off(t.pos, { x: 0, z: 1 }, t.half.z + 0.15), o.size[0] / 2 + BODY), fallTime(drop - HEAD) + 0.05); },
   charge(L, t, p) { const f = t.def.fires, d = along(t.yaw), from = { ...off(t.pos, d, t.half.z + 0.15), y: t.pos.y + t.half.y * 0.55 }; flies(L, t, p, 'blast', from, { ...d, y: f.rise ?? -0.03 }, 12, 0.12, f.delay, 0.3); },
   holdback(L, t, p) { const s = p.name.startsWith('hotel') ? -1 : 1; rolls(L, t, p, { x: 0, z: s }, 3, 4); },
@@ -274,8 +281,11 @@ const WATERY = ['bathe', 'relax', 'wash', 'chill'], SHOWS = new Set(['look', 'ad
 const hard = (L, t, at, far) => L.in(t.room).some(o => o !== t && o.def.mass > 60 && !o.def.soft && !o.def.bathes && !o.lit && o.gap({ x: at.x, y: at.y + 0.5, z: at.z }) <= far);
 
 function handled(L, t) {
+  if (t.set?.kind === 'frosted') return;
   const d = t.def, w = L.w, hands = d.draws.filter(v => !SHOWS.has(v)), on = whole(t, 'switch'), jam = t.has('support') && t.parts.hinge && !t.parts.hinge.broken ? t.parts.hinge : whole(t, 'latch'), sticks = { armed: t.jammed, wait: 0.2 }, ready = fed(w, t), due = waiting(t)?.map(x => x.part) ?? [], held = role => whole(t, role) ?? Object.values(t.parts).find(q => q.role === role && due.includes(q.name)) ?? null, dial = held('switch'), quick = dial && (THERMOSTATS.has(dial.name) || HURRIES.has(dial.name) || !t.on) ? dial : null;
-  if (t.charged || t.live && w.powered(t)) L.use(t, 'shock', d.draws, null, { armed: true, next: true, wait: 0.1 }); else if (t.live && w.circuits.get(t.room.circuit).on) L.use(t, 'shock', d.draws.filter(v => !['admire', 'look', 'warm'].includes(v)), null, { armed: true, next: true, wait: 0.1, wet: true });
+  const bed = coveredBy(t); if (bed) {
+    const lain = ['sleep', 'sit'], on = !!L.users.get(bed)?.some(q => abed(bed, q)); if (bites(w, t)) L.use(bed, 'shock', lain, null, { by: t, armed: true, next: CLIMB, wait: 0.1 }); L.use(bed, 'shock', lain, held('cable'), { by: t, ready: ready && on, wait: 0.1 }); L.use(bed, 'fire', ['sleep'], dial, { by: t, ready: ready && on, armed: !!t.burning || ready && t.runaway, wait: 5 });
+  } else if (t.charged || t.live && w.powered(t)) L.use(t, 'shock', d.draws, null, { armed: true, next: true, wait: 0.1 }); else if (t.live && w.circuits.get(t.room.circuit).on) L.use(t, 'shock', d.draws.filter(v => !['admire', 'look', 'warm'].includes(v)), null, { armed: true, next: true, wait: 0.1, wet: true });
   if (d.grabs && !d.bathes && !d.traps && d.mount !== 'ceiling') { const p = held('grab') ?? quick, set = { ready, armed: ready && !!(t.runaway || t.surprise), wait: 0.8, remote: ready }; if (!d.trips) L.use(t, 'blade', hands, p, set); else if (hard(L, t, t.pos, 1.5)) L.use(t, 'drop', hands, p, set); }
   if (d.shakes) L.use(t, 'blade', ['jiggle'], held('grab'), { ready, armed: ready && !!broken(t, 'grab'), wait: 0.8 });
   if (d.bathes && t.litres > 40) { if (d.grabs) L.use(t, 'water', WATERY, held('grab'), { ready, armed: ready && !!broken(t, 'grab'), wait: 4.5 }); if (whole(t, 'step') || broken(t, 'step')) L.use(t, 'water', WATERY, whole(t, 'step'), { armed: !!broken(t, 'step'), wait: 5 }); if (d.sets) L.use(t, 'fire', WATERY, dial, { ready, armed: !!t.set || ready && t.runaway, wait: 28 }); }
@@ -292,7 +302,7 @@ function handled(L, t) {
   if (d.draws.includes('exercise') && !d.grabs) L.use(t, 'falls', ['exercise'], whole(t, 'support') ?? whole(t, 'loose'), { armed: !!(broken(t, 'support') || broken(t, 'loose')), wait: 0.7 });
   if (d.rocks && whole(t, 'pin')) L.use(t, 'falls', ['gamble'], whole(t, 'pin'), { wait: 5 });
   if (d.fails === 'bursts' && !(t.fluidTemp > 60)) L.use(t, 'blast', d.draws.filter(v => !HANDS_OFF.has(v)), whole(t, 'clog') ?? whole(t, 'fault'), { armed: !!t.fault, wait: 0.9 });
-  const depth = below => { const y = floorUnder(w, { x: t.pos.x, y: below, z: t.pos.z + 1.4 }); return Number.isFinite(y) ? t.room.min.y - y : 0; }; if (d.guards_drop && t.fixed && depth(t.pos.y - 2) > KILLING_DROP) { L.use(t, 'drop', ['lean'], whole(t, 'support'), { armed: t.weak, wait: 0.1 }); if (t.weak) { const b = box(t), deep = (RAIL_REACH + b.z) / 2, k = Math.sign(dot({ x: (t.room.min.x + t.room.max.x) / 2 - t.pos.x, z: (t.room.min.z + t.room.max.z) / 2 - t.pos.z }, b.Z)) || 1; L.place(t, null, 'drop', area(off(t.pos, b.Z, k * deep), b.X, b.x, b.Z, deep), 0.8, { rail: t }); } }
+  const depth = below => { const y = floorUnder(w, { x: t.pos.x, y: below, z: t.pos.z + 1.4 }); return Number.isFinite(y) ? t.room.min.y - y : 0; }; if (d.guards_drop && t.fixed && depth(t.pos.y - 2) > KILLING_DROP) { const verbs = [...new Set([...d.draws, ...(L.asks.get(t) ?? [])])].filter(v => v !== 'repair'), firm = v => t.weak || !SPILLS.has(v), bolts = whole(t, 'support'); L.use(t, 'drop', verbs.filter(firm), bolts, { armed: t.weak, wait: 0.1 }); L.use(t, 'drop', verbs.filter(v => !firm(v)), bolts, { ready: false }); if (t.weak) { const b = box(t), deep = (RAIL_REACH + b.z) / 2, k = Math.sign(dot({ x: (t.room.min.x + t.room.max.x) / 2 - t.pos.x, z: (t.room.min.z + t.room.max.z) / 2 - t.pos.z }, b.Z)) || 1; L.place(t, null, 'drop', area(off(t.pos, b.Z, k * deep), b.X, b.x, b.Z, deep), 0.8, { rail: t }); } }
   if (d.drops && depth(t.room.min.y - 1) > KILLING_DROP) L.use(t, 'drop', ['open', 'use'], whole(t, 'latch'), { armed: t.open, wait: 1.1 });
   if (d.draws.includes('ride')) rides(L, t); food(L, t);
 }
@@ -307,13 +317,21 @@ function rides(L, t) {
 const tasty = t => t.def.dish || t.def.draws.some(v => v === 'eat' || v === 'drink'), MOUTH = ['eat', 'drink'];
 function food(L, t) {
   const d = t.def, w = L.w; if (d.medicine) L.use(t, 'food', ['use'], whole(t, 'message'), { armed: !!broken(t, 'message'), ready: false, next: true, wait: 10 }); if (!tasty(t)) return;
-  if (t.poison) L.use(t, 'food', MOUTH, null, { armed: true, next: true, wait: 12 }); else { const tin = L.in(t.room).find(o => o.def.dusts?.does === 'poison' && whole(o, 'dust') && o.def.dusts.r >= t.gap(o.pos)); if (tin) L.use(t, 'food', MOUTH, whole(tin, 'dust'), { by: tin, ready: false, next: true, wait: 12 }); }
+  if (t.poison) L.use(t, 'food', MOUTH, null, { armed: true, next: true, wait: 12 }); else { const tin = L.in(t.room).find(o => o.def.dusts?.does === 'poison' && whole(o, 'dust') && o.def.dusts.r >= t.gap(o.pos)); if (tin) L.use(t, 'food', MOUTH, whole(tin, 'dust'), { by: tin, taken: true, wait: 12 }); }
   if (d.chokes) L.use(t, 'food', ['eat'], Object.values(t.parts).find(p => !p.broken), { after: 1, wait: 15 }); if (t.fluid?.chills) L.use(t, 'food', ['drink'], whole(t, 'valve'), { armed: !t.has('valve'), ready: false, next: true, wait: 2 });
   const allergy = t.tainted ?? d.allergen, victim = allergy && w.people.find(p => !p.dead && p.traits.allergy === allergy); if (victim) L.use(t, 'food', MOUTH, whole(t, 'message'), { armed: !!t.tainted || mayEat(victim, t), ready: false, next: true, allergy, wait: 31 });
 }
 
+// Where running water will have spread once it is live: it needs to reach a bare cable, or something with power that it soaks. A fuse ends it a second and a half later.
+function swells(L, t) {
+  const w = L.w, f = t.fluid, c = w.circuits.get(t.room.circuit); if (!(t.leak > 0) || !(t.litres > 0) || !f || f.airborne || !(f.conducts > 0.5) || !c.on) return null; const to = lands(t), old = w.puddles.find(q => q.fluid === t.def.holds.fluid && q.room === t.room && !q.flight && flat(q.at, to) < q.r + 0.2) ?? null, wet = to.r ? patch(old ?? { at: to, r: 0 }, to) : { at: old?.at ?? to, r: old?.wide ?? 0 }; if (old?.frozen) return null;
+  const y = t.room.min.y, at = { x: wet.at.x, y, z: wet.at.z }, have = old?.litres ?? 0, when = r => { const need = r <= wet.r ? 0 : Math.max(0, r * r * 5 - have); return r > 5 || need > t.litres ? Infinity : need / t.leak; }, first = charges(L, t.room, at, y, when, t.type === 'sprinkler');
+  if (!(first <= FORESEES)) return null; const last = c.trip ?? first + (c.fused ? FUSE : FORESEES); return { old, at, first, r: Math.min(5, Math.max(size(have + Math.min(t.leak * last, t.litres)), wet.r)) * 0.92 };
+}
+
 function already(L) {
-  const w = L.w; for (const q of w.puddles) { const t = q.cause?.thing ?? null, more = { live: true, y: q.at.y + 0.1 }; if (q.live && !q.frozen) L.place(t, null, 'shock', round(q.at, q.r * 0.95), 0, { ...more, floor: true }); if (q.burning) L.place(t, null, 'fire', round(q.at, Math.max(q.r * 0.9, 0.4)), 0, more); if (q.fuming) L.place(t, null, 'gas', round(q.at, q.r + 1.5), 0, more); }
+  const w = L.w, grown = new Map(); for (const t of w.things.values()) { const s = !t.gone && !t.carrier && t.leak > 0 ? swells(L, t) : null; if (s?.old?.live) grown.set(s.old, s.r); else if (s) L.place(t, null, 'shock', round(s.at, s.r), s.first, { live: false, floor: true, y: s.at.y + 0.1, grows: s.r }); }
+  for (const q of w.puddles) { const t = q.cause?.thing ?? null, more = { live: true, y: q.at.y + 0.1 }; if (q.live && !q.frozen) L.place(t, null, 'shock', round(q.at, q.r * 0.95), 0, { ...more, floor: true, grows: grown.get(q) }); if (q.burning) L.place(t, null, 'fire', round(q.at, Math.max(q.r * 0.9, 0.4)), 0, more); if (q.fuming) L.place(t, null, 'gas', round(q.at, q.r + 1.5), 0, more); }
   for (const f of L.fires) if (f.self?.burning && f.self.half) L.place(f.self, null, 'fire', round(f.at, f.r * 0.7 + Math.min(f.box.x, f.box.z)), 0);
   for (const r of w.rooms.values()) for (const [kind, thick] of [['monoxide', 0.012], ['fumes', 0.008], ['coolant', 0.03]]) if (r.air[kind] / r.volume > thick) { const t = L.in(r).find(o => o.venting && o.def.vents === kind) ?? null, at = { x: (r.min.x + r.max.x) / 2, z: (r.min.z + r.max.z) / 2 }; L.place(t, null, 'gas', area(at, { x: 1, z: 0 }, (r.max.x - r.min.x) / 2 - 0.3, { x: 0, z: 1 }, (r.max.z - r.min.z) / 2 - 0.3), 0, { live: true, y: r.min.y + 0.1 }); }
 }
@@ -332,10 +350,10 @@ export function dangers(w, eye = EYE, only = null) {
 const middle = ({ spot, span: { x, z } }, at) => { const n = x * x + z * z, k = n ? clamp(((at.x - spot.x) * x + (at.z - spot.z) * z) / n, -1, 1) : 0; return { x: spot.x + x * k, y: spot.y, z: spot.z + z * k }; };
 export const gap = (d, at) => (Math.abs(at.y - d.spot.y) > 1 ? Infinity : Math.max(0, flat(at, middle(d, at)) - d.r));
 export const toEdge = (d, at) => { const m = middle(d, at), k = d.r / Math.max(flat(at, m), d.r); return { x: m.x + (at.x - m.x) * k, y: d.spot.y, z: m.z + (at.z - m.z) * k }; };
-export const ready = d => d.live && !d.mild && d.kind !== 'fire' && d.wait <= NOW;
+export const ready = d => d.live && !d.mild && d.kind !== 'fire' && (d.wait <= NOW || !!d.taken);
 export const elsewhere = d => !!d.thing?.room && !!d.room && !d.verbs && (d.room !== d.thing.room || d.thing.def.mount === 'roof' && d.thing.pos.y - d.spot.y > 5);
 export const covers = (d, at) => gap(d, at) === 0;
 export const shares = (d, room) => !d.room || !room || d.room === room || d.room.outdoors && room.outdoors;
 const within = (u, d) => u?.thing === d.use && d.verbs.includes(u.verb);
 const dips = (d, p, at) => p.path.length > 0 && d.wait > 0.2 && p.world.near({ x: at.x, y: at.y + 0.5, z: at.z }, 1.6, o => o.def.bathes && o.litres > 40).length > 0;
-export const catches = (d, p, at = p.pos) => (d.verbs ? (!d.allergy || p.traits.allergy === d.allergy) && (!d.wet || !!p.wet) && (within(lodged(p), d) && (!d.next || p.using?.t < 0.3) || !!d.next && p.goal?.use === d.use) : (!d.walks || p.path.length > 0) && (!d.rail || leansNext(d.rail.world, p, d.rail)) && !(d.floor && (feet(p) === null && !(d.kind === 'shock' && wired(p)) || dips(d, p, at))) && shares(d, p.room) && covers(d, at) && !d.nearest?.some(q => q !== p && !q.dead && q.room === p.room && flat(q.pos, d.spot) < flat(at, d.spot)));
+export const catches = (d, p, at = p.pos) => (d.verbs ? (!d.allergy || p.traits.allergy === d.allergy) && (!d.wet || !!p.wet) && (within(lodged(p), d) && (!d.next || p.using?.t < (d.next === true ? 0.3 : d.next)) || !!d.next && p.goal?.use === d.use) : (!d.walks || p.path.length > 0) && (!d.rail || leansNext(d.rail.world, p, d.rail)) && !(d.floor && (feet(p) === null && !(d.kind === 'shock' && wired(p)) || dips(d, p, at))) && shares(d, p.room) && covers(d, at) && !d.nearest?.some(q => q !== p && !q.dead && q.room === p.room && flat(q.pos, d.spot) < flat(at, d.spot)));

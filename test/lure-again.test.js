@@ -63,8 +63,12 @@ const comes = (w, t, thing, how, part) => {
   const n = w.events.length, d = says(drawn(w, thing.pos, { thing, part, dir: { x: 0, y: -0.05, z: -1 } }), t), note = `${thing.type} ${flat(thing.pos, t.pos).toFixed(0)} m away`; assert.equal(w.events.length, n); assert.equal(d?.mood, 'curious', note); assert.ok(d.to, note);
   w.shoot(thing, part, { x: 0, y: -0.05, z: -1 }); assert.ok(until(w, 90, () => t.using?.thing === thing && t.using.verb === how), `${note}: never there`); assert.ok(flat(t.pos, d.to) < 0.4, `${note}: ${flat(t.pos, d.to)} m off`);
 };
-test('Delphine hears the cork at the other end of the hotel, and the scope says so', () => {
-  const { w, t } = hers(2, 'Delphine', 25), bottle = find(w, x => x.type === 'champagne_bottle'); assert.ok(flat(bottle.pos, t.pos) > 40); assert.ok(!says(drawn(w, bottle.pos, { thing: bottle, part: 'bottle' }), t)?.to, 'a smashed bottle does not pop'); comes(w, t, bottle, 'drink', 'cork'); w.physics.free();
+const some = (what, ok, ready) => {
+  for (let seed = 1; seed < 400; seed++) { const c = makeContract(seed * 7919, { level: 1 }); if (!ok(c)) continue; const b = buildWorld(c), w = b.world, found = ready(w, b.target, b); if (found) return { ...b, w, t: b.target, ...found }; w.physics.free(); } assert.fail(`no evening with ${what}`);
+};
+test('whoever cannot resist a cork hears it at the other end of the hotel, and the scope says so', () => {
+  const { w, t, bottle } = some('a cork more than 40 m away', c => quirk(c, 'cork') && !['jumpy', 'walker', 'creditor', 'mess'].some(q => quirk(c, q)), (w, t) => { const bottle = find(w, x => x.type === 'champagne_bottle'); return bottle && until(w, 30, () => flat(bottle.pos, t.pos) > 40 && t.able && !t.path.length && !t.onStairs && !t.using?.thing.ride) && { bottle }; });
+  assert.ok(!says(drawn(w, bottle.pos, { thing: bottle, part: 'bottle' }), t)?.to, 'a smashed bottle does not pop'); comes(w, t, bottle, 'drink', 'cork'); w.physics.free();
 });
 for (const [id, how] of [['cork', 'drink'], ['music', 'dance']]) test(`whoever has the habit "${id}" is shown on the way, and gets there`, () => {
   let n = 0; for (let seed = 1; n < 3; seed++) {
@@ -79,6 +83,8 @@ test('no place is promised to somebody whose treasure the shot sets on fire: the
 test('someone who cannot bear a mess gets a question mark when something beside them would break', () => {
   for (let seed = 1; ; seed++) { const c = makeContract(seed * 7919, { level: 1 }); if (!quirk(c, 'mess') || quirk(c, 'jumpy')) continue; const { world: w, target: t } = buildWorld(c); w.run(6); const bottle = w.add('champagne_bottle', at(t.pos.x + 5, t.room.min.y, t.pos.z)); if (bottle.room !== t.room) { w.physics.free(); continue; } w.run(0.2); assert.equal(says(drawn(w, bottle.pos, { thing: bottle, part: 'bottle' }), t)?.mood, 'unsure'); w.physics.free(); return; }
 });
-test('the guard beside Delphine backs away from a whistler, and is marked as running, not as coming', () => {
-  const { w, staff } = hers(2, 'Delphine', 25), guard = staff.find(p => p.role === 'guard' && p.name.startsWith('Noor')), hole = at(27.1, 6, -11.9), dir = { x: 0.24, y: 0, z: -0.97 }, d = drawn(w, hole, { gadget: 'whistler', dir }); same(d.who, guard); assert.equal(d.mood, 'afraid'); assert.ok(flat(d.to, hole) > flat(guard.pos, hole)); w.physics.free();
+test('a jumpy guard beside the target backs away from a whistler and is marked as running, and the target comes', () => {
+  const wall = (w, p, t) => { const r = p.room; return [at(r.min.x, r.min.y + 1.5, p.pos.z), at(r.max.x, r.min.y + 1.5, p.pos.z), at(p.pos.x, r.min.y + 1.5, r.min.z)].filter(q => flat(q, p.pos) < 5 && flat(q, t.pos) < 8 && flat(q, p.pos) < flat(q, t.pos) && !w.people.some(o => o !== p && o !== t && !o.dead && flat(o.pos, q) < flat(t.pos, q) + 0.5)).sort((a, b) => flat(a, p.pos) - flat(b, p.pos))[0]; };
+  const { w, t, guard, hole } = some('a jumpy guard beside the target', c => !['jumpy', 'walker', 'stolid'].some(q => quirk(c, q)) && c.staff.some(p => p.name === c.evening.escort?.name && p.traits.nervous > 0.7), (w, t, { staff }) => { const guard = staff.find(p => p.name === w.evening.programme.E.escort.name); let hole = null; return until(w, 60, () => w.time > 5 && guard.able && t.able && !guard.path.length && !t.path.length && !t.onStairs && guard.room === t.room && !t.room.outdoors && flat(guard.pos, t.pos) < 5 && (hole = wall(w, guard, t))) && { guard, hole }; });
+  const dir = { x: 0, y: 0, z: -1 }, d = drawn(w, hole, { gadget: 'whistler', dir }), run = d.also?.find(a => a.who === guard); same(d.who, t); assert.equal(d.mood, 'curious'); assert.equal(run?.mood, 'afraid'); assert.ok(flat(run.to, hole) > flat(guard.pos, hole)); gadget(w, 'whistler', { at: hole }); assert.ok(until(w, 12, () => flat(d.who.pos, d.to) < 0.4)); w.physics.free();
 });

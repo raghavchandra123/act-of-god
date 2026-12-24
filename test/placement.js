@@ -13,12 +13,12 @@ const FRONT = [B(-40, -4, 4.4, 5, -0.2, 0.29), B(11, 34, 4.4, 5, -0.2, 0.29), B(
 const PARTY = ['speaker_stack', 'jukebox', 'balloon_arch', 'barbell', 'disco_ball', 'rope_barrier', 'security_camera', 'dartboard', 'confetti_cannon', 'billiard_table', 'treadmill'], BEDROOMS = ['suite_w', 'suite_e', 'suite_r'];
 
 export const boxOf = (p, THINGS) => { const [w, h, d] = THINGS[p.type].size, a = p.at; return { p, def: THINGS[p.type], ...B(a.x - w / 2, a.x + w / 2, a.y, a.y + h, a.z - d / 2, a.z + d / 2) }; };
-const deep = (a, b) => Math.min(a.x1 - b.x0, b.x1 - a.x0, a.y1 - b.y0, b.y1 - a.y0, a.z1 - b.z0, b.z1 - a.z0);
+export const deep = (a, b) => Math.min(a.x1 - b.x0, b.x1 - a.x0, a.y1 - b.y0, b.y1 - a.y0, a.z1 - b.z0, b.z1 - a.z0);
 const over = (q, x, z, pad = 0) => x >= q.x0 - pad && x <= q.x1 + pad && z >= q.z0 - pad && z <= q.z1 + pad;
 const gapTo = (b, x, z) => Math.hypot(Math.max(b.x0 - x, x - b.x1, 0), Math.max(b.z0 - z, z - b.z1, 0));
 const underfoot = (b, room) => b.y0 < room.min.y + 1.9 && b.y1 > room.min.y + 0.12 && b.y1 - b.y0 >= 0.12;
 
-const cuts = (q, a, b) => { let lo = 0, hi = 1; for (const [p, d, m, n] of [[a.x, b.x - a.x, q.x0, q.x1], [a.y, b.y - a.y, q.y0, q.y1], [a.z, b.z - a.z, q.z0, q.z1]]) { if (Math.abs(d) < 1e-9) { if (p <= m || p >= n) return false; continue; } const u = (m - p) / d, v = (n - p) / d; lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v)); } return lo < hi; };
+export const cuts = (q, a, b) => { let lo = 0, hi = 1; for (const [p, d, m, n] of [[a.x, b.x - a.x, q.x0, q.x1], [a.y, b.y - a.y, q.y0, q.y1], [a.z, b.z - a.z, q.z0, q.z1]]) { if (Math.abs(d) < 1e-9) { if (p <= m || p >= n) return false; continue; } const u = (m - p) / d, v = (n - p) / d; lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v)); } return lo < hi; };
 const works = b => b.def.parts.some(q => q.role !== 'body');
 const covered = (b, boxes, room) => { const near = boxes.filter(o => o !== b && !o.def.opening && !(o.def.swings && o.def.size[2] <= 0.1) && o.z1 > b.z1 && o.y1 > b.y0 && o.y0 < b.y1 + 4); return near.length && EYES.every(x => [0.1, 0.5, 0.9].every(u => [0.1, 0.5, 0.9].every(v => { const to = { x: b.x0 + (b.x1 - b.x0) * u, y: b.y0 + (b.y1 - b.y0) * v, z: b.z1 }, eye = { x, y: 10.8, z: 103 }, k = to.z / (to.z - 103), at = to.x + (x - to.x) * k; return !room.outdoors && (at < room.min.x || at > room.max.x) || near.some(q => cuts(q, eye, to)); }))); };
 const hidden = (b, boxes, ceiling) => { const walls = [...FRONT, ...POSTS, ...boxes.filter(o => o !== b && !o.def.opening && !(o.def.swings && o.def.size[2] <= 0.1) && o.y1 > b.y1 - 0.6)], mid = (b.x0 + b.x1) / 2, aims = [...[0.1, 0.5, 0.9].map(k => ({ x: b.x0 + (b.x1 - b.x0) * k, y: b.y1 - 0.05, z: b.z1 })), ...(b.def.drapes ? [] : [0.15, 0.3, 0.5, 0.7, 0.85].map(k => ({ x: mid, y: b.y1 + (ceiling - b.y1) * k, z: b.p.at.z })))]; return [-36, -24, -12, 0, 12, 24, 36].every(x => aims.every(to => walls.some(q => cuts(q, { x, y: 10.8, z: 103 }, to)))); };
@@ -26,9 +26,12 @@ const hidden = (b, boxes, ceiling) => { const walls = [...FRONT, ...POSTS, ...bo
 const EYES = Array.from({ length: 13 }, (_, i) => -36 + i * 6), PIERS = [[-40, -7], [-3, 34]].flatMap(([a, b]) => { const n = Math.round((b - a) / 5); return Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n); }), rail = (x, y, z) => x > -40.22 && x < 34.22 && !(x > -6.78 && x < -3.22) && (Math.abs(z - 15.8) < 0.13 && (y < 0.095 || y > 1.058 && y < 1.1) || Math.abs(z - 15.8) < 0.22 && y < 1.3 && PIERS.some(p => Math.abs(x - p) < 0.22));
 const footSeen = (b, ground, low) => EYES.some(e => { const top = Math.max(ground(e, 103), 8.2) + 2.1, x = (b.x0 + b.x1) / 2; return (low ? [0.12] : [0.15, 0.3]).some(h => { for (let z = b.z1 + 0.1; z < 100; z += 0.2) { const k = (z - b.z1) / (103 - b.z1), px = x + (e - x) * k, py = b.y0 + h + (top - b.y0 - h) * k; if (py > 12) return true; if (ground(px, z) > py || low && rail(px, py, z)) return false; } return true; }); });
 
+const isBed = o => o.def.soft && o.def.draws.includes('sleep') && !o.def.covers, bedOf = (b, boxes) => (b.def.covers ? boxes.find(o => isBed(o) && b.x0 > o.x0 && b.x1 < o.x1 && b.z0 > o.z0 && b.z1 < o.z1 && Math.abs(b.y0 - o.y0 - 0.675) < 0.02) : null) ?? null;
+
 function held(b, room, boxes) {
   const { def, p } = b, [w, h, d] = def.size, floor = Math.abs(b.y0 - room.min.y) < 0.03, back = b.z0 - room.min.z < 0.2, front = room.max.z - b.z1 < 0.35, side = b.x0 - room.min.x < 0.2 || room.max.x - b.x1 < 0.2;
   const top = boxes.find(o => o !== b && o.def.supports && Math.abs(b.y0 - o.y1) < 0.03 && over(o, p.at.x, p.at.z)), post = POSTS.some(q => Math.abs(p.at.x - (q.x0 + q.x1) / 2) < 0.4 && b.z0 - q.z1 < 0.25 && b.z0 > 0 && b.y0 < q.y1 && b.y1 > q.y0), edges = EDGES.filter(([x0, x1, y, z]) => b.x0 >= x0 - 0.3 && b.x1 <= x1 + 0.3 && z >= b.z0 - 0.35 && z <= b.z1 + 0.35 && y >= b.y0 - 0.3 && y <= b.y1 + 0.3);
+  if (def.covers) return bedOf(b, boxes) ? null : boxes.some(o => isBed(o) && o.p.room === p.room) ? 'lies beside the bed' : floor ? null : 'stands on nothing';
   if (def.spot?.[p.room]) return null; if (['frozen_lake', 'cable_car'].includes(p.type)) return null;
   if (def.mount === 'floor' || def.mount === 'bolted') return floor ? null : 'stands on nothing';
   if (def.mount === 'table' || def.mount === 'held') return top ? null : floor ? (def.mass >= 90 || h > 0.6 && def.mount === 'held' || h < 0.06 && w > 1.2 ? null : 'belongs on a table but stands on the floor') : 'stands on nothing';
@@ -44,11 +47,11 @@ export function audit(placements, THINGS, ROOMS, { fixtures = {}, ground = null 
   const rooms = Object.fromEntries(ROOMS.map(r => [r.id, r])), boxes = placements.filter(p => p.type !== 'frozen_lake').map(p => boxOf(p, THINGS)), found = []; const say = (kind, b, what) => found.push({ kind, type: b.p.type, room: b.p.room, what, at: b.p.at });
   boxes.forEach((b, i) => {
     const room = rooms[b.p.room], { def, p } = b, [w, h] = def.size, out = room.outdoors, foot = underfoot(b, room);
-    for (const o of boxes.slice(i + 1)) if (deep(b, o) > 0.03) say('overlap', b, `runs into the ${o.p.type}`);
+    for (const o of boxes.slice(i + 1)) if (bedOf(b, boxes) !== o && bedOf(o, boxes) !== b && deep(b, o) > 0.03) say('overlap', b, `runs into the ${o.p.type}`);
     if (!out && (b.x0 < room.min.x - 0.02 || b.x1 > room.max.x + 0.02 || b.z0 < room.min.z - 0.02 || b.z1 > room.max.z + 0.02 || b.y1 > room.max.y + 0.02)) say('wall', b, 'goes through a wall');
     if (out && !def.opening) { if (b.z0 < -0.02 && b.y0 < 8.5 && b.x0 < 34 && !(b.x1 < -30 && b.y0 > 4.4)) say('wall', b, 'goes through the glass'); if (POSTS.some(q => deep(b, q) > 0.03)) say('wall', b, 'has a pillar through it'); if (LEDGES.some(q => deep(b, q) > 0.03)) say('wall', b, 'goes through a balcony floor'); }
     if (!out && POSTS.some(q => deep(b, q) > 0.03)) say('wall', b, 'has a pillar through it'); if (def.mount === 'ceiling' && def.parts.filter(q => q.role === 'support').length === 1 && hidden(b, boxes, room.max.y)) say('hidden', b, 'hangs from something nobody on the ridge can see');
-    if (out && ['wall', 'roof'].includes(def.mount) && !def.slides && w < 2 && FRONT.some(q => deep(b, q) > 0.03)) say('wall', b, 'sticks into the edge of the roof'); if (works(b) && !def.bathes && covered(b, boxes, room)) say('covered', b, 'stands wholly behind other things');
+    if (out && ['wall', 'roof'].includes(def.mount) && !def.slides && w < 2 && FRONT.some(q => deep(b, q) > 0.03)) say('wall', b, 'sticks into the edge of the roof'); if (works(b) && !def.bathes && covered(b, boxes.filter(o => o !== bedOf(b, boxes)), room)) say('covered', b, 'stands wholly behind other things');
     if (STAIRS.some(q => deep(b, q) > 0.03)) say('stairs', b, 'is on a staircase'); if (def.mount === 'cable' && !out && boxes.some(o => o !== b && deep({ ...b, y1: room.max.y }, o) > 0.03)) say('overlap', b, 'has something in its shaft');
     if (foot && !def.opening) for (const q of DOORS) if (q.room === p.room && deep(b, B(q.x - 0.6, q.x + 0.6, q.y, q.y + 2, q.z - 0.6, q.z + 0.6)) > 0.03) { say('door', b, 'stands in a doorway'); break; }
     const loose = held(b, room, boxes); if (loose) say('held', b, loose);

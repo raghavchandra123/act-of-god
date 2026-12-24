@@ -11,7 +11,7 @@ export function stepWind(w, dt) {
 }
 
 function snuff(w, o, cause) {
-  if (o.burning) { w.emit('fire_out', { thing: o, cause }); o.burning = null; o.temp = Math.min(o.temp, 60); return; }
+  if (o.burning) { w.emit('fire_out', { thing: o, cause }); o.burning = null; o.quench(60); return; }
   o.lit = false; const e = w.emit('flame_out', { thing: o, loud: 0.1, cause }); if (o.def.holds?.fluid === 'gas') { o.leak = o.litres / 60; o.leakCause = e; }
 }
 
@@ -33,7 +33,7 @@ function jet(w, t, dt) {
   }
   for (const o of w.things.values()) {
     if (o === t || o.gone || !shares(t, o) || Math.abs(o.pos.y - t.pos.y) - o.half.y > 1.2) continue; const k = far(o.pos, Math.max(o.half.x, o.half.z) * 0.5); if (!k) continue; const v = speed(k);
-    if (o.lit && o.def.mount !== 'fixed' && bulk(o) < 0.12) snuff(w, o, cause); else if (o.burning) blaze(w, o, d, dt, cause); o.temp += (-8 - o.temp) * 0.1 * dt; if (o.fixed) continue;
+    if (o.lit && o.def.mount !== 'fixed' && bulk(o) < 0.12) snuff(w, o, cause); else if (o.burning) blaze(w, o, d, dt, cause); o.cool(-8, 0.1 * dt); if (o.fixed) continue;
     const pull = 0.6 * v * v * 2 * (Math.abs(d.z) * o.half.x + Math.abs(d.x) * o.half.z) * 2 * o.half.y / o.def.mass; if (pull > (o.rolling ? 0.25 : GRIP)) w.push(o, { x: d.x, y: 0.05, z: d.z }, Math.min(pull * dt, 1.5), cause, o.half.y > 0.3);
   }
   for (const q of w.puddles) if (q.burning && shares(t, q) && far(q.at)) { if (q.r < 0.5) { w.emit('fire_out', { at: q.at, room: q.room, cause }); q.burning = null; } else if (!(q.fannedAt > w.time)) { q.fannedAt = w.time + 1; w.embers.push({ at: { x: q.at.x + d.x * (q.r + 0.6), y: q.at.y + 0.2, z: q.at.z + d.z * (q.r + 0.6) }, r: 0.6, heat: 150, left: 0.8, cause: q.burning.cause }); } }

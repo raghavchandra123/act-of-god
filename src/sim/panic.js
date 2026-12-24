@@ -14,7 +14,7 @@ function nervous(w, e, drawn) {
   const guns = e.at ? w.people.filter(p => p !== e.who && !!p.drawn === drawn && armed(w, p)) : []; if (!guns.length) return null; const loud = bang(w, e); if (!loud && e.kind !== 'shot') return null; const at = loud ? loud.at : e.at;
   return guns.filter(p => (loud ? flat(p.pos, at) < BANG && notices(w, p, loud, at) : beside(p, at))).sort((a, b) => flat(a.pos, at) - flat(b.pos, at))[0] ?? null;
 }
-export const provoked = (w, e) => nervous(w, e, true);
+export const provoked = (w, e) => nervous(w, e, true), tense = (w, e) => (provoked(w, e) ? null : nervous(w, e, false));
 const line = (p, at) => { const a = Math.atan2(at.x - p.pos.x, at.z - p.pos.z), x = Math.sin(a), z = Math.cos(a); return { a, from: { x: p.pos.x + x * 0.6, y: p.pos.y + 1.3, z: p.pos.z + z * 0.6 }, dir: { x, y: -0.03, z } }; };
 
 export function panics(w, { thing = null, part = null, at, dir = null }) {

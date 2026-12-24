@@ -1,5 +1,6 @@
 import { MATERIALS, FLUIDS } from './materials.js';
 import { THINGS } from './things.js';
+import { COVER, SEATS } from './seats.js';
 import { ROOMS, LINKS, EXIT, KEEP_CLEAR, BANKS, RAILING, SHORE, PLACED, RIDGE, POSTS, EDGES, NEVER_BARE, ALWAYS, COUNT, LEAST, SETS, COPIES, PAIRS, NOT_DRAWN, HOME, ALSO } from './hotel.js';
 
 const GAP = 0.05, HEAD = 1.9, LINE = 0.45, FLAT = 0.12, HAND = 0.11;
@@ -37,6 +38,8 @@ const open = (c, all, room) => {
 const clears = (c, here, room) => (!works(c.t) || open(c, here, room)) && (thin(c.t) || here.every(o => o.z + o.hz >= c.z + c.hz || !works(o.t) || o.y >= c.y + c.h || !open(o, here, room) || open(o, [...here, c], room)));
 const tall = t => t.size[1] >= 1.2 && t.size[0] * t.size[1] >= 0.6, shows = (c, here, room) => c.y < 0.1 && c.h > 0.7 && 2 * c.hx * (c.h - (BANKS.some(({ x, z }) => c.x > x[0] && c.x < x[1] && c.z + c.hz > z[0]) ? 0.65 : 0)) > 0.5 && open(c, here, room);
 const zoneOf = (c, { x, y, z }) => ({ x: c.x + (x[0] + x[1]) / 2, y: c.y + y[0], z: c.z + (z[0] + z[1]) / 2, hx: (x[1] - x[0]) / 2, hz: (z[1] - z[0]) / 2, h: y[1] - y[0] });
+
+const START = { x: -2, y: 10.3, z: 103 }, lane = c => { const z0 = c.z + c.hz, at = z => { const k = (z - z0) / (START.z - z0), x = c.x + (START.x - c.x) * k, w = c.hx * (1 - k); return { x0: x - w, x1: x + w, y0: c.y + (START.y - c.y) * k, y1: c.y + c.h + (START.y - c.y - c.h) * k }; }; return Array.from({ length: 21 }, (_, i) => { const a = z0 + i * 3, p = at(a), q = at(a + 3), x0 = Math.min(p.x0, q.x0), x1 = Math.max(p.x1, q.x1); return { x: (x0 + x1) / 2, y: p.y0, z: a + 1.5, hx: (x1 - x0) / 2, hz: 1.5, h: q.y1 - p.y0 }; }); };
 
 const PLACES = {
   spot({ t, room, r, c }) { const s = t.spot[room.id], x = s.x ?? [room.min.x + c.hx + 0.3, room.max.x - c.hx - 0.3], z = s.z ?? [room.min.z + c.hz + 0.3, room.max.z - c.hz - 0.3]; return { ...c, x: between(r, ...x), y: room.min.y + (s.y ?? 0), z: between(r, ...z), real: true }; },
@@ -101,7 +104,16 @@ function blocked(c, t, room, here, zones, pad) {
   return false;
 }
 
-const rank = k => { const t = THINGS[k], [w, h, d] = t.size; return t.drapes && t.mount === 'ceiling' && w > 2 ? -2 : t.mount === 'cable' || t.mount === 'wall' && h > 2 && w > 1 || h < FLAT && d > 4 || !t.supports && (t.mount === 'fixed' || t.mount === 'floor' && w * d > 1.5) ? -1 : t.supports ? 0 : t.mount === 'fixed' || t.mount === 'cable' || t.drapes && t.mount === 'ceiling' ? 1 : t.size[0] * t.size[2] > 1 || t.size[1] >= 2 ? 2 : ['table', 'held'].includes(t.mount) ? 5 : t.seats ? 4 : 3; };
+const rank = k => { const t = THINGS[k], [w, h, d] = t.size; return t.inSight ? -3 : t.drapes && t.mount === 'ceiling' && w > 2 ? -2 : t.mount === 'cable' || t.mount === 'wall' && h > 2 && w > 1 || h < FLAT && d > 4 || !t.supports && (t.mount === 'fixed' || t.mount === 'floor' && w * d > 1.5) ? -1 : t.supports ? 0 : t.mount === 'fixed' || t.mount === 'cable' || t.drapes && t.mount === 'ceiling' ? 1 : t.size[0] * t.size[2] > 1 || t.size[1] >= 2 ? 2 : ['table', 'held'].includes(t.mount) ? 5 : t.seats ? 4 : 3; };
+
+// A blanket is given its room beside the bed like everything else and laid on the bed at the end, so the side to climb in from stays free.
+function makeUp(out) {
+  const made = new Set(); for (const c of out) {
+    const t = THINGS[c.type], bed = t.covers && out.find(o => o.room === c.room && THINGS[o.type].soft && THINGS[o.type].draws.includes('sleep') && THINGS[o.type].size[0] > t.size[0] + 0.2 && !made.has(o)); if (!bed) continue;
+    made.add(bed); c.at = { x: bed.at.x + COVER.x, y: bed.at.y + SEATS[bed.type].seat + COVER.up, z: bed.at.z + COVER.z };
+  }
+  return out;
+}
 
 export function furnish(r, { bring = {}, without = new Set() } = {}) {
   const out = [], counts = {}, zones = [], outside = [], kinds = Object.keys(THINGS).filter(k => !THINGS[k].spawned && !NOT_DRAWN.has(k)).map(k => [k, homes(k)]), liking = Object.fromEntries(kinds.map(([k]) => [k, r()]));
@@ -120,7 +132,7 @@ export function furnish(r, { bring = {}, without = new Set() } = {}) {
       const base = { type, t, x: 0, y: room.min.y, z: 0, hx: armour ? 0.6 : w / 2, hz: d / 2, h: armour ? 2.1 : h }, how = placeFor(type, t, room), near = here.find(o => o.type === PAIRS[type]), choices = [], keen = t.mass > 8 && LINES[room.id].length && ['floor', 'ceiling'].includes(how) ? 4 : 1;
       for (let n = 0; n < tries && choices.length < keen; n++) {
         const c = PLACES[how]({ type, t, room: area, r, c: base, here, near, y: t.mount === 'wall' ? room.min.y + 2.3 + r() : undefined }); if (!c) continue; const id = t.spot?.[room.id] ? room.id : locate(c); if (c.over ? !byId[id]?.outdoors : id !== room.id) continue; if (blocked(c, t, room, here, zones, n < tries / 2 ? 0.7 : 0.4)) continue; if (n < tries * 0.7 && !clears(c, here, room)) continue;
-        const clear = (t.clear ?? []).map(z => zoneOf(c, z)); if (clear.some(z => outside.some(o => hits(o, z)) || here.some(o => hits(o, z)))) continue; choices.push({ c, id, clear });
+        const clear = [...(t.clear ?? []).map(z => zoneOf(c, z)), ...(t.inSight ? lane(c) : [])]; if (clear.some(z => outside.some(o => hits(o, z)) || here.some(o => hits(o, z)))) continue; choices.push({ c, id, clear });
       }
       if (choices.length) {
         const { c, id, clear } = keen > 1 ? choices.sort((a, b) => aside(a.c, room) - aside(b.c, room))[0] : choices[0], y = c.real && !t.spot ? c.y : c.y + 0.005; zones.push(...clear); if (t.hoists) zones.push({ ...c, hx: c.hx + HAND, hz: c.hz + HAND, h: 20 }); here.push(c);
@@ -136,5 +148,5 @@ export function furnish(r, { bring = {}, without = new Set() } = {}) {
     for (const x of NEVER_BARE[room.id] ?? []) { const end = { ...room, min: { ...room.min, x: x[0] }, max: { ...room.max, x: x[1] } }; if (here.some(o => o.x > x[0] && o.x < x[1] && shows(o, here, room))) continue; for (const k of pool) { if (!tall(THINGS[k]) || !spare(k) || placeFor(k, THINGS[k], room) !== 'floor') continue; take(k); if (put(k, 200, end)) break; } }
     for (const k of pool) { if (inRoom() - start >= goal) break; if (!drawn.includes(k) && spare(k)) { take(k); put(k, 40); } }
   }
-  return out;
+  return makeUp(out);
 }

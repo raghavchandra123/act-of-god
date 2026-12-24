@@ -1,6 +1,6 @@
-import { where } from './things.js';
+import { armed, where } from './things.js';
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), HALF = 0.55, FAR = 13;
-const DEEDS = { shove: e => `shoving ${e.with.name}`, argument: e => `quarrelling with ${e.with.name}`, guard_fires: () => 'opening fire', wild_shot: () => 'letting off a gun' };
+const DEEDS = { shove: e => `shoving ${e.with.name}`, argument: e => `quarrelling with ${e.with.name}`, stabs: e => `going for ${e.with.name} with ${armed(e)}`, clubs: e => `hitting ${e.with.name} with ${armed(e)}`, guard_fires: () => 'opening fire', wild_shot: () => 'letting off a gun' };
 export const FILMED = new Set(['shot', 'death', ...Object.keys(DEEDS)]);
 const runs = (w, c) => !c.gone && c.fixed && w.powered(c) && Object.values(c.parts).every(p => p.role !== 'shatter' || !p.broken), lit = room => room.outdoors || room.lamps > 0;
 const aside = (c, at) => { const d = Math.atan2(at.x - c.pos.x, at.z - c.pos.z) - c.yaw; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); }, looksAt = (c, at) => flat(c.pos, at) < FAR && aside(c, at) < HALF;

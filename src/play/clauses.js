@@ -38,7 +38,8 @@ export const CLAUSES = [
   { id: 'missing', pays: 2, text: 'The body must not be found tonight.', hint: 'Somewhere nobody looks. The inspector takes a little while to arrive.', fits: () => true, met: c => !c.victim.dead.found }
 ];
 
-export function clauseFor(r, k, { rank = 0, used = new Set() } = {}) { const x = pick(r, CLAUSES.filter(x => !used.has(x.id) && x.fits(k, rank))), made = { arg: null, text: x.text, hint: x.hint, ...x.make?.(r, k, rank) }; used.add(x.id); return { id: x.id, pays: x.pays, ...made }; }
+export const open = (k, rank, used) => CLAUSES.filter(x => !used.has(x.id) && x.fits(k, rank));
+export function clauseFor(r, k, { rank = 0, used = new Set() } = {}) { const x = pick(r, open(k, rank, used)), made = { arg: null, text: x.text, hint: x.hint, ...x.make?.(r, k, rank) }; used.add(x.id); return { id: x.id, pays: x.pays, ...made }; }
 const rings = (w, t) => !t.gone && Object.values(t.parts).some(q => q.role === 'summons' && !q.broken) && !(t.called > w.time - 90);
 const BRINGS = { gathering: rings, dark: (w, t) => t.type === 'fuse_box' && !t.gone && t.on };
 export const clauseThings = (offer, w) => { const brings = BRINGS[offer.clause.id]; return brings ? [...w.things.values()].filter(t => brings(w, t)) : []; };

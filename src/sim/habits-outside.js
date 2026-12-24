@@ -2,6 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { trap } from './uses.js';
 import { SHY } from './fright.js';
 import { nearest } from './seats.js';
+import { comeDown, outOf, overEdge } from './plunge.js';
 
 const G = 9.81, BREEZE = { clear: 0.7, snow: 0.9, storm: 1.7, fog: 0.4, thaw: 0.8 };
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -40,7 +41,7 @@ export function dodge(w, t, dir, cause, turn = 1.3) {
 }
 export function singe(w, t, cause) {
   if (!roams(t)) { if (!t.flown) w.breakPart(t, t.parts.leash, { dir: { x: 0.5, y: 1, z: 0.5 }, cause, how: 'fire' }); return false; }
-  t.temp = 60; if (w.time - (t.singed ?? -9) < 3) return true; t.singed = w.time; const at = cause?.at ?? t.pos, away = flat(at, t.pos) > 0.05 ? { x: t.pos.x - at.x, z: t.pos.z - at.z } : along(t.yaw), e = w.emit('singed', { thing: t, loud: 0.4, cause }), skin = role(t, 'temper');
+  t.quench(60); if (w.time - (t.singed ?? -9) < 3) return true; t.singed = w.time; const at = cause?.at ?? t.pos, away = flat(at, t.pos) > 0.05 ? { x: t.pos.x - at.x, z: t.pos.z - at.z } : along(t.yaw), e = w.emit('singed', { thing: t, loud: 0.4, cause }), skin = role(t, 'temper');
   if (skin) w.breakPart(t, skin, { dir: away, cause: e, how: 'fire' }); dodge(w, t, away, e, 0); return true;
 }
 
@@ -49,14 +50,14 @@ function carry(w, t) { const p = t.rider; if (!p) return; if (p.dead || p.sinkin
 const indoors = (w, t) => w.people.filter(p => !p.dead && (p.trapped?.thing === t || p.using?.thing === t && t.def.posts?.[p.using.verb]?.inside));
 function keepInside(w, t) { for (const p of indoors(w, t)) p.pos = { ...local(t, Object.values(t.def.posts).find(s => s.inside)), y: floorAt(w, t.pos) }; }
 
-export function tumble(w, p, cause, thing = null) {
-  const y = floorAt(w, p.pos), up = Math.max(0, p.pos.y - y); alight(w, p); p.falling = true;
-  w.after(Math.sqrt(2 * up / G), () => { p.falling = false; if (p.dead) return; p.pos = { ...p.pos, y }; p.room = w.roomAt(p.pos) ?? p.room; const e = w.emit('thud', { at: p.pos, who: p, loud: 0.8, cause }), ice = up > 1.5 && crack(w, p.pos, 2, cause); if (up > 4.5) p.die('fell', cause, thing); else if (!ice) p.knock(2 + up * 3, e); });
+export function tumble(w, p, cause, thing = null, over = null) {
+  const to = over?.at ?? { ...p.pos, y: floorAt(w, p.pos) }, up = Math.max(0, p.pos.y - to.y); alight(w, p);
+  comeDown(w, p, to, { cause, ...(over && { dir: over.dir, edge: over.edge, on: over.on }), room: over?.room ?? w.roomAt(to) ?? p.room, land() { if (p.dead) return; const e = w.emit('thud', { at: p.pos, who: p, loud: 0.8, cause }), ice = up > 1.5 && crack(w, p.pos, 2, cause); if (up > 4.5) p.die('fell', cause, thing); else if (!ice) p.knock(2 + up * 3, e); } });
 }
 
 export function shove(w, p, dir, far, cause, hard = false, by = null) {
   if (p.dead || p.falling || p.sinking || p.aboard) return null; const e = w.emit('staggers', { at: p.pos, who: p, loud: 0.4, cause });
-  if (p.onStairs) { p.fall(e, 5); return e; } p.trapped = null; p.leave(); p.downCause = e; p.falling = p.staggering = true; (w.movers ??= []).push({ kind: 'stagger', p, dir: level(dir), left: far, speed: hard ? 5 : 2.6, hard, by, cause: e, age: 0 }); return e;
+  if (p.onStairs) { p.tumble(e); return e; } p.trapped = null; p.leave(); p.downCause = e; p.falling = p.staggering = true; (w.movers ??= []).push({ kind: 'stagger', p, dir: level(dir), left: far, speed: hard ? 5 : 2.6, hard, by, cause: e, age: 0 }); return e;
 }
 
 function plough(w, t, v, cause, m, stops = 0.5) {
@@ -77,7 +78,7 @@ function wreck(w, m, v, hard) {
   if (p) { alight(w, p, { ...p.pos, y: floorAt(w, p.pos) }); if (s > 2.5 && hard) p.die('cracked their head', e, t); else shove(w, p, v, 2.4, e, s > 3, t); } w.impact(t, 0.25 * t.def.mass * s * s, e); return e;
 }
 
-function slipsOut(w, m, dt) { const { t } = m, p = t.rider; if (!t.open || !p || p.pos.y - floorAt(w, p.pos) < 0.5 || (m.ajar = (m.ajar ?? 0) + dt) < (m.early ? 6 : 0.5)) return false; tumble(w, p, w.emit('slips_out', { thing: t, who: p, loud: 0.6, cause: why(w, t, 'opened') }), t); return true; }
+function slipsOut(w, m, dt) { const { t } = m, p = t.rider; if (!t.open || !p || p.pos.y - floorAt(w, p.pos) < 0.5 || (m.ajar = (m.ajar ?? 0) + dt) < (m.early ? 6 : 0.5)) return false; const door = t.def.tour.kind === 'rise' ? outOf(t, p) : null; tumble(w, p, w.emit('slips_out', { thing: t, who: p, loud: 0.6, cause: why(w, t, 'opened') }), t, door && { ...door, at: { ...door.at, y: floorAt(w, door.at) } }); return true; }
 
 const TOURS = {
   loop: (r, m, k) => { const a = k * Math.PI * 2; return { x: 5 * m.side.x * Math.sin(a), y: 0, z: 4 * m.side.z * (1 - Math.cos(a)), heading: Math.atan2(5 * m.side.x * Math.cos(a), 4 * m.side.z * Math.sin(a)) }; },
@@ -130,7 +131,7 @@ const MOVES = {
   stagger(w, m, dt) {
     const p = m.p, stop = then => { m.done = true; p.falling = p.staggering = false; then?.(); }; if (p.dead || p.sinking) return stop(); const d = m.speed * dt, to = { x: p.pos.x + m.dir.x * d, y: p.pos.y, z: p.pos.z + m.dir.z * d }, chest = { ...to, y: to.y + 0.5 }, ahead = t => (t.pos.x - p.pos.x) * m.dir.x + (t.pos.z - p.pos.z) * m.dir.z > 0;
     const rail = w.near(chest, 0.3, t => t.def.guards_drop && t.fixed)[0]; if (rail && !rail.weak) return stop(() => p.knock(2, m.cause)); if (rail) m.rail = w.release(rail, m.cause);
-    const next = w.roomAt({ ...to, y: to.y + 0.2 }); if (next && to.y - next.min.y > 1.5) return stop(() => { p.pos = { ...to, x: to.x + m.dir.x * 0.3, z: to.z + m.dir.z * 0.3 }; tumble(w, p, m.rail ?? m.cause); });
+    const next = w.roomAt({ ...to, y: to.y + 0.2 }); if (next && to.y - next.min.y > 1.5) return stop(() => tumble(w, p, m.rail ?? m.cause, null, { ...overEdge(p, m.dir, m.speed), dir: m.dir }));
     if (!next || !passes(w, p.room, next, to)) return stop(() => p.knock(m.hard ? 4 : 2, m.cause));
     const hit = w.near(chest, 0.22, t => t !== m.by && !t.def.guards_drop && !t.def.opening && !isIce(t) && t.def.size[1] > 0.2 && ahead(t))[0];
     if (hit) return stop(() => { if (hit.lit && hit.half.y < 0.45 && hit.def.mass > 50) p.die('burned', w.emit('falls_in', { thing: hit, who: p, loud: 0.6, cause: m.cause }), hit); else if (m.hard && hit.def.mass > 60 && !hit.def.soft) p.die('cracked their head', m.cause, hit); else p.knock(m.hard ? 5 : 2.5, m.cause); });

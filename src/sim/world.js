@@ -7,6 +7,7 @@ import { Crowd } from './person.js';
 import { stepPublic } from './habits-public.js';
 import PANES from '../world/panes.json' with { type: 'json' };
 import GRIPS from './grips.json' with { type: 'json' };
+import { patch } from './falls.js';
 import { dodge, roams, singe } from './habits-outside.js';
 import { answer } from './held.js';
 import { STEPS, climb, flightAt } from './nav.js';
@@ -17,7 +18,7 @@ await RAPIER.init();
 export const DT = 1 / 60;
 const ALL = 0xffffffff, CEILING = 0x0002ffff, HANGING = 0xfffffffd; // A thing on its last hook does not grind against the ceiling it hangs from.
 const FIXED = new Set(['ceiling', 'wall', 'roof', 'cable', 'fixed', 'bolted']), FEET = new Set(['floor', 'table', 'held', 'bolted']);
-const DOOR = { half: 0.75, high: 2.45 }, G = 9.81, BODY = 0.25, PANE_BREAKS = 60, PANE_COSTS = 40, PIERCES = 100, CANOPY_BEARS = 10, OUTWEIGHS = 3, DRUMS = { revolving_door: { r: 1.17, post: 0.1, ring: 0.35 } }, CROOKED = new Set(['hook', 'wire', 'strap']), SWAYS = /chain|cable|rope|hook|hanger/;
+const DOOR = { half: 0.75, high: 2.45 }, G = 9.81, BODY = 0.25, PANE_BREAKS = 60, PANE_COSTS = 40, PIERCES = 100, CANOPY_BEARS = 10, OUTWEIGHS = 3, SWINGS = 2, DRUMS = { revolving_door: { r: 1.17, post: 0.1, ring: 0.35 } }, CROOKED = new Set(['hook', 'wire', 'strap']), SWAYS = /chain|cable|rope|hook|hanger/;
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const times = (v, k) => ({ x: v.x * k, y: v.y * k, z: v.z * k }), dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z, cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }), plus = (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }), minus = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -34,7 +35,7 @@ export class Thing {
   constructor(world, id, type, body, room, half) {
     this.world = world; this.id = id; this.type = type; this.def = THINGS[type]; this.body = body; this.room = room; this.half = half;
     this.parts = Object.fromEntries(this.def.parts.map(p => [p.name, { ...p, broken: false }]));
-    this.temp = room.temp; this.wet = 0; this.burning = null; this.burned = 0; this.gone = false; this.cause = null;
+    this.temp = room.temp; this.spot = 0; this.wet = 0; this.burning = null; this.burned = 0; this.gone = false; this.cause = null;
     this.on = this.def.power?.on ?? false; this.lit = !!this.def.flame; this.cut = false; this.runaway = false; this.live = null;
     this.litres = this.def.holds?.litres ?? 0; this.fluidTemp = this.def.holds?.temp ?? room.temp; this.leak = 0; this.ice = 1;
     this.yaw = 0; this.open = false; this.jammed = false; this.weak = false; this.joint = null; this.anchor = null; this.blow = null; this.speed = 0; this.rolling = false; this.frozen = false;
@@ -42,6 +43,9 @@ export class Thing {
   }
   get pos() { return this.body.translation(); }
   get fixed() { return this.body.isFixed(); }
+  get skin() { return this.temp + this.spot; }
+  cool(to, share) { this.temp += (to - this.temp) * share; this.spot *= 1 - share; }
+  quench(to) { this.temp = Math.min(this.temp, to); this.spot = 0; }
   get fluid() { return this.def.holds ? FLUIDS[this.def.holds.fluid] : null; }
   materials() { return Object.values(this.parts).map(p => [p, MATERIALS[p.material]]).filter(([p, m]) => !(p.broken && m.shards)).map(([, m]) => m); }
   supports() { return Object.values(this.parts).filter(p => p.role === 'support' && !p.broken); }
@@ -218,7 +222,7 @@ export class World {
     if (thing.joint) { this.physics.removeImpulseJoint(thing.joint, true); thing.joint = null; this.after(0.3, () => { if (!thing.gone) thing.collider.setCollisionGroups(ALL); }); }
     if (thing.fixed) thing.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     if (hung === 'cable' && still && !thing.room.outdoors) { thing.body.lockRotations(true, true); thing.body.setEnabledTranslations(false, true, false, true); }
-    if (kind === 'slide' && hung === 'roof') this.shed(thing); else if (hung === 'wall') this.tip(thing); else if (hung === 'ceiling' && still) this.tilt(thing);
+    if (kind === 'slide' && hung === 'roof') this.shed(thing); else if (hung === 'wall') this.tip(thing); else if (thing.def.guards_drop && still) this.swingOut(thing); else if (hung === 'ceiling' && still) this.tilt(thing);
     return (thing.cause = this.emit(kind, { thing, loud: 0.2, cause }));
   }
 
@@ -231,6 +235,12 @@ export class World {
   tip(thing) {
     const h = thing.half, u = thing.turn ? unturned(thing.turn, { x: 0, y: 1, z: 0 }) : { x: 0, y: 1, z: 0 }, high = Math.abs(u.x) * h.x + Math.abs(u.y) * h.y + Math.abs(u.z) * h.z, drop = Math.max(thing.pos.y - high - thing.room.min.y, 0.3), over = drop > 1.9 ? 0.25 / Math.sqrt(2 * (drop - 1.6) / G) : Infinity, w = Math.min(1.3 / Math.sqrt(2 * drop / G), 1.3 / high, over / high), out = Math.min(w * high + 0.4 * Math.max(0, 1 - high), over), s = Math.sin(thing.yaw), c = Math.cos(thing.yaw);
     thing.body.setAngvel(plus(thing.body.angvel(), { x: w * c, y: 0, z: -w * s }), true); thing.body.setLinvel(plus(thing.body.linvel(), { x: s * out, y: -w * h.z, z: c * out }), true);
+  }
+
+  // A railing goes over outwards, away from the middle of its balcony, and its foot leaves the edge last.
+  swingOut(thing) {
+    const { min, max } = thing.room, h = thing.half, s = Math.sin(thing.yaw), c = Math.cos(thing.yaw), out = Math.sign((2 * thing.pos.x - min.x - max.x) * s + (2 * thing.pos.z - min.z - max.z) * c) || 1, d = { x: s * out, z: c * out }, v = thing.body.linvel(), w = thing.body.angvel();
+    thing.body.setLinvel(plus(v, { x: d.x * SWINGS * h.y, y: SWINGS * h.z, z: d.z * SWINGS * h.y }), true); thing.body.setAngvel(plus(w, { x: d.z * SWINGS, y: 0, z: -d.x * SWINGS }), true); thing.toppled = this.time; thing.peak = thing.pos.y; thing.push = thing.pace(thing.body.linvel(), thing.body.angvel()) ** 2 - thing.pace(v, w) ** 2;
   }
 
   tilt(thing) {
@@ -358,7 +368,7 @@ export class World {
       const from = { x: p.pos.x, y: p.pos.y + 0.9, z: p.pos.z }, far = m.v * DT, hit = this.physics.castRay(new RAPIER.Ray(from, m.d), far + 0.25, true, undefined, undefined, undefined, undefined, c => { const t = this.byCollider.get(c.handle); return !t || t.def.mass > 40 && t !== p.using?.thing; }), pane = hit && this.byPane.get(hit.collider.handle);
       if (pane && 37 * m.v * m.v > PANE_BREAKS) { m.cause = this.breakPane(pane, null, Math.sign(m.d.z), m.cause, plus(from, times(m.d, hit.timeOfImpact)), m.v, p); p.hurt?.({ energy: 60, how: 'stabbed', cause: m.cause }); m.v *= 0.85; } else if (hit) { this.thrown.delete(p); continue; }
       const to = { x: p.pos.x + m.d.x * far, y: p.pos.y, z: p.pos.z + m.d.z * far }, room = this.roomAt(to); if (!room) { this.thrown.delete(p); continue; }
-      p.pos = to; if (room.min.y < to.y - 0.6) { this.thrown.delete(p); p.fall?.(m.cause); continue; } p.room = room; if ((m.v -= 7 * DT) < 0.5) this.thrown.delete(p);
+      p.pos = to; if (room.min.y < to.y - 0.6) { this.thrown.delete(p); p.fall?.(m.cause, null, { dir: m.d, speed: m.v }); continue; } p.room = room; if ((m.v -= 7 * DT) < 0.5) this.thrown.delete(p);
     }
   }
 
@@ -378,18 +388,18 @@ export class World {
   // From a puddle on a flight it runs on over the edges of the next three to six steps, within a second.
   spread(dt) { for (const q of this.puddles) if (q.flight && !q.frozen) { const far = 3 + Math.min(3, q.litres); q.run = Math.min(far, q.run + far * dt); } }
 
-  pour(fluid, litres, at, temp, cause, room = this.roomAt(at)) {
+  pour(fluid, litres, at, temp, cause, room = this.roomAt(at), wide = 0) {
     if (!room) return null;
     const flight = flightAt(this.links.filter(l => l.a === room), at) ?? null, p = { x: at.x, y: room.min.y, z: at.z }, old = this.puddles.find(q => q.fluid === fluid && q.room === room && q.flight === flight && flat(q.at, p) < q.r + 0.2);
-    if (old) { old.litres += litres; old.temp = (old.temp + temp) / 2; old.cause = cause; old.r = Math.min(Math.sqrt(old.litres * 0.2), 5); if (flight) this.runDown(old); return old; }
-    const puddle = { id: this.nextId++, fluid, litres, at: p, r: Math.min(Math.sqrt(litres * 0.2), 5), temp, room, flight, from: at.z, run: 0, frozen: false, burning: null, live: null, cause };
+    if (old) { old.litres += litres; old.temp = (old.temp + temp) / 2; old.cause = cause; if (wide && !flight) { const q = patch(old, { ...p, r: wide }); old.at = q.at; old.wide = q.r; } old.r = Math.min(Math.max(Math.sqrt(old.litres * 0.2), old.wide), 5); if (flight) this.runDown(old); return old; }
+    const puddle = { id: this.nextId++, fluid, litres, at: p, r: Math.min(Math.max(Math.sqrt(litres * 0.2), flight ? 0 : wide), 5), wide: flight ? 0 : wide, temp, room, flight, from: at.z, run: 0, frozen: false, burning: null, live: null, cause };
     if (flight) this.runDown(puddle); this.puddles.push(puddle); this.emit('spill', { at: puddle.at, room, fluid, puddle, loud: 0.15, cause }); return puddle;
   }
 
   ignite(thing, cause) {
     if (thing.burning || thing.gone || thing.wet > 0.3 || thing.def.beast && singe(this, thing, cause)) return;
     const ms = thing.materials().filter(m => m.burnTime); if (!ms.length) return;
-    thing.burning = { cause: this.emit('ignite', { thing, loud: 0.1, cause }), left: Math.max(...ms.map(m => m.burnTime)), total: Math.max(...ms.map(m => m.burnTime)) };
+    thing.spot = 0; thing.burning = { cause: this.emit('ignite', { thing, loud: 0.1, cause }), left: Math.max(...ms.map(m => m.burnTime)), total: Math.max(...ms.map(m => m.burnTime)) };
   }
 
   powered(thing) { const c = this.circuits.get(thing.room.circuit); return !!thing.def.power && thing.on && !thing.cut && !thing.gone && c.on; }

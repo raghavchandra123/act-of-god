@@ -9,7 +9,7 @@ import { ROOMS, ALWAYS } from '../src/sim/hotel.js';
 import { height } from '../src/world/landscape.js';
 import { stepRides } from '../src/sim/uses.js';
 import { stepHoists } from '../src/sim/mishaps.js';
-import { audit, boxOf, inTheWay, jaccard, showing, ways } from './placement.js';
+import { audit, boxOf, cuts, deep, inTheWay, jaccard, showing, ways } from './placement.js';
 
 const N = 80, hotels = Array.from({ length: N }, (_, i) => makeContract(101 + i * 7919).placements), found = hotels.map(h => audit(h, THINGS, ROOMS, { fixtures: ALWAYS, ground: height }));
 const rare = (kind, most) => { const bad = found.flat().filter(f => f.kind === kind); assert.ok(bad.length / N <= most, `${bad.length} in ${N} hotels: ${bad.slice(0, 6).map(f => `${f.type} in the ${f.room} ${f.what} (${Object.values(f.at ?? {}).map(v => v.toFixed(1))})`).join('; ')}`); };
@@ -26,6 +26,16 @@ test('what holds a hanging thing up can be hit from somewhere on the ridge', () 
 test('the foot of everything that works outdoors can be seen from somewhere on the ridge', () => rare('bank', 0));
 test('hardly anything that works stands behind other things, counting them all as solid boxes', () => rare('covered', 1));
 test('from the ridge something can be seen standing at the right end of the terrace', () => { const empty = hotels.flatMap((h, i) => (showing(h, THINGS, height, [15, 34]).length ? [] : [101 + i * 7919])); assert.deepEqual(empty, []); });
+const START = { x: -2, y: 10.3, z: 103 }, face = o => [0.1, 0.3, 0.5, 0.7, 0.9].flatMap(u => [0.1, 0.5, 0.9].map(v => ({ x: o.x0 + (o.x1 - o.x0) * u, y: o.y0 + (o.y1 - o.y0) * v, z: o.z1 })));
+test('the fuse box hangs at the left end of the boiler room, and nothing stands between it and the place where the player starts', () => {
+  const bad = []; for (const [i, h] of hotels.entries()) { const all = h.map(p => boxOf(p, THINGS)), boxes = all.filter(o => o.p.type === 'fuse_box'); assert.equal(boxes.length, 1); const [box] = boxes, { x } = box.p.at; if (box.p.room !== 'service' || x < -39.6 || x > -37) bad.push(`${101 + i * 7919} hangs at ${x.toFixed(1)}`); const front = { ...box, z0: box.z1, z1: box.z1 + 0.4 };
+    for (const o of all) if (o !== box && (deep(o, front) > 0 || face(box).some(q => cuts(o, START, q)))) bad.push(`${101 + i * 7919} ${o.p.type}`); } assert.deepEqual(bad, []);
+});
+test('a bullet from the place where the player starts reaches the fuse box in every hotel', () => {
+  const bad = []; for (let i = 0; i < 40; i++) { const c = makeContract(101 + i * 7919), { world: w } = buildWorld(bare(c)); w.step(); const box = [...w.things.values()].find(t => t.type === 'fuse_box'), { pos: p, half: h } = box; let n = 0;
+    for (const u of [-0.6, -0.3, 0, 0.3, 0.6]) for (const v of [-0.6, 0, 0.6]) { const d = { x: p.x + h.x * u - START.x, y: p.y + h.y * v - START.y, z: p.z - START.z }, far = Math.hypot(d.x, d.y, d.z), dir = { x: d.x / far, y: d.y / far, z: d.z / far }, q = w.physics.castRay({ origin: START, dir }, far + 1, true, undefined, undefined, undefined, undefined, k => !w.byPane.has(k.handle)); if (q && w.byCollider.get(q.collider.handle) === box) n++; }
+    if (n < 5) bad.push(`${c.seed}: ${n} of 15`); w.physics.free(); } assert.deepEqual(bad, []);
+});
 test('the cable car, the lift and the dumb waiter have a hand of air all along their way', () => { const bad = [], rise = {}; for (const [i, h] of hotels.entries()) for (const m of ways(h, THINGS, { stepRides, stepHoists })) { rise[m.p.type] = m.end.y0 - m.way[0].y0; for (const p of inTheWay(h, THINGS, m)) bad.push(`${101 + i * 7919} ${m.p.type}: ${p.type} ${p.at.x.toFixed(1)},${p.at.y.toFixed(1)},${p.at.z.toFixed(1)}`); } assert.ok(rise.cable_car > 5 && rise.lift > 4.9 && rise.dumbwaiter > 4.9, JSON.stringify(rise)); assert.deepEqual(bad, []); });
 test('nothing stands under the seat of the zip line', () => { const bad = []; for (const [i, h] of hotels.entries()) for (const z of at(h, 'zip_line')) for (const p of h) { const o = boxOf(p, THINGS); if (p !== z.p && !THINGS[p.type].guards_drop && o.x0 < z.x1 && o.x1 > z.x0 && o.z0 < z.z1 && o.z1 > z.z0 && o.y1 > z.y0 - 0.9 && o.y0 < z.y0) bad.push(`${101 + i * 7919} ${p.type}`); } assert.deepEqual(bad, []); });
 test('there is one of each large thing, and party kit stays out of the bedrooms', () => { rare('twin', 0); rare('taste', 0); });

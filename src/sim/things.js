@@ -6,6 +6,8 @@ const T = (area, size, mass, mount, parts, draws, more = {}) => ({ area, size, m
 const mains = (watts, more = {}) => ({ watts, on: true, heat: 0, ...more });
 
 export const where = room => `${/terrace|balcony|lake/i.test(room.name) ? 'on' : 'in'} the ${room.name.toLowerCase()}`;
+const PIECES = { knife: 'a knife', knives: 'a knife', blades: 'a sword', razor: 'a razor', bottles: 'a bottle' };
+export const armed = e => PIECES[e.part] ?? `the ${words(e.thing.type)}`;
 export const words = s => s.replaceAll('_', ' ').replace(/christmas|foucault/, s => s[0].toUpperCase() + s.slice(1));
 
 export const THINGS = {
@@ -68,7 +70,7 @@ export const THINGS = {
   dessert_trolley: T('dining', [1.0, 1.0, 0.5], 30, 'floor', [P('wheel', 'rubber', 'brake'), P('puddings', 'food', 'dish')], ['eat', 'carry'], { rolls: true, dish: true }),
   serving_tray: T('dining', [0.5, 0.05, 0.4], 1.5, 'held', [P('tray', 'steel', 'chime')], ['carry', 'drink'], { reflects: true, noise: 'clang' }),
   napkin_swan: T('dining', [0.2, 0.2, 0.2], 0.1, 'table', [P('linen', 'fabric')], ['use', 'admire']),
-  pepper_mill: T('dining', [0.08, 0.35, 0.08], 0.6, 'table', [P('body', 'wood'), P('cap', 'brass', 'loose')], ['use', 'eat'], { sneezes: true, rolls: true }),
+  pepper_mill: T('dining', [0.08, 0.35, 0.08], 0.6, 'table', [P('body', 'wood'), P('cap', 'brass', 'loose')], ['use', 'eat'], { sneezes: 'pepper', rolls: true }),
   flower_centrepiece: T('dining', [0.6, 0.5, 0.6], 3, 'table', [P('bowl', 'crystal', 'vessel'), P('lilies', 'plant')], ['admire', 'smell'], { allergen: 'pollen', holds: { open: true, fluid: 'water', litres: 2 } }),
   aquarium: T('dining', [2.4, 1.2, 0.7], 900, 'floor', [P('glass', 'glass', 'vessel'), P('stand', 'steel', 'support'), P('heater', 'glass', 'light'), P('lid', 'plastic', 'loose')], ['admire', 'feed'], { power: mains(300), holds: { fluid: 'water', litres: 600 }, animals: 'eel' }),
   wall_menu: T('dining', [0.8, 1.2, 0.05], 7, 'wall', [P('hook', 'steel', 'support'), P('slate', 'stone', 'message')], ['read', 'repair'], { message: true, menu: true }),
@@ -85,7 +87,7 @@ export const THINGS = {
   hanging_carcass: T('kitchen', [0.6, 1.6, 0.5], 90, 'ceiling', [P('hook', 'steel', 'support'), P('meat', 'food', 'dish')], ['cook', 'fear'], { swings: true }),
   dumbwaiter: T('kitchen', [0.7, 0.8, 0.6], 40, 'cable', [P('rope', 'rope', 'support'), P('button', 'brass', 'switch'), P('hatch', 'wood', 'latch')], ['use', 'open'], { power: mains(300), carries: true, hoists: true }),
   dishwasher: T('kitchen', [0.7, 1.4, 0.7], 90, 'fixed', [P('hose', 'rubber', 'valve'), P('door', 'steel', 'latch')], ['clean', 'use'], { power: mains(2500), holds: { fluid: 'water', litres: 40, temp: 70 }, vents: 'steam' }),
-  spice_rack: T('kitchen', [1.0, 0.6, 0.15], 6, 'wall', [P('bracket', 'steel', 'support'), P('jars', 'glass', 'shatter')], ['cook', 'use'], { sneezes: true }),
+  spice_rack: T('kitchen', [1.0, 0.6, 0.15], 6, 'wall', [P('bracket', 'steel', 'support'), P('jars', 'glass', 'shatter')], ['cook', 'use'], { sneezes: 'spice' }),
   cooking_oil_drum: T('kitchen', [0.4, 0.6, 0.4], 22, 'floor', [P('drum', 'plastic', 'vessel'), P('cap', 'plastic', 'valve')], ['cook', 'carry'], { rolls: true, holds: { fluid: 'oil', litres: 20 } }),
   fire_blanket: T('kitchen', [0.4, 0.4, 0.08], 2, 'wall', [P('hook', 'steel', 'support'), P('blanket', 'fabric')], ['use', 'repair'], { drapes: true }),
   fire_extinguisher: T('kitchen', [0.18, 0.6, 0.18], 9, 'wall', [P('bracket', 'steel', 'support'), P('tank', 'steel', 'pressure'), P('nozzle', 'rubber', 'valve')], ['use', 'repair'], { launches: 'itself', holds: { fluid: 'powder', litres: 9 } }),
@@ -114,7 +116,7 @@ export const THINGS = {
   telescope: T('library', [0.4, 1.6, 1.2], 12, 'floor', [P('tripod', 'wood', 'support'), P('lens', 'glass', 'shatter'), P('swivel', 'brass', 'aim')], ['look', 'use'], { aims: true }),
 
   four_poster_bed: T('suite', [2.0, 2.3, 2.1], 160, 'floor', [P('post', 'wood', 'support'), P('canopy', 'fabric'), P('mattress', 'fabric')], ['sleep', 'sit'], { drapes: true, seats: true, soft: true, canopy: { mass: 80, high: 2.05, low: 0.9 } }),
-  electric_blanket: T('suite', [1.6, 0.04, 1.6], 3, 'table', [P('controller', 'plastic', 'switch'), P('blanket', 'fabric'), P('cable', 'wire', 'cable')], ['sleep', 'warm'], { power: mains(150, { heat: 45 }) }),
+  electric_blanket: T('suite', [1.6, 0.04, 1.6], 3, 'table', [P('controller', 'plastic', 'switch'), P('blanket', 'fabric'), P('cable', 'wire', 'cable')], ['sleep', 'warm'], { covers: true, power: mains(150, { heat: 45 }) }),
   wardrobe: T('suite', [1.4, 2.2, 0.6], 110, 'floor', [P('front foot', 'wood', 'support'), P('door catch', 'brass', 'latch'), P('clothes', 'fabric')], ['open', 'hide'], { hides: true, traps: true }),
   dressing_table: T('suite', [1.2, 1.5, 0.5], 40, 'floor', [P('leg', 'wood', 'support'), P('mirror', 'glass', 'shatter'), P('perfume', 'glass', 'vessel')], ['look', 'sit'], { holds: { fluid: 'spirits', litres: 0.3 }, reflects: true }),
   hair_dryer: T('suite', [0.2, 0.25, 0.1], 0.7, 'table', [P('switch', 'plastic', 'switch'), P('cord', 'wire', 'cable')], ['use', 'carry'], { power: mains(1800, { on: false, heat: 90 }) }),
@@ -164,7 +166,7 @@ export const THINGS = {
   ladder: T('terrace', [0.5, 4.2, 0.12], 15, 'wall', [P('foot', 'rubber', 'support'), P('rung', 'wood', 'step')], ['repair', 'use'], { climbs: true }),
   bird_table: T('terrace', [0.6, 1.5, 0.6], 8, 'floor', [P('post', 'wood', 'support'), P('seed', 'food', 'scatter')], ['feed', 'look'], { animals: 'crows', scatters: 'seed' }),
 
-  fuse_box: T('service', [0.6, 0.9, 0.2], 14, 'wall', [P('main switch', 'plastic', 'switch'), P('fuses', 'ceramic', 'breaker'), P('door', 'steel')], ['repair', 'guard'], { power: mains(0, { source: true }) }),
+  fuse_box: T('service', [0.6, 0.9, 0.2], 14, 'wall', [P('main switch', 'plastic', 'switch'), P('fuses', 'ceramic', 'breaker'), P('door', 'steel')], ['repair', 'guard'], { power: mains(0, { source: true }), inSight: true, spot: { service: { x: [-39.6, -37], y: 1.5, z: [-11.85, -11.85] } } }),
   generator: T('service', [1.6, 1.3, 0.9], 420, 'floor', [P('fuel line', 'rubber', 'valve'), P('exhaust', 'steel', 'vent'), P('switch', 'plastic', 'switch')], ['repair', 'use'], { vents: 'smoke', power: mains(0, { source: true, on: false }), holds: { fluid: 'fuel', litres: 60 } }),
   boiler: T('service', [1.4, 2.0, 1.4], 900, 'fixed', [P('pressure valve', 'brass', 'valve'), P('gauge', 'glass', 'shatter'), P('burner', 'steel', 'flame'), P('tank', 'steel', 'pressure')], ['repair', 'warm'], { flame: true, launches: 'itself', holds: { fluid: 'water', litres: 600, temp: 90 }, vents: 'steam' }),
   steam_press: T('service', [1.3, 1.2, 0.9], 160, 'floor', [P('hinge', 'steel', 'support'), P('head', 'steel'), P('hose', 'rubber', 'valve'), P('pedal', 'steel', 'switch')], ['use', 'repair'], { bucks: { parts: ['head'], y: 0.2, z: -0.361, shut: 0.66 }, power: mains(3000, { heat: 160 }), traps: true, vents: 'steam', grabs: true }),

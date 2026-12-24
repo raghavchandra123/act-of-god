@@ -23,6 +23,11 @@ test('the ground under the hotel and the lake is as flat as the rules expect', (
   assert.ok(height(-5, 32) < -0.17);
 });
 
+test('the snow below the cable car lies where people who fall out of it land', () => {
+  const ray = new THREE.Raycaster(), snow = makeTerrain(new THREE.Texture(), plain), drawn = []; snow.traverse(o => { if (o.isMesh) { o.updateMatrixWorld(); o.material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); drawn.push(o); } });
+  for (const x of [38.6, 40, 41.4]) for (let z = 20; z <= 43; z += 1) { ray.set(new THREE.Vector3(x, 60, z), new THREE.Vector3(0, -1, 0)); const { y } = ray.intersectObjects(drawn, false)[0].point; assert.ok(y < 0.02 && y > -0.17, `${y.toFixed(2)} m at ${x}, ${z}`); }
+});
+
 test('the cable car towers and the mountain station stand on the ground, and no fir stands in their way', () => {
   const drawn = [], ray = new THREE.Raycaster(); makeTerrain(new THREE.Texture(), plain).traverse(o => { if (o.isMesh) { o.updateMatrixWorld(); o.material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); drawn.push(o); } });
   for (const [z, foot] of [[25.567, 0.5], [-34, 1.7], [-118, 7.4], [-205, 18.2], [-290, 60]]) for (const dx of [-1.25, 1.25]) for (const dz of [-1.25, 1.25]) { ray.set(new THREE.Vector3(42.8 + dx, 400, z + dz), new THREE.Vector3(0, -1, 0)); const y = ray.intersectObjects(drawn, false)[0].point.y; assert.ok(y > foot - 1, `the foot of the tower at ${z} hangs ${(foot - 1 - y).toFixed(2)} m clear of the snow`); }

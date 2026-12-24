@@ -1,11 +1,14 @@
 import { ROLES } from './roles.js';
 import { FLUIDS } from './materials.js';
-import { cloth, dose, holding } from './uses.js';
+import { cloth, dose, holding, trap } from './uses.js';
 import { hatOf, hatOff, kindle, douse } from './worn.js';
 import { words } from './things.js';
-import { basin, dunk, fish, shy } from './dunk.js';
-import { chest } from './seats.js';
+import { BASINS, basin, dunk, fish, shy } from './dunk.js';
+import { body, chest } from './seats.js';
+import { climb, flightAt } from './nav.js';
+import { soak } from './fields.js';
 import { takes } from './habits-public.js';
+import { storms } from './quarrel.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const GRUDGE = -0.25, FOOD = new Set(['nuts', 'shellfish']);
@@ -15,7 +18,7 @@ export const GADGETS = {
   winch: { name: 'Winch line', uses: 3, rank: 0, two: true, text: 'Pick two points. One gets dragged to the other. Between two solid things it becomes a tripwire.', trace: [4, 'A curl of thin steel line that nobody could place.'] },
   whistler: { name: 'Whistler', uses: 4, rank: 0, text: 'Makes an interesting noise where it lands. Curious people go and look, and a loose dog comes to it.', trace: null },
   thumb: { name: 'Remote thumb', uses: 4, rank: 0, text: 'Works any switch from here: phones, lifts, machines, heaters, lights, alarms.', trace: null },
-  frost: { name: 'Frost shell', uses: 3, rank: 1, text: 'Freezes whatever is wet. On a dry floor it leaves a sheet of ice that melts away.', trace: null },
+  frost: { name: 'Frost shell', uses: 3, rank: 1, text: 'Freezes whatever is wet, bath water with the bather in it included. On a dry floor it leaves a sheet of ice that melts away.', trace: null },
   match: { name: 'Hot shell', uses: 2, rank: 1, text: 'Burns fiercely for a few seconds, then leaves nothing behind.', trace: null },
   page: { name: 'Front desk', uses: 2, rank: 2, text: 'Has the target called to whatever you point at. If it can be used, they use it.', trace: [3, 'A message from the front desk that nobody at the front desk remembers sending.'] },
   seasoning: { name: 'Seasoning', uses: 2, rank: 2, text: 'Dusts food or drink with whatever the target is allergic to. Otherwise it just makes people ill.', trace: null },
@@ -32,7 +35,8 @@ const BITES = new Set(['glass', 'plate', 'canape']), bite = h => (h.who?.able &&
 const loose = t => !!t && !t.gone && (!t.fixed || t.supports().length && t.def.mount !== 'fixed' && !t.def.guards_drop);
 const SHEETS = new Set(['cloth', 'canopy', 'blanket', 'linen', 'scarf', 'flag']), rug = t => !!t && !t.gone && t.def.mount === 'floor' && t.half.y < 0.06 && Object.values(t.parts).some(p => p.material === 'fabric');
 const sheet = (t, part) => { const p = t && !t.gone && t.parts[part]; return p && !p.broken && SHEETS.has(part) && p.material === 'fabric' && !cloth(t) && t.def.mass > 10 ? p : null; };
-const overhead = (w, a, b) => { const y = Math.min(a.y, b.y), r = w.roomAt({ x: (a.x + b.x) / 2, y, z: (a.z + b.z) / 2 }); return !!r && y - r.min.y > 1.7; };
+const underfoot = (w, p) => { const l = flightAt(w.links, p); return l ? climb(l, p.z) : w.roomAt(p)?.min.y; };
+const overhead = (w, a, b) => { const heights = [...Array(11).keys()].map(i => { const at = k => a[k] + (b[k] - a[k]) * i / 10, p = { x: at('x'), y: at('y'), z: at('z') }; return p.y - underfoot(w, p); }).filter(Number.isFinite); return heights.length > 0 && heights.every(h => h > 1.7); };
 const pulls = e => loose(e.thing) || rug(e.thing) || !!sheet(e.thing, e.part) || !!e.who && !e.who.dead;
 const strung = h => !pulls(h) && !pulls(h.to);
 export const reader = (w, at) => { const far = p => { const c = chest(p, 1); return Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z); }; return w.people.filter(p => p.role === 'guest' && !p.target && p.able && far(p) < 1.3).sort((a, b) => far(a) - far(b))[0]; };
@@ -40,9 +44,45 @@ export const reader = (w, at) => { const far = p => { const c = chest(p, 1); ret
 export const desk = (r, at, pad = 1.2) => ({ x: Math.min(r.max.x - pad, Math.max(r.min.x + pad, at.x)), y: r.min.y, z: Math.min(r.max.z - pad, Math.max(r.min.z + pad, at.z)) });
 export const meets = t => ({ x: t.pos.x + 0.8, y: t.room.min.y, z: t.pos.z });
 
+const part = (t, ...roles) => Object.values(t.parts).find(p => roles.includes(p.role));
+// A machine that takes hold of people, once it runs, does so by surprise; a fan on the ceiling reaches nobody.
+export const seizes = t => !!t.def.grabs && !t.def.bathes && t.def.mount !== 'ceiling' && !!t.on;
+
+const BATHING = new Set(['bathe', 'wash', 'relax', 'chill']), HOLDS = 30, FREEZES = 22, COLD = -24;
+const iced = t => t.set?.kind === 'frosted', water = t => !!t && !t.gone && (iced(t) || !t.shut && !t.set) && !!BASINS[t.type] && !!t.fluid.puts_out && t.litres > t.def.holds.litres * 0.15;
+const bathers = (w, t) => (t.def.bathes ? w.people.filter(p => !p.dead && p.using?.thing === t && BATHING.has(p.using.verb)) : []);
+// What a frost shell does to the thing it hits, or to the bath of whoever it hits.
+export function frosts(w, { thing, who }) {
+  const u = who?.using, t = thing ?? (u && bathers(w, u.thing).includes(who) ? u.thing : null); if (!t) return { t }; if (t.def.holds?.fluid === 'oil' && t.fluidTemp > 120 && t.litres > 0 && !t.erupted) return { t, does: 'erupts' }; if (water(t) && bathers(w, t).length) return { t, does: 'holds' };
+  const v = Object.values(t.parts).find(p => p.role === 'vessel' && !p.broken); if (v && t.litres > 0 && t.litres < 400 && FLUIDS[t.def.holds.fluid].freeze > -10) return { t, does: 'bursts' }; return { t, does: water(t) ? 'covers' : null };
+}
+
+// The ice holds whoever is in the water. It melts after half a minute, which is longer than anybody lasts in it.
+function iceOver(w, t, cause) {
+  const e = (t.set = w.emit('frosted', { thing: t, loud: 0.2, cause })), until = w.time + HOLDS; for (const p of bathers(w, t)) trap(w, p, t, e); t.jammed = t.shut = true;
+  const wait = () => {
+    if (t.set !== e || t.gone) return; if (w.time >= until) { t.set = null; t.jammed = t.shut = false; t.fluidTemp = t.def.holds.temp; return w.emit('thawed', { thing: t, cause: e }); }
+    t.fluidTemp = -1; for (const p of w.people) if (!p.dead && p.trapped?.thing === t && p.trapped.t > FREEZES) p.die('frozen', p.trapped.cause, t); w.after(0.25, wait);
+  }; wait();
+}
+
+const SHOVE = 4.5, FIRM = 60, WIDEST = 0.6, SPENT = 0.1, shove = t => SHOVE * Math.min(1, FIRM / t.def.mass);
+const long = t => t.half.y + 1.2, lean = t => Math.min(WIDEST, Math.max(0.02, shove(t) / Math.sqrt(9.81 * long(t)))), hung = t => !t.gone && ['ceiling', 'cable'].includes(t.def.mount) && (!!t.joint || t.fixed && t.supports().some(p => /chain|cable|rope|hook|hanger/.test(p.name)));
+const touched = (w, t) => w.people.filter(p => !p.dead && p.room && body(p).some(q => t.gap(q) < 0.25));
+const leaning = (t, d, a) => { const k = Math.sin(a / 2), c = Math.cos(a / 2), S = Math.sin(t.yaw / 2), C = Math.cos(t.yaw / 2), x = -d.z * k, z = d.x * k, p = t.pos; return Object.create(t, { turn: { value: { x: x * C - z * S, y: c * S, z: z * C + x * S, w: c * C } }, pos: { value: { x: p.x + d.x * a * t.half.y, y: p.y, z: p.z + d.z * a * t.half.y } } }); };
+// Whether what hangs there swings when an air shell goes off beside it, and whom it meets on the way.
+export function swings(w, t, dir) {
+  if (!t || !hung(t)) return null; const n = Math.hypot(dir?.x ?? 0, dir?.z ?? -1) || 1, d = { x: (dir?.x ?? 0) / n, y: 0, z: (dir?.z ?? -1) / n }, wide = lean(t), meets = new Set(); if (t.fixed && t.def.mount === 'ceiling' && wide > SPENT) for (let k = -0.6; k <= 0.8; k += 0.1) for (const p of touched(w, leaning(t, d, k * wide))) meets.add(p); return { d, wide, meets };
+}
+function swing(w, t, s, cause) {
+  const e = (t.cause = w.emit('swings', { thing: t, loud: 0.2, cause })); if (t.joint) return w.push(t, s.d, shove(t), e); w.jolt(t, s.d, s.wide, e); const m = w.swaying.get(t); if (!m || t.def.mount !== 'ceiling') return; m.far = s.wide; const met = new Set();
+  const sweep = () => { if (w.swaying.get(t) !== m || s.wide * Math.exp((m.from - w.time) / 2.5) < SPENT) return; for (const p of touched(w, t)) if (!met.has(p)) { met.add(p); p.trip(w.emit('swings_into', { thing: t, who: p, at: { ...p.pos }, loud: 0.5, cause: e }), { shoved: true }); } w.after(0, sweep); }; w.after(0, sweep);
+}
+
 export function check(w, id, hit) {
   const t = hit.thing;
-  if (id === 'thumb' && !(t && (t.def.power || t.def.alarm || Object.values(t.parts).some(p => ['switch', 'sound'].includes(p.role)) || t.type === 'telephone'))) return no('Nothing there to switch.');
+  if (id === 'thumb' && !(t && (t.def.power || t.def.alarm || Object.values(t.parts).some(p => ['switch', 'sound', 'clutch'].includes(p.role)) || t.type === 'telephone'))) return no('Nothing there to switch.');
+  if (id === 'thumb' && part(t, 'clutch') && t.on) return no('It is already running.');
   if (id === 'thumb' && t.def.power && !t.def.power.source && t.type !== 'telephone' && (t.cut || !w.circuits.get(t.room.circuit).on)) return no('No power in it.');
   if ((id === 'seasoning' || id === 'nightcap') && !edible(t) && !bite(hit)) return no('Nobody would eat or drink that.');
   if (id === 'letter' && hit.animal) return no(`The ${hit.animal} cannot read.`);
@@ -65,17 +105,18 @@ function snuff(w, t, d, cause) {
 const USE = {
   whistler: (w, h) => w.emit('whistle', { at: h.at, loud: 0.95, cause: h.event }),
   thumb(w, h) {
-    const t = h.thing, sw = Object.values(t.parts).find(p => p.role === 'switch'), sound = Object.values(t.parts).find(p => p.role === 'sound'), ctx = { cause: h.event, dir: { x: 0.01, y: 0, z: -1 } };
+    const t = h.thing, sw = part(t, 'switch', 'clutch'), sound = part(t, 'sound'), ctx = { cause: h.event, dir: { x: 0.01, y: 0, z: -1 } };
     if (t.type === 'telephone') return w.emit('switched_on', { thing: t, loud: 0.9, cause: h.event }); if (t.def.power?.heat && !t.def.cooks) { t.on = t.runaway = true; return (t.heatCause = w.emit('runaway', { thing: t, loud: 0.1, cause: h.event })); }
-    if (t.def.grabs && !t.def.bathes && t.on) { t.surprise = true; return w.emit('switched_on', { thing: t, loud: 0.4, cause: h.event }); }
-    if (sw) { ROLES.switch(w, t, { ...sw }, ctx); if (['lift', 'cable_car'].includes(t.type) && !t.on) { t.jammed = true; w.emit('stuck', { thing: t, loud: 0.4, cause: h.event }); } return; }
+    if (seizes(t)) { t.surprise = true; return w.emit('switched_on', { thing: t, loud: 0.4, cause: h.event }); }
+    if (sw) { ROLES[sw.role](w, t, { ...sw }, ctx); if (['lift', 'cable_car'].includes(t.type) && !t.on) { t.jammed = true; w.emit('stuck', { thing: t, loud: 0.4, cause: h.event }); } return; }
     if (sound) return ROLES.sound(w, t, { ...sound }, ctx); t.on = !t.on; t.surprise = t.on; return w.emit(t.on ? 'switched_on' : 'switched_off', { thing: t, loud: 0.3, cause: h.event });
   },
   frost(w, h) {
-    const near = w.puddles.filter(q => flat(q.at, h.at) < q.r + 1.8 && FLUIDS[q.fluid].freeze > -30); for (const q of near) { q.temp = -24; (h.event.also ??= []).push(q.cause); q.cause = h.event; q.burning = null; }
-    for (const t of w.near(h.at, 1.4)) { t.temp = Math.min(t.temp, -25); if (t.burning) { t.burning = null; w.emit('fire_out', { thing: t, cause: h.event }); } snuff(w, t, { x: 0, y: -1, z: 0 }, h.event); const v = Object.values(t.parts).find(p => p.role === 'vessel' && !p.broken); if (v && t.litres > 0 && t.litres < 400 && FLUIDS[t.def.holds.fluid].freeze > -10) w.breakPart(t, v, { dir: { x: 0, y: -1, z: 0 }, cause: h.event, how: 'frost' }); }
+    const { t: hit, does } = frosts(w, h); if (does === 'covers' || does === 'holds') return iceOver(w, hit, h.event); if (does === 'erupts') soak(w, hit, 1, h.event);
+    const near = w.puddles.filter(q => flat(q.at, h.at) < q.r + 1.8 && FLUIDS[q.fluid].freeze > -30); for (const q of near) { q.temp = COLD; (h.event.also ??= []).push(q.cause); q.cause = h.event; q.burning = null; }
+    for (const t of w.near(h.at, 1.4)) { t.quench(-25); if (t.burning) { t.burning = null; w.emit('fire_out', { thing: t, cause: h.event }); } snuff(w, t, { x: 0, y: -1, z: 0 }, h.event); const v = Object.values(t.parts).find(p => p.role === 'vessel' && !p.broken); if (v && t.litres > 0 && t.litres < 400 && FLUIDS[t.def.holds.fluid].freeze > -10) w.breakPart(t, v, { dir: { x: 0, y: -1, z: 0 }, cause: h.event, how: 'frost' }); }
     for (const f of w.embers) if (!f.spark && f.left > 0 && Math.hypot(f.at.x - h.at.x, f.at.y - h.at.y, f.at.z - h.at.z) < 1.4) douse(w, f, h.event);
-    if (!near.length) { const q = w.pour('water', 3, h.at, -24, h.event); if (q) q.temp = -24; }
+    if (!near.length && does !== 'erupts') { const q = w.pour('water', 3, h.at, COLD, h.event); if (q) q.temp = COLD; }
   },
   match: kindle,
   slick: (w, h) => w.pour('oil', 3, h.at, 15, h.event),
@@ -86,11 +127,11 @@ const USE = {
   letter(w, h) {
     const p = reader(w, h.at), t = w.people.find(q => q.target && !q.dead), e = w.emit('letter', { who: p, loud: 0, cause: h.event }); h.event.who = p;
     const talk = () => { p.freeze = 5; p.yaw = Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (t.using) t.using.left = Math.max(t.using.left, 5); else t.freeze = Math.max(t.freeze, 5); p.idle = 1; };
-    const seek = tries => { if (t.dead || !p.able) return; p.goTo(meets(t), { why: e, then: () => { if (t.dead) return; if (p.room !== t.room || flat(p.pos, t.pos) > 2.5) return tries ? seek(tries - 1) : undefined; return (p.feelings.get(t) ?? 0) <= GRUDGE ? w.crowd.argue(p, t, e) : talk(); } }); p.idle = 4; }; p.fleeing = null; seek(12);
+    const seek = tries => { if (t.dead || !p.able) return; p.goTo(meets(t), { why: e, then: () => { if (t.dead) return; if (p.room !== t.room || flat(p.pos, t.pos) > 2.5) return tries ? seek(tries - 1) : undefined; return (p.feelings.get(t) ?? 0) <= GRUDGE ? w.crowd.argue(p, t, e) : talk(); } }); p.idle = 4; }; p.fleeing = null; if (!storms(w, p, t, e)) seek(12);
   },
   gust(w, h) {
     const d = h.dir ?? { x: 0, y: 0, z: -1 }; w.emit('gust', { at: h.at, loud: 0.5, cause: h.event });
-    for (const t of w.near(h.at, 2.4)) { if (t.def.mount !== 'fixed') snuff(w, t, d, h.event); if (t.fixed) continue; if (t.def.mass > 25 && t.half.y > 0.6 && t.def.mass < 260) w.topple(t, d, h.event); else if (t.def.mass <= 60) w.push(t, d, 4.5, h.event, true); }
+    for (const t of w.near(h.at, 2.4)) { if (t.def.mount !== 'fixed') snuff(w, t, d, h.event); const s = swings(w, t, d); if (s) { swing(w, t, s, h.event); continue; } if (t.fixed) continue; if (t.def.mass > 25 && t.half.y > 0.6 && t.def.mass < 260) w.topple(t, d, h.event); else if (t.def.mass <= 60) w.push(t, d, 4.5, h.event, true); }
     for (const p of w.people) { const c = chest(p, 1); if (p.dead || Math.hypot(c.x - h.at.x, c.y - h.at.y, c.z - h.at.z) >= 1.9) continue; const rail = w.near({ ...p.pos, y: p.pos.y + 0.5 }, 0.9, t => t.def.guards_drop && t.weak)[0]; if (hatOf(p)) hatOff(w, p, h.event); p.trip(w.emit('blown_over', { at: p.pos, who: p, loud: 0.3, cause: h.event })); if (rail) rail.cause = h.event; }
   },
   winch(w, h) { const m = moves(h); return PULL[m.how](w, m, h.event); }

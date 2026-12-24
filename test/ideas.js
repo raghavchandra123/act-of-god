@@ -115,5 +115,11 @@ export const ideas = [
   { id: 'slicer-bang', act: 'set off a balloon, a bottle or a gong beside somebody at the meat slicer', expect: 'they cut themselves and go down, and live' },
   { id: 'hatch-stand', act: 'shoot the bolt or the doors of the cellar hatch while somebody stands, sits or lies on it', expect: 'they fall at once, and so does the chair under them' },
   { id: 'ladder-shot', act: 'shoot the foot or a rung of a ladder somebody is standing on', expect: 'they come down with it, however frightened they are' },
-  { id: 'at-the-edge', act: 'watch somebody eat at a long table or lean on the bar', expect: 'they stand at its edge, so what happens on the table reaches them' }
+  { id: 'rain-live', act: 'cut a cable, then break the sprinkler over whoever stands beside it', expect: 'they are soaked, and the wet floor is live from the first moment' },
+  { id: 'at-the-edge', act: 'watch somebody eat at a long table or lean on the bar', expect: 'they stand at its edge, so what happens on the table reaches them' },
+  { id: 'late-dose', act: 'season a dish, or put drops in a drink, while somebody is already eating or drinking from it', expect: 'whatever gets into it reaches them, once a sitting' },
+  { id: 'reach', act: 'put oil at the top of the stairs while a cleaner is in the hall below', expect: 'it stays until the cleaner has walked up to it, and they wipe it from its edge' },
+  { id: 'lets-go', act: 'send a smoker to sleep, or knock them down', expect: 'they drop the cigar, and it goes on burning beside them' },
+  { id: 'on-the-spot', act: 'put oil or ice under a dancer, a runner on the treadmill or somebody in the belt machine', expect: 'their feet go, and a running belt throws them off' },
+  { id: 'pepper', act: 'break the pepper mill or the spice rack beside somebody', expect: 'everybody close by sneezes, and a sneeze is a start like any other' }
 ];

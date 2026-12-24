@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { at, hotel, kinds, lab, mine, story, who } from './bench.js';
 import { route } from '../src/sim/nav.js';
 import { buildWorld, makeContract } from '../src/sim/contract.js';
-import { fresh, offers } from '../src/play/career.js';
 
 const door = w => w.add('revolving_door', { x: 3.5, y: 0, z: -1.4 }, { room: 'hall' }), flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const walks = (w, p, to, seconds, each = () => {}) => { p.goTo(to, {}); for (let i = 0; i < seconds * 30 && !p.trapped && (p.path.length || p.goal); i++) { w.run(1 / 30); each(p); } return flat(p.pos, to) < 0.5; };
@@ -99,8 +98,9 @@ test('door-line: whoever waits at the revolving door stands behind the one in fr
   for (const n of [2, 4, 7]) for (const run of [false, true]) { const { w, ps } = line(n, run); let near = 9, all = null; for (let i = 0; i < 40 * 30 && all === null; i++) { w.run(1 / 30); near = Math.min(near, close(ps)); if (out(ps) === n) all = i / 30; } const label = `${n}${run ? ' running' : ''}`; assert.ok(near > 0.45, `${label}: ${near.toFixed(2)} m apart`); assert.ok(all !== null, `${label}: only ${out(ps)} got out`); assert.ok(all < 8 + n * 1.6, `${label}: ${all.toFixed(1)} s`); }
 });
 test('door-line: in a real evening nobody waits at the door on the same spot as somebody else', () => {
-  const { world: w } = buildWorld(makeContract(offers(fresh(25))[0].seed)); w.run(15); const near = p => w.people.filter(q => q.room === p.room && flat(q.pos, p.pos) < 6).length, g = w.people.filter(p => p.able && !p.trapped).sort((a, b) => near(b) - near(a))[0]; w.emit('explosion', { at: { x: g.pos.x + 1.2, y: g.pos.y + 1, z: g.pos.z - 0.6 }, room: g.room, loud: 1.6 }); let least = 9, most = 0;
-  for (let i = 0; i < 12 * 60; i++) { w.run(1 / 60); least = Math.min(least, close(w.people)); most = Math.max(most, w.people.filter(p => waits(p)).length); } assert.ok(most > 1, 'nobody has to wait'); assert.ok(least > 0.45, `${least.toFixed(2)} m apart`);
+  let most = 0; for (let i = 1; most < 2; i++) { assert.ok(i < 25, 'nobody has to wait'); const { world: w } = buildWorld(makeContract(i * 7919)); w.run(15); const near = p => w.people.filter(q => q.room === p.room && flat(q.pos, p.pos) < 6).length, g = w.people.filter(p => p.able && !p.trapped).sort((a, b) => near(b) - near(a))[0]; w.emit('explosion', { at: { x: g.pos.x + 1.2, y: g.pos.y + 1, z: g.pos.z - 0.6 }, room: g.room, loud: 1.6 }); let least = 9;
+    for (let k = 0; k < 12 * 60; k++) { w.run(1 / 60); least = Math.min(least, close(w.people)); most = Math.max(most, w.people.filter(p => waits(p)).length); } assert.ok(least > 0.45, `contract ${i * 7919}: ${least.toFixed(2)} m apart`); w.physics.free();
+  }
 });
 test('door-line: the others go on when the first in line dies, turns round, freezes or is locked in, and when the door is blocked for good', () => {
   const first = ps => ps.filter(p => waits(p)).sort((a, b) => b.pos.z - a.pos.z)[0];

@@ -8,6 +8,12 @@ function home(t) {
 }
 export const giveStool = (w, t) => (t.stool = w.add('piano_stool', home(t), { yaw: t.yaw, room: t.room.id }));
 export const legless = t => !!t.def.seats && !t.def.soft && !t.supports().length;
+const SIDES = [2, -2, 1, -1, 3, -3, 4].map(n => n * Math.PI / 4);
+// A bullet can press a seat against a table, and it rocks back onto legs that are no longer there. Then it goes over to the side with the most room.
+export function giveWay(w, t, dir, cause, tries = 5) {
+  const from = Math.atan2(dir.x, dir.z), room = a => { const p = { x: t.pos.x + Math.sin(a) * t.half.y * 1.6, y: t.pos.y, z: t.pos.z + Math.cos(a) * t.half.y * 1.6 }; return Math.min(0.5, ...w.near(p, 0.5, o => o !== t).map(o => o.gap(p))); };
+  w.after(1.2, () => { if (t.gone || t.fixed || t.pulled || !legless(t) || t.up < 0.6 || !tries) return; if (t.up < UPRIGHT + 0.01) return giveWay(w, t, dir, cause, tries - 1); const a = SIDES.map(k => from + k).reduce((a, b) => (room(b) > room(a) + 0.05 ? b : a)); w.topple(t, { x: Math.sin(a), y: 0, z: Math.cos(a) }, cause); });
+}
 const whole = s => !s.gone && !legless(s);
 export const seatless = t => !!t.stool && !(whole(t.stool) && t.stool.up > UPRIGHT && flat(t.stool.pos, home(t)) < REACH);
 

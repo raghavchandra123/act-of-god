@@ -16,6 +16,11 @@ test('a quarrel is blamed only for what it did, not for what somebody came to lo
   { const { w, chain, v, row } = scene(); v.bring(w.emit('investigates', { at: v.pos, who: v, cause: row }), v.room); w.run(3); w.shoot(chain, 'chain'); w.run(3); assert.equal(v.dead?.how, 'crushed'); assert.ok(w.web(v.dead.event).includes(row)); assert.equal(blame(w, v), 0); }
   { const { w, a, b, row } = scene(); b.die('fell', w.emit('shove', { at: b.pos, who: a, with: b, cause: row })); assert.equal(blame(w, b), 1); }
 });
+test('a death by somebody else\'s hand is framed, and still an accident to everything that counts', () => {
+  for (const [kind, how] of [['stabs', 'stabbed'], ['clubs', 'cracked their head'], ['shove', 'fell'], ['guard_fires', 'shot by a guard'], ['wild_shot', 'shot by another guest'], [null, 'shot in a duel']]) { const { w, a, b, row } = scene(), thing = w.add('carving_station', at(9, 0, 9)); b.die(how, kind ? w.emit(kind, { at: b.pos, who: a, with: b, thing, part: 'knife', cause: row }) : row); const r = inspect(w, b, []); assert.equal(r.framed, 'Ann', how); assert.equal(r.verdict, 'accident', how); assert.equal(blame(w, b), 1); assert.ok(r.pay > 800); }
+  { const { w, chain, v, row } = scene(); v.bring(w.emit('investigates', { at: v.pos, who: v, cause: row }), v.room); w.run(3); w.shoot(chain, 'chain'); w.run(3); assert.equal(v.dead?.how, 'crushed'); assert.equal(inspect(w, v, []).framed, null, 'a chandelier'); }
+  { const { w, a, b, row } = scene(); a.die('fell', w.emit('shove', { at: b.pos, who: a, with: b, cause: row })); assert.equal(inspect(w, a, []).framed, null, 'their own doing'); }
+});
 test('a death with one cause is not called the only thing that went wrong when something else broke too', () => {
   const w = lab(), chain = w.add('chandelier', at(0, 5, 0)), vase = w.add('mirror', at(9, 2, 9)), v = who(w, 0, 0, { name: 'Vic' }); w.run(0.2); w.shoot(vase, Object.keys(vase.parts)[0]); w.run(1); w.shoot(chain, 'chain'); w.run(3); assert.equal(v.dead?.how, 'crushed'); const r = inspect(w, v, []), said = r.evidence.map(e => e.text); assert.equal(r.links, 1); assert.ok(said.includes('Only one thing led to the death, and it happened next to the policyholder.'), said.join(' | ')); assert.ok(!said.some(t => /all night/.test(t)));
 });

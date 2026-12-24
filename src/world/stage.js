@@ -8,6 +8,7 @@ import { loadModels, Props, buildHotel, lanterns, WIRED, withBVH } from './props
 import { Effects } from './effects.js';
 import { Pieces } from './pieces.js';
 import { cords } from '../sim/habits-outside.js';
+import { flexes } from '../sim/habits-backrooms.js';
 import { loadPerch } from './perch.js';
 import panes from './panes.json';
 
@@ -29,7 +30,7 @@ function sources({ geometry: g, surfaces }, type, flame) {
   return Array.from({ length: n }, (_, k) => list.filter(p => Math.min(n - 1, Math.floor((p[axis] - lo) / step)) === k)).filter(q => q.length).map(q => q.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(q.length));
 }
 const skins = root => { const out = []; root.traverse(o => { if (o.isSkinnedMesh || o === root && o.isMesh) for (const m of [o.material].flat()) if (m.userData.uRoom) out.push(m.userData.uRoom); }); return out; };
-const RODS = 96, at = new THREE.Vector3(), probe = new THREE.Object3D(), wireGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), wireMat = new THREE.MeshBasicMaterial({ color: 0xaab4c4 }), mainsMat = new THREE.MeshBasicMaterial({ color: 0xa8541a });
+const RODS = 96, at = new THREE.Vector3(), probe = new THREE.Object3D(), wireGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), wireMat = new THREE.MeshBasicMaterial({ color: 0xaab4c4 }), mainsMat = new THREE.MeshBasicMaterial({ color: 0xa8541a }), leadMat = new THREE.MeshBasicMaterial({ color: 0x16151a });
 
 export class Stage {
   constructor(renderer) { this.renderer = renderer; this.scene = new THREE.Scene(); this.time = 0; this.held = new Set(); }
@@ -66,13 +67,13 @@ export class Stage {
   }
   roomIndex(id) { return INDEX[id]; }
   lines(session) {
-    const L = (this.wires ??= []), w = this.world, want = w.wires.filter(q => q.left > 0).map(q => [q.a, q.b, q.mains]).concat(cords(w)); if (w.line && w.time < w.line.until && !w.line.thing.gone) want.push([w.line.thing.pos, w.line.to]); if (session?.first && session.hover) want.push([session.first.at, session.hover.at]);
-    while (L.length < want.length) { const m = new THREE.Mesh(wireGeo, wireMat); m.frustumCulled = false; this.scene.add(m); L.push(m); } L.forEach((m, i) => { const q = want[i]; m.visible = !!q; if (!q) return; m.material = q[2] ? mainsMat : wireMat; m.position.set(q[0].x, q[0].y, q[0].z); m.lookAt(q[1].x, q[1].y, q[1].z); m.scale.set(1, 1, Math.max(0.01, Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y, q[1].z - q[0].z))); });
+    const L = (this.wires ??= []), w = this.world, want = w.wires.filter(q => q.left > 0).map(q => [q.a, q.b, q.mains]).concat(cords(w), flexes(w).map(([a, b, , thick]) => [a, b, leadMat, thick])); if (w.line && w.time < w.line.until && !w.line.thing.gone) want.push([w.line.thing.pos, w.line.to]); if (session?.first && session.hover) want.push([session.first.at, session.hover.at]);
+    while (L.length < want.length) { const m = new THREE.Mesh(wireGeo, wireMat); m.frustumCulled = false; this.scene.add(m); L.push(m); } L.forEach((m, i) => { const q = want[i]; m.visible = !!q; if (!q) return; m.material = q[2]?.isMaterial ? q[2] : q[2] ? mainsMat : wireMat; m.position.set(q[0].x, q[0].y, q[0].z); m.lookAt(q[1].x, q[1].y, q[1].z); m.scale.set(q[3] ?? 1, q[3] ?? 1, Math.max(0.01, Math.hypot(q[1].x - q[0].x, q[1].y - q[0].y, q[1].z - q[0].z))); });
   }
   hangings() {
     const H = (this.hung = []), rails = []; for (const t of this.world.things.values()) {
       const shaft = t.def.mount === 'cable', v = this.props.views.get(t.id); if (!shaft && t.def.mount !== 'ceiling' || t.room.outdoors || !v) continue; if (shaft) { const q = (v.shaft ??= { x: t.pos.x, z: t.pos.z, room: t.room }); for (const s of [-1, 1]) rails.push({ x: q.x + s * (t.half.x + 0.07), z: q.z, y0: q.room.min.y, y1: q.room.max.y, thick: 2.2 }); }
-      if (t.gone || !(t.fixed || t.joint)) continue; const pin = t.joint?.body2().translation(), N = t.def.parts.filter(q => q.role === 'support'), top = shaft || t.pivot ? at.copy(t.eye ?? { x: 0, y: t.half.y, z: 0 }).applyMatrix4(v.mesh.matrixWorld) : { x: (pin ?? t.pos).x, y: pin ? pin.y : t.pos.y + t.half.y, z: (pin ?? t.pos).z }; if (t.room.max.y - top.y < 0.05) continue;
+      if (t.gone || !(t.fixed || t.joint)) continue; const pin = t.joint?.body2().translation(), N = t.def.parts.filter(q => q.role === 'support'), top = shaft || t.pivot || this.world.swaying.has(t) ? at.copy(t.eye ?? { x: 0, y: t.half.y, z: 0 }).applyMatrix4(v.mesh.matrixWorld) : { x: (pin ?? t.pos).x, y: pin ? pin.y : t.pos.y + t.half.y, z: (pin ?? t.pos).z }; if (t.room.max.y - top.y < 0.05) continue;
       for (let i = 0; i < Math.max(1, N.length); i++) if (!N[i] || !t.parts[N[i].name].broken) { const q = N.length > 1 && !pin ? t.grip(N[i].name) : top; H.push({ thing: t, part: N[i]?.name, x: q.x, z: q.z, y0: q.y - 0.03, y1: t.room.max.y, thick: shaft ? 2 : 1, to: t.pivot }); }
     }
     const all = [...rails, ...H].slice(0, RODS); all.forEach((r, i) => { probe.position.set(r.x, r.y0, r.z); probe.rotation.set(-Math.PI / 2, 0, 0); probe.scale.set(r.thick, r.thick, r.y1 - r.y0); if (r.to) { probe.lookAt(r.to.x, r.to.y, r.to.z); probe.scale.z = probe.position.distanceTo(r.to); } probe.updateMatrix(); this.rods.setMatrixAt(i, probe.matrix); }); this.rods.count = all.length; this.rods.instanceMatrix.needsUpdate = true;
