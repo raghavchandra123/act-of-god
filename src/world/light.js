@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ROOMS } from '../sim/hotel.js';
 import { MOON } from './landscape.js';
 
-const W = 192, FIRST = 12, MAX = 24, CELLS = 64, SPLIT = [16, 2, 4], SLOTS = 16, NONE = 31, GRID = 4, TILE = 1024, IN = ROOMS.findIndex(r => r.outdoors);
+const W = 192, FIRST = 12, MAX = 24, CELLS = 64, SPLIT = [16, 2, 4], SLOTS = 16, NONE = 31, GRID = 4, TILE = 1024, IN = ROOMS.findIndex(r => r.outdoors), KNEE = 1.6, BEND = 0.6;
 const GLASS = { x: -42, wide: 78, high: 9.75, w: 2048, h: 256 }, f = v => v.toFixed(4);
 export const INDEX = Object.fromEntries(ROOMS.map((r, i) => [r.id, i])), INDOORS = IN;
 
@@ -52,6 +52,7 @@ const LIGHTS = /* glsl */`
  for(int k=0;k<${SLOTS};k++){ int i=(int(list[k>>2])>>(5*(k&3)))&31; if(i==${NONE}) break; vec4 a=texelFetch(uRooms,ivec2(${FIRST}+i*2,R),0); vec3 d=a.xyz-vWP; float l2=dot(d,d), q=l2*a.w; if(q>=1.) continue; vec3 L=d*inversesqrt(l2+1e-6); float nl=dot(nW,L); if(fig) nl=(nl+.25)*.8; if(nl<=0.) continue; vec4 lc=texelFetch(uRooms,ivec2(${FIRST + 1}+i*2,R),0); q=1.-q*q; vec3 ir=lc.rgb*(nl*q*q/(l2+lc.w)); dif+=ir;
   if(lc.w<.5){ vec3 H=normalize(L+vW); float nh=clamp(dot(nW,H),0.,1.), lh=clamp(dot(L,H),0.,1.), g=nh*nh*(a2-1.)+1.0001; spc+=ir*(a2/(g*g*max(.1,lh*lh)*norm)); } }
  if(!inside&&vWP.z>-1.5&&vWP.z<48.&&vWP.y<15.) { dif+=spill(vWP,nW,warm); if(fig) dif+=warm*.12; }
+ if(fig){ float m=max(dif.r,max(dif.g,dif.b)), o=max(m-${f(KNEE)},0.); dif*=(min(m,${f(KNEE)})+o/(1.+o*${f(BEND)}))/max(m,1e-4); }
  reflectedLight.directDiffuse+=dif*(ao2*RECIPROCAL_PI)*material.diffuseContribution*(1.-material.specularColor); reflectedLight.directSpecular+=spc*(ao2*RECIPROCAL_PI)*material.specularColor*material.multiScatteringCompensation;
  if(fig){ float rim=1.-abs(dot(nW,vW)); rim=rim*rim*rim; reflectedLight.directSpecular+=rim*(inside?look.rgb*.035+air*.12+vec3(.030,.048,.090)*look.w:warm*(.30*smoothstep(-.6,.5,-nW.z))+directLight.color*(.35*clamp(dot(nW,vec3(${MOON.toArray().map(f)}))+.4,0.,1.))+amb.rgb*.8); }
  vec3 sp=reflectedLight.directSpecular; reflectedLight.directSpecular=sp/(1.+max(sp.r,max(sp.g,sp.b))*.62); }`;
@@ -61,7 +62,11 @@ const MAPS = THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += ge
 
 const FOG = `#ifdef USE_FOG\n{ vec3 away=max(vec3(-41.,-9.,-14.6)-vWP,0.)/vec3(9.,9.,2.5)+max(vWP-vec3(35.,9.5,2.4),0.)/vec3(9.,13.,16.); float hd=fogDensity*mix(mix(.35,.70,texelFetch(uRooms,ivec2(10,${INDEX.terrace}),0).w),1.,smoothstep(0.,1.,length(away))); { float fogDensity=hd;\n#include <fog_fragment>\n} }\n#endif`;
 
+export const soften = v => Math.min(v, KNEE) + Math.max(v - KNEE, 0) / (1 + Math.max(v - KNEE, 0) * BEND);
 export const turn = (cycle, rooms, n) => cycle % 2 ? [] : [...new Set([...rooms.slice(0, 2), (cycle >> 1) % n])];
+export const moonTurn = cycle => cycle % 20 === 1;
+export function retain(programs, held) { for (const p of programs) if (!/ShaderMaterial$/.test(p.type) && !held.has(p)) { held.add(p); p.usedTimes++; } }
+export function casters(groups, level) { groups.forEach((g, i) => { const on = i >= INDOORS || level[i] < 1; for (const c of g.children) c.traverse(o => { if (on ? o.userData.casts : o.castShadow) { o.castShadow = on; o.userData.casts = !on; } }); }); }
 export const strength = l => l.base ?? l.power;
 
 export function cellAt(room, p) { return ['x', 'y', 'z'].map((a, k) => Math.min(SPLIT[k] - 1, Math.max(0, Math.floor((p[a] - room.min[a]) / (room.max[a] - room.min[a]) * SPLIT[k])))); }

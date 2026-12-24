@@ -42,7 +42,7 @@ test('a hole in a skirt is a tear and a fright, not a wound', () => { const w = 
 test('whatever is in the hand is dropped when it is hit, and nobody dies of it', () => {
   for (const what of HELD) { const w = lab(), p = who(w, 0, 0); w.shootPerson(p, what); const e = w.events.find(e => e.kind === 'dropped'); assert.equal(e?.what, what); assert.ok(mine(w, e)); w.run(1); assert.ok(!p.dead, what); const v = who(w, 5, 0); v.die('crushed', e); const r = inspect(w, v); assert.ok(!r.evidence.some(x => /was hit by a rifle bullet/.test(x.text)), what); w.physics.free(); }
 });
-test('a guard who has lost his pistol does not fire it', () => { const w = lab(), g = who(w, 0, 0, { role: 'guard' }); w.crowd.guardFires(g, at(5, 0, 0), null); w.run(0.2); w.shootPerson(g, 'pistol'); w.run(1.5); assert.ok(!kinds(w).includes('guard_fires')); });
+test('a guard who has lost his pistol does not fire it', () => { const w = lab(), g = who(w, 0, 0, { role: 'guard', traits: { jumpy: 1 } }); w.emit('shot', { at: at(1, 0.5, 0), part: 'wall', dir: at(0, 0, -1) }); w.run(1); assert.ok(g.drawn); w.emit('shot', { at: at(1, 0.5, 0), part: 'wall', dir: at(0, 0, -1) }); w.run(0.2); assert.ok(g.fired); w.shootPerson(g, 'pistol'); w.run(1.5); assert.ok(!kinds(w).includes('guard_fires')); });
 
 const top = t => t.pos.y + t.half.y, table = () => { const w = lab(), t = w.add('banquet_table', at(0, 0, 0)), on = [at(-1.6, 0, 0), at(0, 0, 0.2), at(1.5, 0, -0.2)].map((p, i) => w.add(['dinner_plate', 'wine_glass', 'wedding_cake'][i], { ...p, y: top(t) })); w.run(0.4); return { w, t, on }; };
 test('a winch on a tablecloth takes the cloth and what stands on it, and leaves the table', () => {

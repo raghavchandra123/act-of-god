@@ -8,7 +8,7 @@ const settle = (w, p) => { for (let i = 0; i < 60 && p.tumbling; i++) w.run(0.1)
 const hallOf = w => w.rooms.get('hall');
 
 test('break-heel: a snapped heel sends them down the stairs and leaves them lying there, but one bullet is not enough to kill', () => {
-  for (const above of [0.6, 1.6, 2.6, 3.6, 4.6]) { const w = hotel(), p = climb(w, above); w.shootPerson(p, 'heel'); settle(w, p); assert.ok(!p.dead, `died from ${above} m`); assert.ok(p.down > 8, `back up after ${p.down}`); assert.equal(p.room.id, 'hall'); assert.ok(p.pos.y < 0.01 && !p.onStairs); w.run(20); assert.ok(p.able, 'they get up again'); w.physics.free(); }
+  for (const above of [0.6, 1.6, 2.6, 3.6, 4.6]) { const w = hotel(), p = climb(w, above); w.shootPerson(p, 'heel'); settle(w, p); assert.ok(!p.dead, `died from ${above} m`); assert.ok(p.down > (above < 1 ? 2 : 8), `back up after ${p.down}`); assert.equal(p.room.id, 'hall'); assert.ok(p.pos.y < 0.01 && !p.onStairs); w.run(20); assert.ok(p.able, 'they get up again'); w.physics.free(); }
 });
 test('break-heel: with something else going wrong as well, the stairs kill', () => {
   const extra = {

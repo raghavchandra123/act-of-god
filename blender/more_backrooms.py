@@ -213,7 +213,7 @@ def f(w, h, d):
     plate = (.56, b + H + .030, Z + zz - .006); S += [(cup([(0, 0), (.050, .001), (.072, .010), (.071, .013), (.048, .004), (0, .003)], at=plate, n=24), 'porcelain')] + [g for i, (x, z) in enumerate(((-.016, .010), (.018, .014), (.004, -.018), (.030, -.012))) for g in ((cyl(.018, .005, (plate[0] + x, plate[1] + .008 + i * .003, plate[2] + z), (.10 * i, 0, .08), n=12, bevel=0), 'leaf'), (cyl(.0162, .0056, (plate[0] + x, plate[1] + .008 + i * .003, plate[2] + z), (.10 * i, 0, .08), n=12, bevel=0), 'lime'))]
     K = []
     for y, k in ((.120, .020), (.400, .020), (.660, .020)):
-        m = 52; ringp = [at(tau * i / m, .020) for i in range(m)]; bm = bmesh.new(); g = [[bm.verts.new((p.x + u * p.x * .004, b + y + v, p.z)) for u, v in ((0, -.021), (1, -.019), (1, .019), (0, .021))] for p in ringp]
+        m = 52; bm = bmesh.new(); g = [[bm.verts.new((at(tau * i / m, k + u).x, b + y + v, at(tau * i / m, k + u).z)) for u, v in ((0, -.021), (.0045, -.019), (.0045, .019), (0, .021))] for i in range(m)]
         for i in range(m):
             for j in range(4): bm.faces.new((g[i][j], g[i][(j + 1) % 4], g[(i + 1) % m][(j + 1) % 4], g[(i + 1) % m][j]))
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); K.append((bm, 'brass')); p = at(.30, .026); K += [(box(.095, .050, .010, (p.x, b + y, p.z), .002, (0, .10, 0), seg=1), 'brass')] + [(ball(.0068, (p.x + q, b + y + s * .012, p.z + .007 - q * .10), sub=1), 'brass') for q in (-.028, .028) for s in (-1, 1)]

@@ -1,7 +1,9 @@
 import { MATERIALS, FLUIDS } from './materials.js';
 import { flames } from './fields.js';
-import { HOLD, ONLY, spent, trap, spillHand } from './uses.js';
+import { HOLD, ONLY, spent, trap, opener, spillHand } from './uses.js';
 import { may, mayEat } from './habits-backrooms.js';
+import { land as lands, looks, whenFed } from './mishaps.js';
+import { feet } from './seats.js';
 
 const TAU = Math.PI * 2, G = 9.81;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => ((a + Math.PI * 5) % TAU) - Math.PI;
@@ -10,14 +12,15 @@ const unit = (x, z) => { const n = Math.hypot(x, z) || 1; return { x: x / n, y: 
 const facing = (t, turned = 0) => ({ x: Math.sin(t.yaw + turned), y: 0, z: Math.cos(t.yaw + turned) });
 const part = (t, role) => Object.values(t.parts).find(p => p.role === role);
 const metal = t => t.materials().some(m => m.conducts === 1);
-const animate = (w, run) => (w.motions ??= []).push(run);
+export const animate = (w, run) => (w.motions ??= []).push(run);
 const pose = (t, yaw, pitch = 0) => { const a = Math.sin(yaw / 2), b = Math.cos(yaw / 2), c = Math.sin(pitch / 2), d = Math.cos(pitch / 2); t.body.setRotation((t.turn = { x: b * c, y: a * d, z: -a * c, w: b * d }), true); };
 const turn = (t, yaw) => { t.yaw = yaw; pose(t, yaw); };
 const crack = (w, t, p, c, loud = 0.2) => { p.broken = true; return (p.cause = w.emit('snap', { thing: t, part: p.name, loud, cause: c.cause })); };
 const dark = (w, r) => !r.outdoors && (!w.circuits.get(r.circuit).on || r.wasLit && !r.lamps);
 
+export const takes = (w, p, t) => (t.gone || t.burning || !mayEat(p, t) ? [] : t.def.draws.filter(v => HOLD[v] && !(v in ONLY) && (v !== 'smoke' || p.traits.smoker) && !spent(t, v) && may(w, p, t, v)));
 export function visit(w, p, room, cause, wants = []) {
-  const best = [...w.things.values()].filter(t => !t.gone && !t.burning && t.room === room && !t.def.spawned && mayEat(p, t)).flatMap(t => t.def.draws.filter(v => HOLD[v] && !(v in ONLY) && (v !== 'smoke' || p.traits.smoker) && !spent(t, v) && may(w, p, t, v)).map(v => ({ t, v, score: w.random() * (wants.includes(v) ? 6 : p.traits.likes?.includes(v) ? 3 : 1) }))).sort((a, b) => b.score - a.score)[0];
+  const best = [...w.things.values()].filter(t => t.room === room && !t.def.spawned).flatMap(t => takes(w, p, t).map(v => ({ t, v, score: w.random() * (wants.includes(v) ? 6 : p.traits.likes?.includes(v) ? 3 : 1) }))).sort((a, b) => b.score - a.score)[0];
   const r = room, went = best ? p.goUse(best.t, best.v, { why: cause }) : p.goTo({ x: (r.min.x + r.max.x) / 2, y: r.min.y, z: (r.min.z + r.max.z) / 2 }, { why: cause }); if (went) p.bring(cause, room); p.idle = 6; return went;
 }
 
@@ -32,7 +35,7 @@ export function hurl(w, p, dir, reach, cause, { skip = null, soft = false, then 
   animate(w, dt => {
     if (p.dead) return false; gone = Math.min(reach, gone + 6.5 * dt); const k = gone / reach, x = from.x + dir.x * gone, z = from.z + dir.z * gone; if (x < r.min.x + 0.3 || x > r.max.x - 0.3 || z < r.min.z + 0.3 || z > r.max.z - 0.3) return land(() => p.knock(9, cause));
     p.pos = { x, y: floor + 0.9 * (1 - k) + 0.7 * Math.sin(k * Math.PI), z }; const hit = !soft && w.near({ x, y: p.pos.y + 0.7, z }, 0.3, o => o !== skip && o.def.mass > 40)[0];
-    if (hit) return land(() => { w.impact(hit, 900, cause); if (hit.lit || hit.burning) p.die('burned', cause, hit); else if (hit.def.soft) p.knock(5, cause); else p.die('cracked their head', cause, hit); });
+    if (hit && hit.def.bathes) return land(() => lands(w, p, cause) || p.knock(7, cause)); if (hit) return land(() => { w.impact(hit, 900, cause); if (hit.lit || hit.burning) p.die('burned', cause, hit); else if (hit.def.soft) p.knock(5, cause); else p.die('cracked their head', cause, hit); });
     return k < 1 || land(() => p.knock(soft ? 2.5 : 7, cause));
   });
 }
@@ -67,7 +70,7 @@ function roam(w, t, cause) {
     const p = t.pos, bare = Object.values(t.parts).some(q => q.role === 'loose' && q.broken), out = flat(p, home) > t.def.roams || p.x < r.min.x + 0.6 || p.x > r.max.x - 0.6 || p.z < r.min.z + 0.6 || p.z > r.max.z - 0.6;
     stuck = flat(p, was) < 0.3 * 0.95 * dt ? stuck + dt : 0; was = { ...p }; if (out) h = Math.atan2(home.x - p.x, home.z - p.z) + (w.random() - 0.5) * 0.6; else if (stuck > 0.4) { h += 1.6 + w.random() * 3; stuck = 0; } else h += (w.random() - 0.5) * 6 * dt + (bare ? 1.8 * dt : 0);
     t.yaw += wrap(h - t.yaw) * Math.min(1, dt * 5); pose(t, t.yaw); t.body.setAngvel({ x: 0, y: 0, z: 0 }, true); t.body.setLinvel({ x: Math.sin(h) * 0.95, y: t.body.linvel().y, z: Math.cos(h) * 0.95 }, true); wire.b = { x: p.x, y: r.min.y + 0.08, z: p.z };
-    for (const q of w.people) if (q.able && q.room === r && t.gap({ x: q.pos.x, y: q.pos.y + 0.3, z: q.pos.z }) < 0.2 && !(q.bumped > w.time - 4)) { q.bumped = w.time; q.trip(w.emit('trips', { at: q.pos, who: q, over: t, loud: 0.5, cause })); }
+    for (const q of w.people) if (q.able && q.room === r && feet(q) && t.gap({ ...feet(q), y: q.pos.y + 0.3 }) < 0.2 && !(q.bumped > w.time - 4)) { q.bumped = w.time; q.trip(w.emit('trips', { at: q.pos, who: q, over: t, loud: 0.5, cause })); }
     if (t.litres > 0.3 && flat(p, laid) > 0.8) { laid = { ...p }; t.litres -= 0.3; w.pour(t.def.holds.fluid, 0.3, p, 20, cause, r); } return true;
   });
 }
@@ -125,27 +128,35 @@ function turnover(w, t, cause) {
   if (t.turning) return null; if (t.jammed) return w.emit('stuck', { thing: t, loud: 0.4, cause }); t.outward ??= t.yaw; t.turning = true; t.ajar = null;
   const f = t.outward, floor = t.room.min.y, at = d => ({ x: t.pos.x + Math.sin(f) * d, y: floor, z: t.pos.z + Math.cos(f) * d }), out = t.holding, from = t.yaw, e = w.emit('turns_round', { thing: t, loud: 0.5, cause }), p = w.people.filter(q => q.able && q.room === t.room && !q.fleeing && inFront(t, q.pos, 1.2)).sort((a, b) => flat(a.pos, t.pos) - flat(b.pos, t.pos))[0]; let k = 0;
   if (p) { t.holding = p; trap(w, p, t, e); } else t.holding = null; if (!p && !out) t.ajar = w.time + 30;
-  animate(w, dt => { if (t.gone) return false; k = Math.min(1, k + dt / 1.1); turn(t, from + Math.PI * k); if (p && !p.dead && p.trapped) p.pos = at((t.half.z + 0.45) * Math.cos(Math.PI * k)); if (k < 1) return true; t.turning = false; if (t.yaw > TAU - 0.1) turn(t, t.yaw - TAU); if (out && !out.dead) { out.trapped = null; out.state = 'idle'; out.pos = at(t.half.z + 0.6); w.emit('freed', { thing: t, who: out, cause: e }); } return false; }); return e;
+  animate(w, dt => { if (t.gone) return false; k = Math.min(1, k + dt / 1.1); turn(t, from + Math.PI * k); if (p && !p.dead && p.trapped) p.pos = at((t.half.z + 0.45) * Math.cos(Math.PI * k)); if (k < 1) return true; t.turning = false; if (t.yaw > TAU - 0.1) turn(t, t.yaw - TAU); if (out && !out.dead) { out.trapped = null; out.state = 'idle'; out.pos = at(t.half.z + 0.6); w.emit('freed', { thing: t, who: out, by: opener(w, t), cause: e }); } return false; }); return e;
 }
 export function immured(w, p, dt) {
   const c = p.trapped, t = c.thing; if (!t.def.swallows) return false; c.t += dt; if (t.turning) return true; if ((c.knock -= dt) <= 0) { c.knock = 6; w.emit('banging', { thing: t, who: p, loud: 0.6, cause: c.cause }); }
-  if (!t.jammed && c.t > 14) turnover(w, t, c.cause); else if (t.jammed && c.t > 40) { t.holding = null; p.die('suffocated', last(w, t, 'stuck'), t); p.dead.hidden = true; } return true;
+  if (!t.jammed && c.t > 14) turnover(w, t, c.cause); else if (t.jammed && c.t > 40) { const cause = last(w, t, 'stuck'); t.holding = null; w.emit('no_air', { thing: t, who: p, cause }); p.die('suffocated', cause, t); p.dead.hidden = true; } return true;
 }
 
+function backOff(w, t, p, why) {
+  if (p.dead || p.fleeing || p.job) return; if (!p.able) return void w.after(Math.max(p.down, 0.5) + 0.1, () => backOff(w, t, p, why)); const { min, max } = t.room, from = Math.atan2(p.pos.x - t.pos.x, p.pos.z - t.pos.z), inside = q => q.x > min.x + 0.4 && q.x < max.x - 0.4 && q.z > min.z + 0.4 && q.z < max.z - 0.4;
+  for (const d of [4, 3]) for (const k of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) { const to = { x: t.pos.x + Math.sin(from + k * 0.5) * d, y: min.y, z: t.pos.z + Math.cos(from + k * 0.5) * d }; if (inside(to) && p.goTo(to, { run: true, why })) return; }
+}
 function discharge(w, t, cause) {
   const guard = part(t, 'safety'), strong = !!guard?.broken && t.charge > 0.6, at = { x: t.pos.x, y: t.pos.y + t.half.y * 0.8, z: t.pos.z }, reach = strong ? 2.6 : 1.4; t.charge = 0;
   const near = [...w.people.filter(p => !p.dead && p.room === t.room).map(p => ({ p, gap: Math.max(0, flat(p.pos, at) - 0.3) })), ...w.near(at, reach, o => o !== t && o.def.mass > 0.3 && metal(o)).map(o => ({ o, gap: o.gap(at) }))].filter(n => n.gap <= reach).sort((a, b) => a.gap - b.gap)[0], to = near?.p ? { ...near.p.pos, y: near.p.pos.y + 1.1 } : near?.o ? { ...near.o.pos } : at;
-  const e = w.emit('arcs', { thing: t, at, to, loud: strong ? 1.2 : 0.4, cause: strong ? guard.cause : cause, also: [cause] }); w.embers.push({ at: to, r: 0.5, heat: 260, left: 0.4, spark: true, cause: e });
-  if (near?.p && strong) near.p.electrocute(e); else if (near?.p?.able) { const p = near.p; if (p.using) spillHand(w, p, e); p.freeze = Math.max(p.freeze, 0.8); p.reaction = { kind: 'yelp', left: 1.2 }; } else if (near?.o && strong) { const o = near.o; o.charged = { cause: w.emit('charged', { thing: o, cause: e }) }; w.after(18, () => { o.charged = null; }); } return e;
+  const e = w.emit('arcs', { thing: t, at, to, loud: strong ? 1.2 : 0.4, cause: strong ? guard.cause : cause, also: [cause] }); w.embers.push({ at: to, r: 0.5, heat: 260, left: 0.4, spark: true, self: t, cause: e });
+  if (near?.p && strong) near.p.electrocute(e); else if (near?.p?.able) { const p = near.p, hurt = w.emit('hurt', { thing: t, at: p.pos, who: p, how: 'shocked', loud: 0.6, cause: e }); if (p.using) spillHand(w, p, e); p.knock(3, hurt); p.wary = { at: { ...t.pos }, until: w.time + 45 }; looks(w, p, t); backOff(w, t, p, hurt); } else if (near?.o && strong) { const o = near.o; o.charged = { cause: w.emit('charged', { thing: o, cause: e }) }; w.after(18, () => { o.charged = null; }); } return e;
 }
 
-function plunge(w, p, t) { const e = w.emit('drops_in', { thing: t, who: p, loud: 0.7, cause: last(w, t, 'opened', 'gives_way'), also: [p.goal?.why] }); p.fall(e, t.def.pit.depth); if (p.dead) p.dead.hidden = true; return true; }
+export function dropIn(w, p, t, why = p.goal?.why) { const e = w.emit('drops_in', { thing: t, who: p, loud: 0.7, cause: last(w, t, 'opened', 'gives_way'), also: [why] }); p.fall(e, t.def.pit.depth, true); if (p.dead) p.dead.hidden = true; return true; }
+const above = (t, q) => Math.abs(q.x - t.pos.x) < t.half.x - 0.1 && Math.abs(q.z - t.pos.z) < t.half.z - 0.1;
+function swallow(w, t) {
+  for (const o of w.near(t.pos, t.half.x, o => !o.fixed && !o.sinks && above(t, o.pos) && o.pos.y - o.half.y < t.pos.y + 0.3)) { const e = last(w, t, 'opened', 'gives_way'); let v = 0, deep = 0; o.sinks = true; animate(w, dt => { if (o.gone) return false; v += 9.81 * dt; deep += v * dt; o.body.setTranslation({ x: o.pos.x, y: o.pos.y - v * dt, z: o.pos.z }, true); if (deep < t.def.pit.depth) return true; w.emit('thud', { at: o.pos, loud: 0.5, cause: e }); w.remove(o); return false; }); }
+  for (const p of w.people) if (p.dead && !p.dead.hidden && p.room === t.room && above(t, p.pos)) p.dead.hidden = true;
+}
 const elsewhere = (p, t) => { const e = p.goal?.why; return !!e && e.thing !== t && !(e.at && flat(e.at, t.pos) < 1.5); };
 export function underfoot(w, p) {
   for (const t of w.pits ?? []) {
-    if (t.gone || t.room !== p.room) continue; const dx = Math.abs(p.pos.x - t.pos.x), dz = Math.abs(p.pos.z - t.pos.z), X = t.half.x, Z = t.half.z; if (dx > X + 0.4 || dz > Z + 0.4) { if (p.round === t && (dx > X + 1 || dz > Z + 1)) p.round = null; continue; }
-    if (t.open && !p.goal?.run && !elsewhere(p, t) && !p.fleeing && p.drunk < 0.3 && (p.traits.clumsy ?? 0) < 0.5 && !dark(w, p.room)) { if (p.round !== t) { p.round = t; sidestep(p, t); } continue; }
-    if (dx > X - 0.1 || dz > Z - 0.1) continue; if (!t.open) { t.open = true; w.emit('gives_way', { thing: t, loud: 0.8, who: p, cause: last(w, t, 'weaken') }); } return plunge(w, p, t);
+    if (t.gone || t.room !== p.room || p.onStairs || p.aboard) continue; if (above(t, p.pos)) { if (!t.open) { t.open = true; w.emit('gives_way', { thing: t, loud: 0.8, who: p, cause: last(w, t, 'weaken') }); } return dropIn(w, p, t); } if (!t.open || !p.path.length) continue; const dx = Math.abs(p.pos.x - t.pos.x), dz = Math.abs(p.pos.z - t.pos.z), X = t.half.x, Z = t.half.z; if (dx > X + 0.4 || dz > Z + 0.4) continue;
+    if (!p.goal?.run && !elsewhere(p, t) && !p.fleeing && p.drunk < 0.3 && (p.traits.clumsy ?? 0) < 0.5 && !dark(w, p.room) && p.round !== p.path.at(-1)) { p.round = p.path.at(-1); sidestep(p, t); }
   } return false;
 }
 function sidestep(p, t) {
@@ -165,7 +176,7 @@ export function duringPublic(w, p, u, t, dt) {
     const wild = t.runaway && w.powered(t), f = wild ? 11 : 2.6; t.buck = w.powered(t) ? { yaw: (wild ? 0.3 : 0.12) * Math.sin(u.t * f * 0.6), pitch: (wild ? 0.3 : 0.1) * Math.sin(u.t * f) } : null; if (!wild) return false; if ((u.wild = (u.wild ?? 0) + dt) < 1.4) return false;
     const e = w.emit('thrown', { thing: t, who: p, at: p.pos, loud: 0.8, cause: last(w, t, 'speed_up') }), padded = t.has('burst'); hurl(w, p, facing(t), padded ? 1.5 : 4.8, e, { skip: t, soft: padded, then: padded ? () => w.after(3.2, () => p.able && embarrass(w, p, e)) : null }); return true;
   }
-  if (d.pit && t.open && ['open', 'carry'].includes(u.verb) && u.t > 1.5) return plunge(w, p, t);
+  if (d.pit && t.open && ['open', 'carry'].includes(u.verb) && u.t > 1.5) return dropIn(w, p, t);
   if (u.verb === 'drink' && t.fluid?.chills && !t.has('valve') && u.t > 2) { p.die('frozen', last(w, t, 'leak'), t); return true; }
   return undefined;
 }
@@ -187,8 +198,8 @@ export const PUBLIC_ROLES = {
     const b = w.add(t.def.frees, { x: t.pos.x, y: t.pos.y + t.half.y + 0.05, z: t.pos.z }, { room: t.room.id }); w.emit('appears', { thing: b, cause: e }); b.cause = w.emit('gets_loose', { thing: b, loud: 0.5, cause: e }); flutter(w, b, b.cause); return e;
   },
   jackpot(w, t, p, c) {
-    p.broken = true; const e = w.emit('jackpot', { thing: t, loud: 1.05, cause: c.cause }); t.scattered = { r: 1.7, slip: 0.45, cause: e };
-    w.people.filter(q => q.role === 'guest' && q.able && !q.fleeing && flat(q.pos, t.pos) < 20 && Math.abs(q.pos.y - t.pos.y) < 2.5).sort((a, b) => flat(a.pos, t.pos) - flat(b.pos, t.pos)).slice(0, 5).forEach((q, i) => w.after(0.7 + i * 0.3, () => { if (!q.able || q.fleeing) return; const f = w.emit('flocks', { at: q.pos, who: q, to: t.room, cause: e }), a = t.yaw + (i - 2) * 0.55; q.goTo({ x: t.pos.x + Math.sin(a) * 1.5, y: t.room.min.y, z: t.pos.z + Math.cos(a) * 1.5 }, { run: true, why: f }); q.idle = 7; q.bring(f, t.room); })); return e;
+    return whenFed(w, t, p, c, cause => { const e = w.emit('jackpot', { thing: t, loud: 1.05, cause }); t.scattered = { r: 1.7, slip: 0.45, cause: e };
+    w.people.filter(q => q.role === 'guest' && q.able && !q.fleeing && flat(q.pos, t.pos) < 20 && Math.abs(q.pos.y - t.pos.y) < 2.5).sort((a, b) => flat(a.pos, t.pos) - flat(b.pos, t.pos)).slice(0, 5).forEach((q, i) => w.after(0.7 + i * 0.3, () => { if (!q.able || q.fleeing) return; const f = w.emit('flocks', { at: q.pos, who: q, to: t.room, cause: e }), a = t.yaw + (i - 2) * 0.55; q.goTo({ x: t.pos.x + Math.sin(a) * 1.5, y: t.room.min.y, z: t.pos.z + Math.cos(a) * 1.5 }, { run: true, why: f }); q.idle = 7; q.bring(f, t.room); })); return e; });
   },
   pin(w, t, p, c) { p.broken = true; t.jammed = true; return w.emit('stuck', { thing: t, part: p.name, loud: 0.4, cause: c.cause }); },
   snag(w, t, p, c) { p.broken = true; const e = w.emit('sticks_up', { thing: t, part: p.name, loud: 0.2, cause: c.cause }); t.scattered = { r: 0.7, slip: 0.8, cause: e }; return e; },
@@ -225,8 +236,8 @@ function habits(w, dt) {
     if (d.sways && !t.pivot) rig(w, t);
     if (d.roams && !t.roaming && w.powered(t)) roam(w, t, last(w, t, 'switched_on'));
     if (d.flings && t.runaway && w.powered(t) && !t.flung) { t.flung = true; flingAll(w, t, last(w, t, 'speed_up')); }
-    if (d.pit) t.slid = t.open ? d.pit : null;
-    if (t.buck && !t.jab && !w.people.some(p => p.using?.thing === t && p.using.verb === 'ride')) t.buck = null;
+    if (d.pit) { t.slid = t.open ? d.pit : null; if (t.open) swallow(w, t); }
+    if (t.buck && !t.jab && !d.bucks.shut && !w.people.some(p => p.using?.thing === t && p.using.verb === 'ride')) t.buck = null;
     if (d.floats) {
       if (t.on && t.fixed && (t.strained = (t.strained ?? 0) + dt) > 6) w.breakPart(t, part(t, 'support'), { dir: { x: Math.cos(t.yaw), y: 0, z: -Math.sin(t.yaw) }, cause: last(w, t, 'switched_on'), how: 'strain' });
       const f = t.litres > 3 && (t.burning ? { cause: t.burning.cause } : flames(w).find(f => f.self !== t && t.gap(f.at) <= f.r + (t.leak > 0 ? 1.4 : 0.2))); if (f) { const at = { ...t.pos }, e = w.emit('ignite', { thing: t, loud: 0.6, cause: f.cause ?? t.leakCause ?? t.cause, also: [t.leakCause, t.cause] }); t.last = at; w.explode(at, 20 + t.litres * 0.7, e); w.remove(t); continue; }

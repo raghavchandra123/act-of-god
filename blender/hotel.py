@@ -202,7 +202,7 @@ b2('ground', -40.45, 34, -.14, 0, 0, 16, 'flag', 0); b2('ground', 34, 46, -.14, 
 for x0, x1, z0, z1 in ((46, 46.24, -6.6, 16.24), (34.24, 46, 16, 16.24)): b2('ground', x0, x1, -.2, .13, z0, z1, 'stone', .02); b2('ground', x0 + .02, x1 - .02, .13, .20, z0 + .02, z1 - .02, 'snow', .03)
 b2('ground', -40.45, -40.08, 0, .92, .45, 15.6, 'rubble', 0); b2('ground', -40.50, -40.03, .92, 1.04, .45, 15.6, 'stone', .02); b2('ground', -40.46, -40.07, 1.04, 1.14, .45, 15.6, 'snow', .04)
 
-ROPE, RX = 3.58, 40
+ROPE, RX = 3.16, 40
 def ropes():
     spans = [(-6, ROPE), (-34, 17), (-118, 33), (-205, 48), (-290, 88), (-342, 124)]; line = [(-342, 124)]
     for (z0, y0), (z1, y1) in list(zip(spans, spans[1:]))[::-1]: L = math.hypot(z1 - z0, y1 - y0); line += [(z1 + (z0 - z1) * t, y1 + (y0 - y1) * t - .045 * L * t * (1 - t)) for t in (i / 5 for i in range(1, 6))]
@@ -240,11 +240,23 @@ def station():
     for x in (37.1, 42.9): beam(g, (x, 5.05, 1.75), (x, 5.42, 1.62), .025, .025, 'iron'); lantern(g, x, 4.60, 1.75)
 ropes(); station(); mast(25.567, ROPE + 7.5, .5, 7); mast(-34, 17, 1.7, 7); mast(-118, 33, 7.4, 6); mast(-205, 48, 18.2, 5); mast(-290, 88, 60, 5)
 b2('cableway', 35, 45, 108, 121.5, -353, -342.6, 'rubble', 0); b2('cableway', 35.6, 44.4, 121.5, 127, -352, -343, 'timber', 0); prism('cableway', [(34.4, 126.2), (45.6, 126.2), (40, 130.6)], -347.5, 11.4, 'snow'); b2('cableway', 39.2, 42.2, 121.6, 125.6, -343.1, -342.95, 'black', 0); [b2('cableway', x, x + .8, 123, 123.8, -343.1, -342.85, 'bulb', 0) for x in (36.4, 38.0, 43.0)]
-def balustrade(x0, x1, z):
-    b2('ground', x0, x1, .0, .16, z - .16, z + .16, 'stone', .02); b2('ground', x0, x1, .86, 1.0, z - .17, z + .17, 'stone', .03); b2('ground', x0, x1, 1.0, 1.10, z - .15, z + .15, 'snow', .05); n = round((x1 - x0) / .34)
-    for i in range(n): x = x0 + (i + .5) * (x1 - x0) / n; put('ground', lathe([(.06, .16), (.05, .22), (.09, .36), (.085, .46), (.04, .62), (.05, .72), (.07, .86)], (x, 0, z), n=8), 'stone')
-    for x in [x0 + (x1 - x0) * i / max(1, round((x1 - x0) / 5)) for i in range(max(1, round((x1 - x0) / 5)) + 1)]: b2('ground', x - .22, x + .22, 0, 1.22, z - .22, z + .22, 'stone', .03); put('ground', ball(.24, (x, 1.36, z), (1, .8, 1), sub=2), 'snow')
-for x0, x1 in ((-40, -7), (-3, 34)): balustrade(x0, x1, 15.8)
+def cap(x, y, z):
+    q = random.Random(round(x * 100)); o = [q.uniform(0, 6.28) for _ in range(5)]; tall = q.uniform(1, 1.16); lx, lz = q.uniform(-.014, .014), q.uniform(-.012, .012)
+    def wide(a, v): p = 2 + 2.4 * max(0, 1 - v / .16); return (abs(math.sin(a)) ** p + abs(math.cos(a)) ** p) ** (-1 / p) * (1 + .020 * math.sin(2 * a + o[0] + v * 7) + .014 * math.sin(3 * a + o[1] - v * 11) + .008 * math.sin(5 * a + o[2]))
+    bm = lathe([(.19, -.026), (.216, -.036), (.232, -.031), (.241, -.016)] + [(.244 * math.cos(t) ** .78, .249 * math.sin(t) ** .94) for t in (pi / 2 * i / 13 for i in range(13))] + [(0, .249)], n=32, fn=wide)
+    for v in bm.verts: k = max(v.co.y, 0) / .25; v.co.x += lx * k * k; v.co.z += lz * k * k; v.co.y *= tall * (1 + .05 * k * math.sin(v.co.x * 9 + o[3]) + .04 * k * math.sin(v.co.z * 11 + o[4]))
+    return xf(bm, (x, y, z), (0, 0, 0))
+def railing(x0, x1, z):
+    n = max(1, round((x1 - x0) / 5)); posts = [x0 + (x1 - x0) * i / n for i in range(n + 1)]; g = 'ground'; rod = lambda x, y0, y1, r, k=8: put(g, tube([(x, y0, z), (x, y1, z)], r, k), 'iron')
+    for x in posts: b2(g, x - .22, x + .22, 0, 1.22, z - .22, z + .22, 'stone', .03); put(g, cap(x, 1.22, z), 'snow')
+    for p, q in zip(posts, posts[1:]):
+        a, b, c = p + .20, q - .20, (p + q) / 2; k = 2 * round((q - p - .44) / .38); gap = (q - p - .44) / k
+        b2(g, a, b, 0, .075, z - .13, z + .13, 'stone', .02); b2(g, a, b, .070, .095, z - .115, z + .115, 'snow', .011); b2(g, a, b, 1.058, 1.086, z - .025, z + .025, 'iron', .006); b2(g, a, b, 1.084, 1.10, z - .021, z + .021, 'snow', .007)
+        for x in (p + .224, q - .224): b2(g, x - .008, x + .008, .995, 1.082, z - .045, z + .045, 'iron', .004)
+        for i in range(1, k): rod(p + .22 + gap * i, .07, 1.065, .013 if 2 * i == k else .008)
+        put(g, ball(.026, (c, .60, z), (1, 1.25, 1), sub=2), 'brass'); put(g, ball(.020, (c, 1.03, z), sub=2), 'brass')
+        for s in (-1, 1): put(g, tube([(c + s * (.098 + (.010 + .050 * i / 18) * math.cos(pi - (1 - i / 18) * 2.5 * pi)), .915 + (.010 + .050 * i / 18) * math.sin(pi - (1 - i / 18) * 2.5 * pi), z) for i in range(19)] + [(c + s * x, y, z) for x, y in ((.036, .85), (.031, .77), (.023, .69), (.014, .62))], .0065, 6), 'iron'); put(g, ball(.013, (c + s * .098, .915, z), sub=1), 'brass')
+for x0, x1 in ((-40, -7), (-3, 34)): railing(x0, x1, 15.8)
 if __name__ == 'hotel':
     for g, pieces in OUT.items():
         me = bpy.data.meshes.new('hotel|' + g); out = bmesh.new(); slots = []

@@ -261,7 +261,7 @@ def f(w, h, d):
         if H == .78: cab += [(cyl(.036, .02, (s * .28, y + .085, zf + .002), UP, n=16), 'black') for s in (-1, 1)]
         if H == .58: cab += [(box(.20, .045, .006, (0, y + .065, zf + .004), .002), 'steel'), (text('ALPENDONNER', .025, (0, y + .065, zf + .0075)), 'black')]
         if H == .44:
-            hw, hh = .27, .135; bm = bmesh.new(); L = [[bm.verts.new((px * hw * k, c + py * hh * q, zf + zz)) for px, py in rect(2, 2)] for k, q, zz in ((1.1, 1.18, .0), (1.1, 1.18, .012), (1, 1, .012), (.62, .62, -.015), (.34, .40, -.05), (.24, .28, -.078))]
+            hw, hh = .27, .135; bm = bmesh.new(); L = [[bm.verts.new((px * hw * k, c + py * hh * q, zf + zz)) for px, py in rect(2, 2)] for k, q, zz in ((1.1, 1.18, .0), (1.1, 1.18, .012), (1, 1, .012), (.62, .62, -.015), (.34, .40, -.05), (.24, .28, -.073))]
             for a, e in zip(L, L[1:]): [bm.faces.new((a[i - 1], a[i], e[i], e[i - 1])) for i in range(4)]
             bm.faces.new(L[-1]); cone += [(bm, 'black')] + [(box(.012, .15, .05, (x * .13, c, zf - .03), .003, (0, x * .35, 0)), 'black') for x in (-1, 0, 1)] + [(ring(.045, .010, (0, c, zf - .066), UP, 20, 6), 'copper'), (ball(.036, (0, c, zf - .074), (1, 1, .6), sub=2), 'copper')]
             cab += [(mould(rect(W - .03, H - .036), [(0, -.002), (0, 0), (.055, 0), (.055, -.002)], (0, c, zf)), 'rubber'), (poly(rect(W - .05, H - .05), 0, (0, c, zf - .078)), 'rubber')]
@@ -299,7 +299,7 @@ def f(w, h, d):
     t = h / 2; C = []; H = h - .32
     for s in (-1, 1):
         def fall(u, v, s=s, lift=0): x = u * (w / 2 + .01); a = (u * 10 + .25 * sin(u * 9 + s) + .12 * sin(u * 23)) * 2 * pi; k = .55 + .45 * v; return (s * (x - .02 + .022 * sin(a * 2)), t - .22 - v * (H + .04), -.055 + s * .010 + (sin(a) * (.062 + .016 * sin(u * 17)) + sin(a * .37 + 1) * .018) * k + lift)
-        C += [(sheet(fall, 80, 4, .008), 'velvet')] + [(sheet(lambda u, v: Vector(fall(u, .955 + v * .043)) + Vector((0, 0, .012)), 80, 1, .006), 'gold')]
+        C += [(sheet(lambda u, v: fall(u, v * .955), 80, 4, .008), 'velvet')] + [(sheet(lambda u, v: fall(u, .955 + v * .045), 80, 1, .008), 'gold')]
     n = 5; sw = w / n
     for i in range(n):
         x0 = -w / 2 + sw * i
@@ -471,10 +471,10 @@ def f(w, h, d):
         k = r.uniform(.072, .100) * (.62 + .38 * min(L, 1)); c = p + Vector((-sin(a) * (.02 + .13 * L), -k - .02, -cos(a) * (.02 + .13 * L))); m = ('gold', 'red', 'chrome', 'wine', 'gold', 'cobalt')[(i // 5) % 6]; O += [(ball(k, c, sub=2), m), (lathe([(.020, 0), (.018, .024)], c + Vector((0, k - .004, 0)), n=6), 'gold')]
     st = bmesh.new(); c1, c2 = st.verts.new((0, 0, .055)), st.verts.new((0, 0, -.055)); V = [st.verts.new((x, y, 0)) for x, y in star(.23, .092, 5)]
     for i in range(10): st.faces.new((c1, V[i], V[i - 1])); st.faces.new((c2, V[i - 1], V[i]))
-    bmesh.ops.recalc_face_normals(st, faces=st.faces[:]); O += [(xf(st, (0, h / 2 - .23, 0), (0, 0, 0)), 'gold'), (cyl(.022, .20, (0, y1 + .33, 0), n=8, r2=.014), 'gold')]
+    bmesh.ops.recalc_face_normals(st, faces=st.faces[:]); Top = [(xf(st, (0, h / 2 - .23, 0), (0, 0, 0)), 'gold'), (cyl(.022, .20, (0, y1 + .33, 0), n=8, r2=.014), 'gold')]
     N = 144; hel = [Vector((sin(a) * q, y, cos(a) * q)) for i in range(N + 1) for a, y in ((i / N * 2 * pi * 8.5, y0 + .02 + (y1 - y0 + .10) * (i / N) ** .92),) for q in (R(y) * .93 + .03 + .02 * sin(i * 1.7),)]; Li = [(tube(hel, .0055, 3, smooth=False), 'green')] + [(ball(.026, hel[i] + Vector((hel[i].x, 0, hel[i].z)).normalized() * .022, (1, 1.3, 1), sub=1), ('bulb', 'tube_red', 'tube_amber', 'tube_green', 'tube_blue')[i // 2 % 5]) for i in range(1, N, 2)]
     St = [(cyl(.085, .75, (0, b + .47, 0), n=14), 'fur'), (lathe([(.10, b + .16), (.125, b + .17), (.150, b + .42), (.158, b + .43), (.158, b + .45), (.135, b + .45), (.128, b + .40), (0, b + .39)], n=20), 'steel'), (ring(.142, .010, (0, b + .32, 0), n=20, m=5), 'steel')] + spin(4, lambda a, i: [(tube([(sin(a) * .12, b + .24, cos(a) * .12), (sin(a) * .30, b + .20, cos(a) * .30), (sin(a) * .50, b + .03, cos(a) * .50), (sin(a) * .60, b + .022, cos(a) * .60)], .024, 5), 'steel'), (cyl(.045, .022, (sin(a) * .60, b + .012, cos(a) * .60), n=10), 'rubber')], pi / 4) + spin(3, lambda a, i: [(cyl(.012, .12, (sin(a) * .15, b + .415, cos(a) * .15), (pi / 2, a, 0), n=8), 'chrome'), (box(.055, .016, .010, (sin(a) * .21, b + .415, cos(a) * .21), .004, (0, a, .5)), 'chrome')], .3)
-    return {'trunk stand': St, 'branches': [(G['needle'], 'needle'), (G['leaf'], 'leaf'), (core, 'needle')], 'baubles': O, 'lights': Li}
+    return {'trunk stand': St, 'branches': [(G['needle'], 'needle'), (G['leaf'], 'leaf'), (core, 'needle')], 'baubles': O, 'lights': Li, 'star': Top}
 
 @model('gift_pile')
 def f(w, h, d):
@@ -496,7 +496,7 @@ def f(w, h, d):
 
 @model('revolving_door')
 def f(w, h, d):
-    b, t, Ro = -h / 2, h / 2, w / 2 - .03; arc = lambda a, r, y: (sin(a) * r, y, cos(a) * r); lo, hi = b + .045, t - .30; F = []; G = []
+    b, t, Ro = -h / 2, h / 2, w / 2 - .03; arc = lambda a, r, y: (sin(a) * r, y, cos(a) * r); lo, hi = b + .045, t - .30; F = []; G = []; V = []; L = []
     F += [(lathe([(0, hi), (Ro - .10, hi), (Ro - .02, hi + .010), (Ro, hi + .025), (Ro - .012, hi + .040), (Ro - .012, t - .055), (Ro + .01, t - .040), (Ro + .03, t - .018), (Ro + .02, t), (0, t)], n=56), 'walnut'), (ring(Ro - .010, .010, (0, hi + .058, 0), n=56, m=6), 'brass'), (ring(Ro - .010, .010, (0, t - .072, 0), n=56, m=6), 'brass'), (lathe([(0, b), (Ro + .02, b), (Ro + .02, b + .018), (Ro - .02, b + .030), (0, b + .030)], n=56), 'steel'), (cyl(Ro - .09, .008, (0, b + .032, 0), n=48, bevel=.002), 'rubber'), (ring(Ro * .55, .006, (0, b + .035, 0), n=40, m=4), 'brass')]
     wrap = lambda x, y: (sin(x / Ro) * (Ro - .008), (t + hi) / 2 - .008 + y, cos(x / Ro) * (Ro - .008)); F += [(onto(text('GRAND HOTEL', .135), wrap), 'cream')] + [(xf(poly(star(.045, .019, 5), .010), wrap(x, 0), (0, x / Ro, 0)), 'cream') for x in (-.68, .68)]
     for s in (-1, 1):
@@ -507,10 +507,10 @@ def f(w, h, d):
     W = Ro - .13; hh = hi - lo - .05; cy = (lo + hi) / 2 - .005
     for i in range(4):
         def leaf4(): return [(mould(rect(W - .055, hh, (W + .055) / 2, cy), [(0, -.022), (0, .022), (.010, .026), (.055, .026), (.066, .010), (.066, -.010), (.055, -.026), (.010, -.026)]), 'brass'), (box(W - .17, .24, .024, ((W + .055) / 2, cy - hh / 2 + .18, 0), .006), 'walnut'), (box(W - .17, .035, .040, ((W + .055) / 2, cy - hh / 2 + .315, 0), .006), 'brass'), (box(.014, hh, .012, (W + .008, cy, 0), .003), 'rubber'), (cyl(.016, W - .20, ((W + .055) / 2, cy - .02, .060), SIDE, n=10), 'brass')] + [(cyl(.011, .05, (x, cy - .02, .040), UP, n=8), 'brass') for x in (.17, W - .14)]
-        q = (0, .42 + i * pi / 2, 0); F += put(leaf4(), rot=q); G += put([(box(W - .175, hh - .46, .010, ((W + .055) / 2, cy + .165, 0), 0), 'glass')], rot=q)
+        q = (0, .42 + i * pi / 2, 0); V += put(leaf4(), rot=q); L += put([(box(W - .175, hh - .46, .010, ((W + .055) / 2, cy + .165, 0), 0), 'glass')], rot=q)
     F += [(cyl(.042, hi - lo, (0, (lo + hi) / 2, 0), n=16), 'steel')]
     for y, s in ((hi, -1), (lo - .01, 1)): F += [(lathe([(0, 0), (.175, 0), (.175, .030), (.150, .045), (.118, .055), (.110, .120), (.085, .140), (.070, .165), (.046, .172), (0, .172)], (0, y, 0), (pi if s < 0 else 0, 0, 0), 28), 'chrome')] + [(cyl(.013, .022, (sin(a) * .148, y + s * .045, cos(a) * .148), n=6), 'iron') for a in (i * pi / 4 for i in range(8))] + [(ring(.113, .009, (0, y + s * .088, 0), n=28, m=6), 'red')]
-    return {'bearing': F, 'panes': G}
+    return {'bearing': F, 'panes': G, 'wings': V, 'wing glass': L}
 
 @model('lift')
 def f(w, h, d):

@@ -23,17 +23,20 @@ export const LINKS = [
   ['service', 'kitchen', { x: -30, y: 0, z: -2.4 }], ['kitchen', 'dining', { x: -18, y: 0, z: -6 }], ['dining', 'hall', { x: -4, y: 0, z: -2.6 }], ['hall', 'bar', { x: 11, y: 0, z: -2.6 }], ['bar', 'spa', { x: 21, y: 0, z: -6 }],
   ['kitchen', 'terrace', { x: -24, y: 0, z: 0 }], ['dining', 'terrace', { x: -11, y: 0, z: 0 }], ['hall', 'terrace', { x: 3.5, y: 0, z: 0 }], ['bar', 'terrace', { x: 16, y: 0, z: 0 }], ['spa', 'terrace', { x: 28, y: 0, z: 0 }],
   ['library', 'suite_w', { x: -17, y: 5, z: -6 }], ['suite_e', 'suite_r', { x: 22, y: 5, z: -6 }],
-  ['hall', 'suite_w', { x: -3.2, y: 0, z: -4.9 }, { x: -3.95, y: 5, z: -11.3 }], ['hall', 'suite_e', { x: 10.2, y: 0, z: -4.9 }, { x: 10.95, y: 5, z: -11.3 }], ['kitchen', 'library', { x: -29.2, y: 0, z: -4.4 }, { x: -29.2, y: 5, z: -10.8 }],
+  ['hall', 'suite_w', { x: -3.2, y: 0, z: -4.9 }, { x: -3.95, y: 5, z: -11.3, top: -10.35 }], ['hall', 'suite_e', { x: 10.2, y: 0, z: -4.9 }, { x: 10.95, y: 5, z: -11.3, top: -10.35 }], ['kitchen', 'library', { x: -29.2, y: 0, z: -4.4 }, { x: -29.2, y: 5, z: -10.8, top: -10.3 }],
   ['suite_w', 'balcony_w', { x: -10.5, y: 5, z: 0 }], ['suite_e', 'balcony_e', { x: 16.5, y: 5, z: 0 }], ['suite_r', 'balcony_r', { x: 28, y: 5, z: 0 }],
   ['terrace', 'lake', { x: -5, y: 0, z: 16 }, null, 4], ['terrace', 'station', { x: 34, y: 0, z: 8 }, null, 16]
 ];
 
 const Z = (x0, x1, y0, y1, z0, z1) => ({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, y: y0, h: y1 - y0 });
-export const KEEP_CLEAR = { hall: [Z(-4, -2.3, 0, 7.4, -12.4, -3.8), Z(9.3, 11, 0, 7.4, -12.4, -3.8)], kitchen: [Z(-30, -28.3, 0, 4.4, -11.8, -3.4)], library: [Z(-30, -28.3, 5, 8.8, -11.9, -4)], suite_w: [Z(-6, -4, 5, 8.8, -12, -10.2)], suite_e: [Z(11, 13, 5, 8.8, -12, -10.2)], station: [Z(38.4, 41.6, 0, 12, -2.8, 1.2), Z(38.4, 41.6, 1.3, 12, 1.2, 5.5), Z(38.4, 41.6, 2.55, 12, 5.5, 9)] };
+export const PLACED = { frozen_lake: { x: -5, y: -0.25, z: 32 }, cable_car: { x: 40, y: 0.02, z: -1 }, hotel_sign: { x: 3.5, y: 9.2, z: 0.6 } };
+const RISE = 7.5 * 1.5 / 40;
+export const KEEP_CLEAR = { hall: [Z(-4, -2.3, 0, 7.4, -12.4, -3.8), Z(9.3, 11, 0, 7.4, -12.4, -3.8)], kitchen: [Z(-30, -28.3, 0, 4.4, -11.8, -3.4)], library: [Z(-30, -28.3, 5, 8.8, -11.9, -4)], suite_w: [Z(-6, -4, 5, 8.8, -12, -10.2)], suite_e: [Z(11, 13, 5, 8.8, -12, -10.2)], station: [Z(38.4, 41.6, 0, 12, -2.8, 1.2), ...Array.from({ length: 74 }, (_, i) => { const z = 1.2 + i / 5; return Z(38.4, 41.6, Math.max(0, PLACED.cable_car.y + RISE * (z - PLACED.cable_car.z - 1.6) - 0.1), 12, z, z + 0.2); })] };
 
+export const BANKS = [[19, 28.5, 10.9], [18, 19, 12.4], [28.5, 34, 12.9], [15, 19, 13.3], [-40, -34, 12.4], [-34, -27, 13.4], [34, 44, 13.6]].map(([a, b, z]) => ({ x: [a, b], z: [z, 16] })), RAILING = [[-40, -7], [-3, 34]].flatMap(x => [{ x, z: [6.9, 9.9] }, { x, z: [15, 16] }]), SHORE = { x: -5, z: 32.5, hx: 25.5, hz: 16.4 };
+export const NEVER_BARE = { terrace: [[15, 34]] };
 export const EXIT = { x: 3, y: 0, z: 13 };
 
-export const PLACED = { frozen_lake: { x: -5, y: -0.25, z: 32 }, cable_car: { x: 40, y: 1.2, z: -1 }, hotel_sign: { x: 3.5, y: 9.2, z: 0.6 } };
 export const RIDGE = { x: 3.5, y: 16.25, z: [0.8, 2.1] };
 export const POSTS = [{ x: -40, foot: 0, top: 4.4 }, { x: -30, foot: 0, top: 8.8 }, { x: -18, foot: 0, top: 4.5 }, { x: -17, foot: 4.95, top: 8.8 }, { x: -4, foot: 0, top: 9.4 }, { x: 11, foot: 0, top: 9.4 }, { x: 21, foot: 0, top: 4.5 }, { x: 22, foot: 4.95, top: 8.8 }, { x: 34, foot: 0, top: 8.8 }];
 export const EDGES = [

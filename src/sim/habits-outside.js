@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { trap } from './uses.js';
 import { SHY } from './fright.js';
+import { nearest } from './seats.js';
 
 const G = 9.81, BREEZE = { clear: 0.7, snow: 0.9, storm: 1.7, fog: 0.4, thaw: 0.8 };
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -20,7 +21,7 @@ const floorAt = (w, p) => Math.max(0, ...[...w.rooms.values()].filter(r => p.x >
 const passes = (w, a, b, at) => a === b || w.links.some(l => l.open && (l.a === a && l.b === b || l.a === b && l.b === a) && flat(l.at, at) < l.width / 2 + 0.6);
 const span = t => { const c = Math.abs(Math.cos(t.yaw)), s = Math.abs(Math.sin(t.yaw)); return { x: t.half.x * c + t.half.z * s, y: t.half.y, z: t.half.x * s + t.half.z * c }; };
 const boxes = (t, o) => { const a = span(t), b = span(o), p = t.pos, q = o.pos; return Math.abs(p.x - q.x) < a.x + b.x && Math.abs(p.y - q.y) < a.y + b.y && Math.abs(p.z - q.z) < a.z + b.z; };
-const meets = (t, p, r = 0.25) => t.gap({ x: p.pos.x, y: clamp(t.pos.y, p.pos.y, p.pos.y + 1.75), z: p.pos.z }) < r;
+const meets = (t, p, r = 0.25) => t.gap(nearest(t, p, 1.75)) < r;
 const isIce = t => t.def.parts.some(p => p.role === 'ice_sheet');
 
 export const wind = w => { const k = BREEZE[w.weather] ?? 1; return { x: 0.97 * k, y: 0, z: 0.24 * k, k }; };
@@ -98,7 +99,7 @@ const hook = t => (t.hook ??= { x: t.pos.x + t.def.hung.swing, y: t.pos.y + t.ha
 const swingFrom = t => { const h = hook(t), dx = t.pos.x - h.x, dy = h.y - t.pos.y - t.half.y; return { rope: Math.hypot(dx, dy), angle: Math.atan2(dx, dy), spin: 0 }; };
 const setSail = (w, t, e, more = {}) => { pin(t); const b = wind(w); return start(w, t, 'sail', e, { v: 0, heading: Math.atan2(b.x, b.z) + (t.helm ?? 0), ...more }); };
 function cast(w, t, e) {
-  const d = t.def; t.cause = e; if (d.hung) start(w, t, 'swing', e, swingFrom(t)); else if (d.drops_down) start(w, t, 'ladder', e, { from: t.pos.y, v: 0 }); else if (d.roams) start(w, t, 'roam', e, { home: { ...t.pos } }); else if (d.lifts) start(w, t, 'drift', e, { vy: 0 }); else if (d.sails && t.rider) t.unmoored = e; else if (d.sails && t.up > 0.8) setSail(w, t, e);
+  const d = t.def; t.cause = e; if (d.hung) start(w, t, 'swing', e, swingFrom(t)); else if (d.drops_down) start(w, t, 'ladder', e, { from: t.pos.y, v: 0 }); else if (d.roams) start(w, t, 'roam', e, { home: { ...t.pos } }); else if (d.lifts) start(w, t, 'drift', e, { vy: 0 }); else if (d.sails && t.rider) t.unmoored = e; else if (d.sails && t.up > 0.95) setSail(w, t, e);
 }
 
 function lob(w, t, from, dir, cause) {
@@ -133,7 +134,7 @@ const MOVES = {
     if (!next || !passes(w, p.room, next, to)) return stop(() => p.knock(m.hard ? 4 : 2, m.cause));
     const hit = w.near(chest, 0.22, t => t !== m.by && !t.def.guards_drop && !t.def.opening && !isIce(t) && t.def.size[1] > 0.2 && ahead(t))[0];
     if (hit) return stop(() => { if (hit.lit && hit.half.y < 0.45 && hit.def.mass > 50) p.die('burned', w.emit('falls_in', { thing: hit, who: p, loud: 0.6, cause: m.cause }), hit); else if (m.hard && hit.def.mass > 60 && !hit.def.soft) p.die('cracked their head', m.cause, hit); else p.knock(m.hard ? 5 : 2.5, m.cause); });
-    p.pos = to; p.room = next; if ((m.left -= d) <= 0) stop(() => p.knock(m.hard ? 4 : 1.2, m.cause));
+    p.pos = to; p.room = next; if ((m.left -= d) <= 0) stop(() => p.knock(m.hard || m.by?.def.round ? 4 : 1.2, m.cause));
   },
 
   tour(w, m, dt) {
@@ -216,14 +217,14 @@ function bowl(w, dt) {
     if (!t.def.round || t.gone || t.fixed || t.body.isSleeping()) continue; let v = t.body.linvel(), s = Math.hypot(v.x, v.z); if (s < 0.05) continue; if (t.def.round === 'x') { t.spun = (t.spun ?? 0) + v.z / t.half.y * dt; if (Math.abs(v.x) > 0.05) t.body.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z }, true); } else t.spun = (t.spun ?? 0) + s * 0.5 * dt;
     if (t.curl && s > 0.6) { const c = Math.cos(t.curl * dt), n = Math.sin(t.curl * dt); v = { x: v.x * c + v.z * n, y: v.y, z: v.z * c - v.x * n }; t.body.setLinvel(v, true); }
     const r = w.roomAt(t.pos); if (r && passes(w, t.room, r, t.pos)) t.room = r; else { const b = within(t.room, t.pos, 0.05); t.body.setTranslation({ x: b.x, y: t.pos.y, z: b.z }, true); t.body.setLinvel({ x: -v.x * 0.2, y: 0, z: -v.z * 0.2 }, true); if (s > 1.5) w.emit('crash', { thing: t, loud: 0.5, cause: t.cause }); continue; }
-    if (s < 1.5) continue; for (const p of w.people) { if (p.dead || p.falling || p.sinking || p.pos.y > t.pos.y + 0.5 || t.gap({ x: p.pos.x, y: t.pos.y, z: p.pos.z }) > 0.2) continue; const energy = 0.5 * t.def.mass * s * s; if (energy >= 350) { p.hurt({ energy, how: 'crushed', thing: t, cause: t.cause }); continue; } const e = w.emit('swept', { thing: t, who: p, at: p.pos, loud: 0.6, cause: t.cause }); if (s > 4.2 && iceAt(w, p.pos)) p.die('cracked their head', e, t); else shove(w, p, v, 1.6, e, s > 3.5, t); }
+    if (s < 1.5) continue; for (const p of w.people) { if (p.dead || p.falling || p.sinking || p.pos.y > t.pos.y + 0.5 || t.gap({ x: p.pos.x, y: t.pos.y, z: p.pos.z }) > 0.2) continue; const energy = 0.5 * t.def.mass * s * s; if (energy >= 350 || p.down > 0) { p.hurt({ energy, how: 'crushed', thing: t, cause: t.cause }); continue; } if (p.again(t, energy)) continue; const e = w.emit('swept', { thing: t, who: p, at: p.pos, loud: 0.6, cause: t.cause }); if (s > 4.2 && iceAt(w, p.pos)) p.die('cracked their head', e, t); else shove(w, p, v, 1.6, e, s > 3.5, t); }
   }
 }
 
 function thaw(w) {
   for (const l of w.things.values()) {
     if (l.gone || !isIce(l)) continue; const top = l.pos.y + l.half.y;
-    for (const t of w.things.values()) { if (t === l || t.gone || t.moving?.kind === 'sink' || t.def.lifts && !t.torn || Math.abs(foot(t) - top) > 0.4 || iceAt(w, t.pos) !== l) continue; if (t.def.mass > 1500) crack(w, t.pos, 2, t.cause); if (t.def.mass < 100 || !l.holes?.length) continue; const near = l.holes.filter(h => flat(h.at, t.pos) < 2); if (near.reduce((s, h) => s + h.size, 0) >= 2) { pin(t); const e = w.emit('goes_under', { thing: t, loud: 0.9, cause: near.at(-1).cause }); start(w, t, 'sink', e); crack(w, t.pos, 2, e); } }
+    for (const t of w.things.values()) { if (t === l || t.gone || t.moving?.kind === 'sink' || t.def.lifts && !t.torn || Math.abs(foot(t) - top) > 0.4 || iceAt(w, t.pos) !== l) continue; if (t.def.mass > 1500) crack(w, t.pos, 2, t.cause); if (t.def.mass < 60 || !l.holes?.length) continue; const near = l.holes.filter(h => flat(h.at, t.pos) < 2); if (near.reduce((s, h) => s + h.size, 0) >= 2) { pin(t); const e = w.emit('goes_under', { thing: t, loud: 0.9, cause: near.at(-1).cause }); start(w, t, 'sink', e); crack(w, t.pos, 2, e); } }
   }
 }
 

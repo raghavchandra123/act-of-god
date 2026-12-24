@@ -6,9 +6,10 @@ import { Sprites, BILLOW, FLAME, GLINT, KIND } from './effects/sprites.js';
 import { Air } from './effects/air.js';
 import { Streams, THICK } from './effects/streams.js';
 import { Rings } from './effects/rings.js';
-import { Marks, WIDE } from './effects/marks.js';
+import { Marks, WIDE, seat } from './effects/marks.js';
 import { Glass } from './effects/glass.js';
-import { pool, dress, reflect } from './effects/puddles.js';
+import { climb } from '../sim/nav.js';
+import { pool, place, dress, reflect, licks, over, EDGE } from './effects/puddles.js';
 import { rind, seats, tongues } from './effects/flames.js';
 import { spread, flight, extent, blaze, look, dustOf, markOf, escape, wicks, tuck, cloudOf, BLOWN, gale, metered, airborne, strikes, clearRun, crown, trail, toward } from './effects/plan.js';
 
@@ -39,13 +40,14 @@ export class Effects {
 
   touch(mesh, table, at) {
     const g = mesh.geometry, hit = g.boundsTree.closestPointToPoint(v1.copy(at).applyMatrix4(m1.copy(mesh.matrixWorld).invert()), {}, 0, 0.12); if (!hit) return null; const f = hit.faceIndex * 3, I = g.index, N = g.attributes.normal, n = V(); for (let k = 0; k < 3; k++) n.add(v2.fromBufferAttribute(N, I.getX(f + k)));
-    return { gap: hit.distance, surface: table[g.attributes.surf.getX(I.getX(f))][0], normal: n.transformDirection(mesh.matrixWorld) };
+    return { on: mesh, gap: hit.distance, surface: table[g.attributes.surf.getX(I.getX(f))][0], normal: n.transformDirection(mesh.matrixWorld) };
   }
-  struck(at, view) { if (view) return this.touch(view.mesh, this.models.things[view.thing.type].surfaces, at); let best = null; for (const m of this.hotel) { const t = this.touch(m, this.models.hotel[m.name].surfaces, at); if (t && (!best || t.gap < best.gap)) best = t; } return best ?? { surface: 'snow' }; }
-  hole(at, normal, glass = false, view = null, part = null) {
-    const k = view ? view.parts.indexOf(part) : -1; if (view && away(view, k) || glass && this.glass.gone(at)) return; const hit = glass || !this.models ? null : this.struck(at, view), kind = glass ? 'glass' : hit ? markOf(hit.surface) : 'plaster', n = hit?.normal ?? normal, i = this.holeN = (this.holeN + 1) % HOLES; if (n !== normal && n.dot(normal) < 0) n.negate();
-    const box = view && this.known.get(view.thing.type)?.parts[part], room = box ? [box.hx, box.hy, box.hz].sort((a, b) => a - b)[1] * 2.6 : 9, size = Math.min(WIDE[kind], Math.max(room, 0.05)); o.position.copy(at).addScaledVector(n, 0.005); o.quaternion.setFromUnitVectors(FRONT, n); if (kind !== 'wood') o.rotateZ(Math.random() * 6.283); o.scale.setScalar(size); o.updateMatrix(); this.scars.set(i, o.matrix, kind, Math.random() * 17);
-    this.marks[i] = view ? { view, k, local: view.mesh.matrixWorld.clone().invert().multiply(o.matrix) } : glass ? { pane: V().copy(at) } : null; this.holeMesh.count = Math.max(this.holeMesh.count, i + 1);
+  struck(at, view, k) { let best = null; for (const m of view ? view.kept?.get(k) ?? [view.mesh] : this.hotel) { const t = this.touch(m, (view ? this.models.things[view.thing.type] : this.models.hotel[m.name]).surfaces, at); if (t && (!best || t.gap < best.gap)) best = t; } return best ?? (view ? null : { surface: 'snow' }); }
+  seat(list, local) { let best = null; v1.setFromMatrixPosition(local); for (const m of list) { if (m.userData.limp) continue; const t = m.geometry.boundsTree.closestPointToPoint(v1, {}, 0, 0.03); if (t && (!best || t.distance < best.gap)) best = { on: m, gap: t.distance }; } return best?.on ?? null; }
+  hole(at, normal, glass = false, view = null, part = null, shooter = FRONT) {
+    const k = view ? view.parts.indexOf(part) : -1; if (view && away(view, k) || glass && this.glass.gone(at)) return; const hit = glass || !this.models ? null : this.struck(at, view, k), on = hit?.on ?? view?.mesh; if (view?.kept?.has(k) && !(hit?.gap < 0.03)) return; const kind = glass ? 'glass' : hit ? markOf(hit.surface) : 'plaster', n = hit?.normal ?? normal, i = this.holeN = (this.holeN + 1) % HOLES; if (n !== normal && n.dot(normal) < 0) n.negate();
+    const { size, point, n: up } = hit?.on ? seat(hit.on, at, n, WIDE[kind], shooter) : { size: WIDE[kind], point: at, n }; o.position.copy(point).addScaledVector(up, 0.005); o.quaternion.setFromUnitVectors(FRONT, up); if (kind !== 'wood') o.rotateZ(Math.random() * 6.283); o.scale.setScalar(size); o.updateMatrix(); this.scars.set(i, o.matrix, kind, Math.random() * 17);
+    this.marks[i] = view ? { view, k, on, local: on.matrixWorld.clone().invert().multiply(o.matrix) } : glass ? { pane: V().copy(at) } : null; this.holeMesh.count = Math.max(this.holeMesh.count, i + 1);
   }
   shatter(at, half, material, n = 40, push = 1.6, floor = 0) {
     const col = Array.isArray(material) ? material : SHARD[material] ?? SHARD.wood; for (let i = 0; i < n; i++) { const s = 0.02 + Math.random() ** 2 * 0.075, p = this.pieces[this.next] = { x: at.x + rnd(half.x), y: at.y + rnd(half.y), z: at.z + rnd(half.z), vx: rnd(push), vy: Math.random() * push * 1.2, vz: rnd(push), rx: Math.random() * 6, ry: Math.random() * 6, w: rnd(8), s, floor, still: false }; this.pose(this.next, p); this.bits.setColorAt(this.next, c1.setRGB(...col.map(v => v * (0.7 + Math.random() * 0.6)))); this.bits.count = Math.max(this.bits.count, this.next + 1); this.next = (this.next + 1) % BITS; } this.bits.instanceColor.needsUpdate = true;
@@ -76,7 +78,7 @@ export class Effects {
   on(e, world) {
     if (world !== this.world) this.begin(world); const t = e.thing, at = e.at, kind = e.kind, floor = e.room?.min.y ?? 0, half = t?.half ?? { x: 0.1, y: 0.1, z: 0.1 }; if (!at) return; const here = { x: at.x, y: at.y, z: at.z, floor }, lit = e.room ? this.shine(e.room) : NIGHT;
     const mat = e.material ?? (t && e.part && t.parts[e.part]?.material) ?? Object.values(t?.parts ?? {}).find(p => BRITTLE.includes(p.material))?.material;
-    if (kind === 'shatter' || kind === 'burst_open') this.shatter(at, half, mat, Math.min(130, 24 + half.x * half.y * 260 + half.z * 60), 1.7, floor);
+    if (kind === 'shatter' || kind === 'burst_open' || kind === 'crumples') this.shatter(at, half, mat, Math.min(130, 24 + half.x * half.y * 260 + half.z * 60), 1.7, floor);
     else if (kind === 'crash') { if (e.energy > 120) this.puff({ x: at.x, y: at.y - half.y + 0.1, z: at.z }, dustOf(t) === 'snow' || e.room?.outdoors ? KIND.snow : KIND.dust, 7, 0.4, 1.2, 0.25, half.x * 2 + 0.3); if (e.energy > 600) this.shatter(at, half, mat ?? 'wood', 22, 2, floor); }
     else if (kind === 'explosion') this.blast(at, e.power, e.room, e.cause?.kind === 'pressure_burst');
     else if (kind === 'pressure_burst') this.plume(at, t.def.holds.litres);
@@ -88,6 +90,7 @@ export class Effects {
     else if (kind === 'cloud') { if (e.room) this.origin.set(`${e.room.id} ${e.fluid}`, at.x); this.burst(at, half, e.fluid, 26); }
     else if (kind === 'slide') { if (dustOf(t) === 'snow') { const b = this.bounds(at), wide = t ? half.x : 2; for (let i = 0; i < 26; i++) this.waft({ ...b, floor, kind: KIND.snow, x: at.x + rnd(wide), y: at.y + rnd(0.2), z: at.z + rnd(0.5), vx: rnd(0.6), vy: -0.5 - Math.random(), vz: 0.5 + Math.random(), rise: -0.7, size: 0.5 + Math.random() * 0.6, life: 1.8 + Math.random() * 1.6, dense: 0.5 }); } else this.puff({ ...here, y: at.y - half.y + 0.1 }, KIND.dust, 4, 0.22, 0.9, 0.2, half.x + 0.2); }
     else if (kind === 'ricochet' || kind === 'ping') this.spark(here, 14, 5);
+    else if (kind === 'seasoned') { const p = e.cause.at; this.puff({ x: p.x, y: p.y + 0.05, z: p.z + 0.1, floor }, KIND.flour, 10, 0.26, 1.1, 0.3, 0.25); }
     else if (kind === 'flame_out' || kind === 'fire_out') this.puff({ ...here, y: at.y + half.y * 0.6 }, KIND.steam, kind === 'fire_out' ? 16 : 7, kind === 'fire_out' ? 0.4 : 0.10, 2, 0.8, kind === 'fire_out' ? half.x + 0.3 : 0.08);
     else if (kind === 'embers') { this.spark(here, 46, 3.2); this.puff(here, KIND.soot, 6, 0.3, 1.8, 0.8, 0.5); }
     else if (kind === 'tear') this.shatter(at, half, 'fabric', 10, 0.6, floor);
@@ -188,14 +191,14 @@ export class Effects {
   }
   pools(world, things, dt) {
     const alive = new Set(), level = this.lighting.level, mean = level.reduce((s, v) => s + v, 0) / level.length; for (const q of world.puddles) {
-      alive.add(q.id); const name = look(q); let v = this.puddles.get(q.id); if (v && v.name !== name) dress(v, name); if (!v) { v = dress(pool(this.kit, q), name); this.puddles.set(q.id, v); this.scene.add(v.mesh); } if (q.r > v.r + 0.002) v.stir = Math.max(v.stir, 0.6); v.r = spread(v.r, q.r, dt); v.mesh.position.set(q.at.x, v.floor + 0.012 + (q.id % 7) * 0.0006, q.at.z); v.mesh.scale.setScalar(v.r * 1.16);
+      alive.add(q.id); const name = look(q); let v = this.puddles.get(q.id); if (v && v.name !== name) dress(v, name); if (!v) { v = dress(pool(this.kit, q), name); this.puddles.set(q.id, v); this.scene.add(v.mesh); } if (q.r > v.r + 0.002) v.stir = Math.max(v.stir, 0.6); v.r = spread(v.r, q.r, dt); place(v, q, q.flight ? 0 : over(q, things));
       v.stir = Math.max(0, v.stir - dt * 0.8); v.u.uR.value = v.r; v.u.uFz.value += ((q.frozen && !SETS.has(q.fluid) ? 1 : 0) - v.u.uFz.value) * Math.min(1, dt * 1.2); v.u.uSnow.value += ((name === 'snow' ? 1 : 0) - v.u.uSnow.value) * Math.min(1, dt * 1.2); v.u.uStir.value = v.stir; const live = q.live && !q.frozen; v.u.uLive.value = live ? 1 : 0; v.u.uGlow.value = mean; if ((v.next -= dt) <= 0) { v.next = 0.3; reflect(v, q.at, this.lampsIn(q.room, things)); }
       if (q.burning) this.lake(q, v, dt); else if (q.fluid === 'water' && !q.frozen) this.scald(q.room, q.temp, Math.min(0.8, v.r * 0.25), dt, () => { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * v.r * 0.9; return [q.at.x + Math.sin(a) * r, v.floor + 0.05, q.at.z + Math.cos(a) * r]; }); if (live) this.crawl(q, v, dt);
-    } for (const [id, v] of this.puddles) if (!alive.has(id)) { v.r -= dt * 0.8; v.mesh.scale.setScalar(Math.max(v.r * 1.16, 0.01)); if (v.r <= 0.02) { this.scene.remove(v.mesh); v.mesh.material.dispose(); this.puddles.delete(id); } }
+    } for (const [id, v] of this.puddles) if (!alive.has(id)) { v.r -= dt * 0.8; if (v.flight) { v.u.uR.value = Math.max(v.r, 0.01); v.u.uRun.value.z = Math.min(v.u.uRun.value.z, v.r * 7); } else v.mesh.scale.setScalar(Math.max(v.r * EDGE.disc, 0.01)); if (v.r <= 0.02) { this.scene.remove(v.mesh); v.mesh.material.dispose(); this.puddles.delete(id); } }
   }
   lake(q, v, dt) {
-    const fade = Math.min(1, q.burning.left * 0.5 + 0.1), H = (0.42 + 0.5 * Math.min(v.r, 2.6)) * fade, n = Math.min(34, Math.round(5 + v.r * v.r * 8)), lit = this.shine(q.room), at = []; for (let i = 0; i < n; i++) { const a = i * 2.399 + q.id, r = Math.sqrt((i + 0.5) / n) * v.r * 0.86; at.push([q.at.x + Math.sin(a) * r, q.at.z + Math.cos(a) * r, (i * 0.53 + q.id) % 5, 0.75 + 0.5 * ((i * 7) % 5) / 4]); } at.sort((a, b) => a[1] - b[1]);
-    for (const [x, z, seed, k] of at) this.fire.put(x, v.floor, z, Math.max(H * 0.62 * k, 0.9 * v.r / Math.sqrt(n)), 1.6, seed, 0.92, 0, 0.7, q.room.outdoors ? 0.16 : 0.02, lit);
+    const fade = Math.min(1, q.burning.left * 0.5 + 0.1), H = (0.42 + 0.5 * Math.min(v.r, 2.6)) * fade, n = Math.min(34, Math.round(5 + v.r * v.r * 8)), lit = this.shine(q.room), at = []; for (let i = 0; i < n; i++) { const a = i * 2.399 + q.id, r = Math.sqrt((i + 0.5) / n) * v.r * 0.86; at.push([q.at.x + Math.sin(a) * r, q.at.z + Math.cos(a) * r, (i * 0.53 + q.id) % 5, 0.75 + 0.5 * ((i * 7) % 5) / 4]); } if (v.flight) at.push(...licks(v, q)); at.sort((a, b) => a[1] - b[1]);
+    for (const [x, z, seed, k] of at) this.fire.put(x, v.flight ? climb(v.flight, z) : v.floor, z, Math.max(H * 0.62 * k, 0.9 * v.r / Math.sqrt(n)), 1.6, seed, 0.92, 0, 0.7, q.room.outdoors ? 0.16 : 0.02, lit);
     for (let i = often(3 + v.r * 3, dt); i > 0; i--) this.waft({ room: q.room, floor: v.floor, ceil: q.room.outdoors ? 99 : q.room.max.y, kind: KIND.soot, x: q.at.x + rnd(v.r * 0.6), y: v.floor + H, z: q.at.z + rnd(v.r * 0.6), vx: rnd(0.3), vy: 1.6, vz: rnd(0.3), rise: 1.1, size: 0.4 + H * 0.3, grow: 2.2, life: 3 + Math.random() * 1.5, dense: 0.40, heat: 0.22, cool: 0.6 }); this.rising(q.at.x, v.floor + H * 0.5, q.at.z, v.r * 0.7, often(3 + v.r * 5, dt)); this.lamp(q.room, q.at.x, v.floor + 0.6 + H * 0.3, q.at.z, 9, (9 + v.r * 9) * fade * this.flicker(q.id), [1, 0.45, 0.13], 0.5);
   }
   crawl(q, v, dt) {
@@ -237,5 +240,5 @@ export class Effects {
     for (const p of this.sparks) { p.t += dt; if (p.t >= p.life) continue; if (p.lift) { p.vx += rnd(2.4) * dt; p.vy += rnd(1.5) * dt; } else p.vy -= 9.8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < p.floor + 0.01) { if (p.kind === 2) { p.t = p.life; continue; } p.y = p.floor + 0.01; p.vy *= -0.35; p.vx *= 0.7; p.vz *= 0.7; } const k = 1 - p.t / p.life; this.glint.put(p.x, p.y, p.z, p.size ?? (p.kind === 2 ? 0.013 : p.lift ? 0.014 : 0.018), p.kind === 2 ? 0.02 : 0.030, p.kind, p.kind === 2 ? 0.8 : Math.min(1, k * 1.6), 0, p.vx, p.vy, p.vz, p.kind === 2 ? p.lit : k); } this.sparks = this.sparks.filter(p => p.t < p.life).slice(-800);
     this.pieces.forEach((p, i) => { if (p.still) return; p.vy -= 9.81 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rx += p.w * dt; if (p.y < p.floor + 0.012) { p.y = p.floor + 0.012; if (Math.abs(p.vy) < 0.7) { p.still = true; p.rx = 0; } p.vy *= -0.28; p.vx *= 0.55; p.vz *= 0.55; p.w *= 0.5; } this.pose(i, p); });
   }
-  stick() { this.marks.forEach((q, i) => { if (!q?.view) return; const lost = !q.view.mesh.visible || away(q.view, q.k); if (q.view.still && !lost) return; this.holeMesh.setMatrixAt(i, lost ? NONE : m1.multiplyMatrices(q.view.mesh.matrixWorld, q.local)); if (lost) this.marks[i] = null; this.holeMesh.instanceMatrix.needsUpdate = true; }); }
+  stick() { this.marks.forEach((q, i) => { if (!q?.view) return; const held = q.view.kept?.get(q.k), moved = held ? !held.includes(q.on) : q.on !== q.view.mesh; if (moved) q.on = held ? this.seat(held, q.local) : q.view.mesh; const lost = !q.on || !q.view.mesh.visible || away(q.view, q.k); if (q.view.still && !lost && !moved) return; this.holeMesh.setMatrixAt(i, lost ? NONE : m1.multiplyMatrices(q.on.matrixWorld, q.local)); if (lost) this.marks[i] = null; this.holeMesh.instanceMatrix.needsUpdate = true; }); }
 }

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --port 5200 --strictPort",
     "build": "vite build",
-    "test": "node --test test/*.test.js"
+    "test": "node --import ./tools/brief.mjs --test test/*.test.js"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

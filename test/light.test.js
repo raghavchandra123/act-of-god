@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
 import { ROOMS } from '../src/sim/hotel.js';
-import { Lighting, INDEX, cells, cellAt, glassMap, stagger, dying, waking } from '../src/world/light.js';
+import { Lighting, INDEX, cells, cellAt, glassMap, soften, stagger, dying, waking } from '../src/world/light.js';
 
 const roll = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647, listed = (out, room, p) => { const [x, y, z] = cellAt(room, p), c = (x + 16 * (y + 2 * z)) * 4, ids = []; for (let j = 0; j < 4; j++) for (let s = 0; s < 4; s++) ids.push((out[c + j] >> (5 * s)) & 31); return ids.slice(0, ids.includes(31) ? ids.indexOf(31) : 16); };
 const some = (room, n, r) => Array.from({ length: n }, () => ({ x: room.min.x + r() * (room.max.x - room.min.x), y: room.min.y + r() * (room.max.y - room.min.y), z: room.min.z + r() * (room.max.z - room.min.z), reach: 2 + r() * 9, power: 1 + r() * 30, color: [1, 1, 1] }));
@@ -29,6 +29,13 @@ test('light: things standing outdoors get the light of sky and snow on the side 
   assert.equal(seen().uniforms.uVale.value, 1); assert.equal(seen(INDEX.terrace).uniforms.uVale.value, 0); assert.match(seen().fragmentShader, /!inside&&uVale>\.5/);
 });
 
+test('light: a lamp close to somebody is held back and ordinary light stays as it is', () => {
+  for (const v of [0, 0.4, 1, 1.6]) assert.equal(soften(v), v); let last = 0; for (let v = 0; v < 60; v += 0.25) { const s = soften(v); assert.ok(s >= last && s < 3.3, `${v} gives ${s}`); last = s; } assert.ok(soften(3) > 2);
+});
+test('light: whoever rides in the lift or the cable car is lit like somebody in a room', () => {
+  const table = fs.readFileSync(new URL('../src/world/stage.js', import.meta.url), 'utf8'), spec = type => new Function(`return ${table.match(new RegExp(`\\b${type}: (\\{[^}]*\\})`))[1]}`)();
+  for (const [type, feet] of [['lift', -1.15], ['cable_car', -1.30]]) { const { power, at: [, y, z], out = 0.05, core = 0.12 } = spec(type), light = h => { const dy = y - feet - h, dz = z + out - 0.12, l2 = dy * dy + dz * dz; return power * (dz / Math.sqrt(l2) + 0.25) * 0.8 / (l2 + core); }; for (const h of [1, 1.3, 1.65]) assert.ok(light(h) < 4.5, `${type}: ${light(h).toFixed(1)} at ${h} m`); assert.ok(light(1.3) > 1.5, `${type} is dark`); }
+});
 test('light: no shader that receives the light already uses one of its names', () => {
   const root = new URL('../src/', import.meta.url), names = f => new Set([...fs.readFileSync(new URL(f, root), 'utf8').matchAll(/uniform\s+(?:(?:low|medium|high)p\s+)?\w+\s+([^;`]+);/g)].flatMap(m => m[1].split(',').map(n => n.trim().replace(/\[.*$/, '')))), mine = names('world/light.js');
   assert.ok(mine.has('uVale')); for (const f of fs.readdirSync(root, { recursive: true }).filter(f => f.endsWith('.js') && f !== 'world/light.js')) assert.deepEqual([...names(f)].filter(n => mine.has(n)), [], f);

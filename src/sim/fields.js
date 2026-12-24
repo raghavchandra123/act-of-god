@@ -1,4 +1,6 @@
 import { MATERIALS, FLUIDS } from './materials.js';
+import { upright } from './uses.js';
+import { stepPlumes, stepDraughts, stepMachines, stepSenses } from './mishaps.js';
 import { stepCold } from './cold.js';
 import { stepWind } from './wind.js';
 import { stepGlare } from './glare.js';
@@ -13,6 +15,7 @@ export function flames(world) {
   for (const t of world.things.values()) {
     if (t.gone) continue; const p = t.pos, big = Math.max(t.half.x, t.half.z);
     if (t.burning) out.push({ at: p, box: t.half, r: 0.5, heat: 110, cause: t.burning.cause, self: t });
+    else if (t.cause && !t.fixed && (t.lit || t.def.power?.heat >= 150 && !t.dark && world.powered(t)) && upright(t) < 0.6) out.push({ at: p, r: 0.45, heat: 90, loose: true, cause: t.cause, self: t });
     else if (t.lit) out.push({ at: { x: p.x, y: p.y + t.half.y * 0.6, z: p.z }, r: Math.min(0.25 + big * 0.35, 0.6), heat: 60, cause: t.cause, self: t });
   }
   for (const q of world.puddles) if (q.burning) out.push({ at: q.at, box: { x: q.r * 0.8, y: 0.2, z: q.r * 0.8 }, r: 0.4, heat: 130, cause: q.burning.cause, self: q });
@@ -21,8 +24,8 @@ export function flames(world) {
 
 const NONE = { x: 0, y: 0, z: 0 };
 function flameGap(f, t) {
-  const b = f.box ?? NONE, p = t.pos, h = t.half, rise = p.y > f.at.y ? (f.box ? 2.2 : f.r * 0.6) : 0, out = (a, c, s) => Math.max(Math.abs(a - c) - s, 0);
-  if (!f.box && p.y + h.y <= f.at.y) return 9;
+  const b = f.box ?? NONE, p = t.pos, h = t.half, rise = p.y > f.at.y ? (f.box ? 2.2 : f.r * 0.6) : f.loose ? 1.2 : 0, out = (a, c, s) => Math.max(Math.abs(a - c) - s, 0);
+  if (!f.box && !f.loose && p.y + h.y <= f.at.y) return 9;
   return Math.hypot(out(p.x, f.at.x, h.x + b.x), out(p.y, f.at.y, h.y + b.y + rise), out(p.z, f.at.z, h.z + b.z));
 }
 
@@ -32,28 +35,29 @@ function thaw(world, t, f, dt) {
 }
 
 const inside = (r, p) => p.x > r.min.x - 0.3 && p.x < r.max.x + 0.3 && p.z > r.min.z - 0.3 && p.z < r.max.z + 0.3 && p.y > r.min.y - 0.4 && p.y < r.max.y + 0.4;
-const under = (t, q) => t.room === q.room && t.pos.y - t.half.y < q.at.y + 0.08;
+const beneath = (t, q) => !!q.flight && t.pos.y + t.half.y < q.at.y - 0.7;
+const under = (t, q) => t.room === q.room && t.pos.y - t.half.y < q.at.y + 0.08 && !beneath(t, q);
 
 function heat(world, dt) {
   const fires = flames(world);
   for (const f of fires) {
-    for (const t of world.things.values()) if (!t.gone && t !== f.self && flameGap(f, t) <= f.r) { if (vast(t)) { thaw(world, t, f, dt); continue; } const above = t.pos.y > f.at.y ? 1.6 : 1; t.temp += f.heat * above * dt * (t.wet > 0.1 ? 0.3 : 1) * Math.max(0, 1 - t.temp / 900); t.wet = Math.max(0, t.wet - dt * 0.08); t.heatCause = f.cause; }
-    for (const q of world.puddles) if (q !== f.self && !q.frozen && !q.burning && inside(q.room, f.at) && flat(q.at, f.at) < q.r + f.r + (f.box?.x ?? 0)) { const fl = FLUIDS[q.fluid]; if (fl.ignite < 100 || q.temp > fl.ignite) q.burning = { left: fl.burnTime, cause: world.emit('ignite', { at: q.at, room: q.room, puddle: q, loud: 0.5, cause: f.cause ?? q.cause, also: [q.cause] }) }; }
-    for (const p of world.people) if (Math.abs(p.pos.y + 1 - f.at.y) < 2.4 && Math.hypot(p.pos.x - f.at.x, p.pos.z - f.at.z) < f.r * 0.7 + (f.box ? Math.min(f.box.x, f.box.z) : 0) && !f.spark && !f.small && !(f.self && f.at.y > p.pos.y + 2.2)) p.scorch?.(f, dt);
+    for (const t of world.things.values()) if (!t.gone && t !== f.self && flameGap(f, t) <= f.r) { if (vast(t)) { thaw(world, t, f, dt); continue; } const above = t.pos.y > f.at.y ? 1.6 : 1; t.temp += f.heat * above * dt * (t.wet > 0.1 ? 0.3 : 1) * Math.max(0, 1 - t.temp / 900); t.wet = Math.max(0, t.wet - dt * 0.08); t.heatCause = f.cause; t.heatAt = f.at; }
+    for (const q of world.puddles) if (q !== f.self && !q.frozen && !q.burning && inside(q.room, f.at) && Math.abs(f.at.y - q.at.y) < 2.6 && flat(q.at, f.at) < q.r + f.r + (f.box?.x ?? 0)) { const fl = FLUIDS[q.fluid]; q.temp = Math.min(500, q.temp + f.heat * dt * 1.2 / Math.max(1, q.litres * 0.5)); if (fl.ignite < 100 || q.temp > fl.ignite) q.burning = { left: fl.burnTime, cause: world.emit('ignite', { at: q.at, room: q.room, puddle: q, loud: 0.5, cause: f.cause ?? q.cause, also: [q.cause] }) }; }
+    for (const p of world.people) if (f.self?.burning && p.trapped?.thing === f.self || Math.abs(p.pos.y + 1 - f.at.y) < 2.4 && Math.hypot(p.pos.x - f.at.x, p.pos.z - f.at.z) < f.r * 0.7 + (p.doused ? 0.9 : 0) + (f.box ? Math.min(f.box.x, f.box.z) : 0) && !f.spark && !f.small && !(f.self && f.at.y > p.pos.y + 2.2)) p.scorch?.(f, dt);
   }
   for (const e of world.embers) e.left -= dt; world.embers = world.embers.filter(e => e.left > 0);
   for (const t of world.things.values()) {
     if (t.gone) continue; const env = t.room.temp; t.temp += (env - t.temp) * 0.02 * dt;
     if (!t.burning) { const m = t.materials().filter(m => t.temp >= m.ignite); if (m.length) world.ignite(t, t.heatCause ?? t.cause); }
     else {
-      t.burning.left -= dt; t.temp = Math.max(t.temp, 400); t.room.air.smoke += dt * 0.6; t.room.temp += dt * 0.25;
+      t.burning.left -= dt; t.temp = Math.max(t.temp, 400); t.room.air.smoke += dt * 0.6; t.room.smokeBy = t.burning.cause; t.room.temp += dt * 0.25;
       if (t.wet > 0.4) { world.emit('fire_out', { thing: t, cause: t.wetCause }); t.burning = null; t.temp = 60; continue; }
       const eaten = 1 - t.burning.left / t.burning.total;
       for (const p of Object.values(t.parts)) { const m = MATERIALS[p.material]; if (!p.broken && m.burnTime && eaten > 0.5 && p.role !== 'body' && p.role !== 'flame') world.breakPart(t, p, { dir: { x: 0, y: -1, z: 0 }, cause: t.burning.cause, how: 'fire' }); if (t.gone) break; }
       if (t.burning.left <= 0) { const e = world.emit('burnt', { thing: t, cause: t.burning.cause }); t.burning = null; t.burned = 1; t.temp = 80; if (t.materials().every(m => m.burnTime)) { t.last = { ...t.pos }; world.remove(t); t.ash = e; continue; } }
     }
     const metal = t.materials().some(m => m.conducts === 1 || m.density > 2200);
-    if (metal && t.temp > 90 && !t.scorching && !(t.def.bathes && t.litres > 40)) t.scorching = world.emit('scorching', { thing: t, cause: t.heatCause ?? t.cause });
+    if (metal && t.temp > 90 && !t.scorching && !(t.def.bathes && t.litres > 40)) t.scorching = world.emit('scorching', { thing: t, cause: t.heatCause ?? t.burning?.cause ?? t.cause });
     else if (t.scorching && t.temp < 50) { t.scorching = null; world.emit('cooled', { thing: t, cause: t.wetCause }); }
     if (!vast(t)) { melt(world, t, dt); boil(world, t, dt); }
     if (t.def.heat_trips && !t.tripped && Math.max(t.temp, t.room.temp) > t.def.heat_trips) { t.tripped = true; world.breakPart(t, t.parts.head, { dir: { x: 0, y: -1, z: 0 }, cause: t.heatCause ?? t.cause, how: 'heat' }); }
@@ -61,17 +65,19 @@ function heat(world, dt) {
 }
 
 function melt(world, t, dt) {
-  const icy = Object.values(t.parts).filter(p => !p.broken && MATERIALS[p.material].becomes); if (!icy.length || t.temp <= 0.5) return;
-  const was = t.ice, rate = Math.max(t.temp - 0, 0) * (t.temp > 40 ? 0.0009 : 0.00001); t.ice = Math.max(0, t.ice - rate * dt);
-  if (Math.ceil(was * 10) !== Math.ceil(t.ice * 10)) world.pour('water', t.def.mass * 0.08, t.pos, 2, world.emit('melting', { thing: t, cause: t.heatCause ?? t.cause }), t.room);
-  if (t.ice < 0.5 && was >= 0.5) for (const p of icy) if (p.role === 'support' && !p.broken) world.breakPart(t, p, { dir: { x: 0.7, y: 0, z: 0.7 }, cause: t.heatCause ?? t.cause, how: 'melt' });
-  if (t.ice <= 0 && t.materials().every(m => m.becomes)) { t.last = { ...t.pos }; world.emit('melted', { thing: t, cause: t.heatCause }); world.remove(t); }
+  const made = Object.values(t.parts), ices = p => MATERIALS[p.material].becomes, icy = made.filter(p => !p.broken && ices(p)), pure = made.every(ices); if (!icy.length && !pure || t.temp <= 0.5) return;
+  const was = t.ice, rate = t.temp * (t.temp > 40 ? 0.0009 : !t.fixed && t.cause && t.def.mass < 50 ? 0.001 : 0.00001); t.ice = Math.max(0, t.ice - rate * dt);
+  if (Math.ceil(was * 10) !== Math.ceil(t.ice * 10) && (t.temp > 40 || t.heatCause || t.cause)) world.pour('water', t.def.mass * 0.08, t.pos, 2, world.emit('melting', { thing: t, cause: t.heatCause ?? t.cause }), t.room);
+  if (t.ice < 0.5 && was >= 0.5) for (const p of icy) if (p.role === 'support' && !p.broken) world.breakPart(t, p, { dir: t.heatAt ? { x: t.heatAt.x - t.pos.x, y: 0, z: t.heatAt.z - t.pos.z } : { x: 0.7, y: 0, z: 0.7 }, cause: t.heatCause ?? t.cause, how: 'melt' });
+  if (t.ice <= 0 && pure) { t.last = { ...t.pos }; world.emit('melted', { thing: t, cause: t.heatCause }); world.remove(t); }
 }
 
 function boil(world, t, dt) {
-  const hot = t.def.power?.heat; if (t.gone) return; if (!t.def.holds) { if (hot && t.runaway && world.powered(t)) t.temp += dt * 12; return; } const f = t.fluid;
+  if (t.gone) return; const hot = t.def.power?.heat; if (hot && !t.def.holds && t.runaway && world.powered(t)) t.temp += dt * 12 * Math.max(0, 1 - t.temp / 600); if (t.has('pressure') && t.temp > 250 && t.def.launches === 'itself' && t.fluid.airborne) world.breakPart(t, Object.values(t.parts).find(p => p.role === 'pressure'), { dir: { x: 0.01, y: -1, z: 0 }, cause: t.heatCause ?? t.burning?.cause ?? t.cause, how: 'heat' });
+  if (!t.def.holds) return; const f = t.fluid;
   if (t.runaway && world.powered(t) && !f.airborne) t.fluidTemp += dt * (hot ? 5 : 1);
   else if (t.temp > t.fluidTemp && !f.airborne) t.fluidTemp += (t.temp - t.fluidTemp) * dt * 0.08;
+  if (t.def.launches === 'cork' && t.has('pressure') && t.fluidTemp > 45) { const c = { dir: { x: world.random() - 0.5, y: 1, z: world.random() - 0.5 }, cause: t.heatCause ?? t.burning?.cause ?? t.cause, how: 'heat' }; for (const p of Object.values(t.parts)) if (!p.broken) world.breakPart(t, p, c); }
   if (t.litres <= 0) return;
   if (t.fluidTemp > f.ignite && f.ignite > 100 && !t.burning && !t.flashed) { t.flashed = true; const q = world.pour(t.def.holds.fluid, t.litres * 0.3, t.pos, t.fluidTemp, t.cause, t.room); t.litres *= 0.7; if (q && !q.burning) q.burning = { left: f.burnTime, cause: world.emit('ignite', { thing: t, loud: 0.8, cause: t.cause }) }; }
   if (t.fluidTemp > f.boil && f.boil < 200) { if (!t.boiling) t.boiling = world.emit('boiling', { thing: t, loud: 0.4, cause: t.heatCause ?? t.cause }); t.room.air.steam += dt * 3; t.litres = Math.max(0, t.litres - dt * 0.4); }
@@ -83,17 +89,18 @@ function fluids(world, dt) {
   for (const t of world.things.values()) {
     if (t.gone) continue;
     if (t.leak > 0 && t.litres > 0) { const n = Math.min(t.leak * dt, t.litres); t.litres -= n; if (t.fluid.airborne) t.room.air[t.def.holds.fluid] += n; else world.pour(t.def.holds.fluid, n, t.pos, t.fluidTemp, t.leakCause, t.room); if (t.type === 'sprinkler') soakRoom(world, t.room, dt, t.leakCause); }
-    if (t.venting) t.room.air[t.def.vents] += dt * 2;
+    if (t.venting && t.def.holds && t.def.vents === 'steam' && t.litres <= 0) t.venting = null;
+    if (t.venting && t.def.vents) { t.room.air[t.def.vents] += dt * 2; if (t.def.vents === 'smoke') t.room.smokeBy = t.venting; }
   }
   for (const q of world.puddles) {
     const f = FLUIDS[q.fluid], env = q.room.temp; q.temp += (env - q.temp) * dt * (q.room.outdoors ? 0.12 : 0.04);
     if (!q.frozen && q.temp <= f.freeze && f.freeze > -Infinity) { q.frozen = true; world.emit('froze', { at: q.at, room: q.room, puddle: q, cause: q.cause }); }
     if (q.frozen && q.temp > f.freeze + 1) { q.frozen = false; world.emit('thawed', { at: q.at, room: q.room, puddle: q, cause: q.cause }); }
-    if (q.burning) { q.burning.left -= dt; q.room.air.smoke += dt; q.room.temp += dt * 0.5; q.litres *= 1 - dt * 0.05; if (q.burning.left <= 0) { q.litres = 0; world.emit('burnt', { at: q.at, room: q.room, cause: q.burning.cause }); } }
+    if (q.burning) { q.burning.left -= dt; q.room.air.smoke += dt; q.room.smokeBy = q.burning.cause; q.room.temp += dt * 0.5; q.litres *= 1 - dt * 0.05; if (q.burning.left <= 0) { q.litres = 0; world.emit('burnt', { at: q.at, room: q.room, cause: q.burning.cause }); } }
     else if (!q.frozen && !q.room.outdoors) q.litres -= dt * 0.002 * Math.max(q.r, 0.2);
     if (f.puts_out && !q.frozen) for (const t of world.things.values()) if (!t.gone && under(t, q) && flat(t.pos, q.at) < q.r + Math.min(t.half.x, t.half.z)) soak(world, t, dt * 0.35, q.cause);
     seep(world, q, dt);
-    for (const o of world.puddles) if (o !== q && o.room === q.room && f.erupts_with === o.fluid && q.temp > 120 && flat(o.at, q.at) < o.r + q.r && !q.burning) { q.burning = { left: f.burnTime, cause: world.emit('eruption', { at: q.at, room: q.room, loud: 1.3, cause: o.cause }) }; world.explode({ ...q.at, y: q.at.y + 0.3 }, 20, q.burning.cause); }
+    for (const o of world.puddles) if (o !== q && o.room === q.room && f.erupts_with === o.fluid && q.temp > 120 && flat(o.at, q.at) < o.r + q.r && !q.burning) { q.burning = { left: f.burnTime, cause: world.emit('eruption', { at: q.at, room: q.room, loud: 1.3, cause: o.cause ?? q.cause, also: [q.cause] }) }; world.explode({ ...q.at, y: q.at.y + 0.3 }, 20, q.burning.cause); }
   }
   world.puddles = world.puddles.filter(q => q.litres > 0.02); if (world.drips.length) world.drips = world.drips.filter(d => world.puddles.includes(d.puddle));
 }
@@ -122,7 +129,7 @@ function electricity(world, dt) {
   for (const q of world.puddles) q.live = null; const grounded = new Set();
   for (const t of world.things.values()) {
     if (t.gone || !t.live) continue; const c = world.circuits.get(t.room.circuit); if (!c.on) continue;
-    for (const q of world.puddles) if (!q.frozen && q.room === t.room && FLUIDS[q.fluid].conducts > 0.5 && flat(q.at, t.pos) < q.r + Math.max(t.half.x, t.half.z) + 0.5 && t.pos.y - t.half.y < q.at.y + 0.35) { q.live = t.live; grounded.add(c); if (q.shock?.by !== t.live) q.shock = world.emit('live_puddle', { at: q.at, room: q.room, puddle: q, by: t.live, loud: 0.5, cause: t.live.cause, also: [q.cause] }); }
+    for (const q of world.puddles) if (!q.frozen && q.room === t.room && FLUIDS[q.fluid].conducts > 0.5 && flat(q.at, t.pos) < q.r + Math.max(t.half.x, t.half.z) + 0.5 && t.pos.y - t.half.y < q.at.y + 0.35 && !beneath(t, q)) { q.live = t.live; grounded.add(c); if (q.shock?.by !== t.live) q.shock = world.emit('live_puddle', { at: q.at, room: q.room, puddle: q, by: t.live, loud: 0.5, cause: t.live.cause, also: [q.cause] }); }
     for (const o of world.near(t.pos, 0.35, o => o.room === t.room && o.def.bathes && o.litres > 0)) { o.chargedTold ??= world.emit('live_bath', { thing: o, loud: 0.7, cause: t.live.cause }); o.charged = { cause: o.chargedTold }; grounded.add(c); }
     for (const o of world.near(t.pos, 0.3, o => o !== t && o.room === t.room && conducts(o) && !o.def.power && !o.def.bathes)) if (!o.charged) o.charged = { cause: world.emit('charged', { thing: o, cause: t.live.cause }) };
   }
@@ -148,6 +155,6 @@ function air(world, dt) {
   }
 }
 
-function light(world) { for (const r of world.rooms.values()) r.lamps = 0; for (const t of world.things.values()) if (!t.gone && !t.dark && t.def.power?.watts >= 60 && t.parts.bulbs !== undefined | t.parts.bulb !== undefined | t.parts.lights !== undefined && world.powered(t)) t.room.lamps++; }
+function light(world) { for (const r of world.rooms.values()) r.lamps = 0; for (const t of world.things.values()) if (!t.gone && !t.dark && t.def.power?.watts >= 60 && t.parts.bulbs !== undefined | t.parts.bulb !== undefined | t.parts.lights !== undefined && world.powered(t)) t.room.lamps++; for (const r of world.rooms.values()) if (r.lamps) r.darkBy = null; }
 
-export function stepFields(world, dt) { heat(world, dt); fluids(world, dt); electricity(world, dt); air(world, dt); light(world); stepCold(world, dt); stepWind(world, dt); stepGlare(world); }
+export function stepFields(world, dt) { heat(world, dt); fluids(world, dt); electricity(world, dt); air(world, dt); light(world); stepCold(world, dt); stepWind(world, dt); stepGlare(world); stepPlumes(world, dt, flames); stepDraughts(world, dt); stepMachines(world, dt); stepSenses(world, dt); }

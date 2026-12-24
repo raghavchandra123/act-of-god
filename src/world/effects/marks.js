@@ -3,6 +3,17 @@ import * as THREE from 'three';
 export const MARKS = ['plaster', 'wood', 'metal', 'stone', 'snow', 'cloth', 'ice', 'glass'];
 export const WIDE = { plaster: 0.27, wood: 0.23, metal: 0.18, stone: 0.30, snow: 0.55, cloth: 0.14, ice: 0.60, glass: 0.55 };
 
+// A mark never hangs over the edge of what carries it: feel in eight directions how far the surface goes on, step back from the nearest edge, and take the size that is left. What is narrower than that gets its mark in the middle of what the shooter sees of it, turned towards him.
+const FEEL = [0.003, 0.006, 0.010, 0.015, 0.022, 0.030, 0.040, 0.053, 0.070, 0.090, 0.115, 0.145, 0.18, 0.22, 0.28], ABOVE = 0.03, CLEAR = 0.03, along = d => Math.min(0.0005 + d * 0.42, 0.012), seen = () => 0.028, ray = new THREE.Ray(), back = new THREE.Matrix4(), U = new THREE.Vector3(), W = new THREE.Vector3(), way = new THREE.Vector3();
+function bed(mesh, at, n, wide, slack) {
+  const tree = mesh.geometry.boundsTree, point = at.clone(), dirs = FEEL.filter(d => d < wide / 2).concat(wide / 2); let drop = 0; back.copy(mesh.matrixWorld).invert(); U.set(Math.abs(n.y) > 0.9 ? 1 : 0, Math.abs(n.y) > 0.9 ? 0 : 1, 0).cross(n).normalize(); W.crossVectors(n, U);
+  const aim = i => way.copy(U).multiplyScalar(Math.cos(i * Math.PI / 4)).addScaledVector(W, Math.sin(i * Math.PI / 4)), on = d => { ray.origin.copy(point).addScaledVector(way, d).addScaledVector(U, 0.00013).addScaledVector(W, 0.00017).addScaledVector(n, ABOVE); ray.direction.copy(n).negate(); ray.applyMatrix4(back); const h = tree.raycastFirst(ray, THREE.DoubleSide); return !!h && Math.abs(drop = h.distance - ABOVE) < slack(d); };
+  const reach = i => { aim(i); let last = 0; for (const d of dirs) { if (on(d)) { last = d; continue; } let far = d; for (let k = 0; k < 5; k++) { const mid = (last + far) / 2; if (on(mid)) last = mid; else far = mid; } break; } return last; }, feel = () => Array.from({ length: 8 }, (_, i) => reach(i));
+  let R = feel(); for (let k = 0; k < 3; k++) { const least = Math.min(...R), i = R.indexOf(least), step = Math.min(Math.min(CLEAR, wide / 2) - least, (R[(i + 4) % 8] - least) / 2); if (step < 0.0003) break; aim((i + 4) % 8); if (!on(step)) break; const was = point.clone(), old = R; point.addScaledVector(way, step).addScaledVector(n, -drop); R = feel(); if (Math.min(...R) < least - 0.0005) { point.copy(was); R = old; break; } }
+  return { size: Math.min(wide, 2 * Math.min(...R)), point, n };
+}
+export function seat(mesh, at, n, wide, shooter) { const s = bed(mesh, at, n, wide, along); if (s.size >= Math.min(wide, 1.9 * CLEAR)) return s; const t = bed(mesh, at, shooter, wide, seen); t.size = Math.max(t.size * 0.85, 0.004); return t; }
+
 const SHAPE = /* glsl */`
 { int K=int(vMark.x+.5); vec2 u=vMU; float r=length(u), an=atan(u.y,u.x+1e-5), sd=vMark.y; vec4 n=texture2D(uNoise,u*.75+sd), m=texture2D(uNoise,u*2.6+sd*1.9); vec2 dir=u/max(r,1e-3); vec3 c=vec3(.7); float a=0., tip=0., hole=0.; mRough=.85;
  float lump=(texture2D(uNoise,dir*.13+sd).r-.5);

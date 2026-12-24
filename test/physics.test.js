@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import RAPIER from '@dimforge/rapier3d-compat';
 import { makeContract, buildWorld } from '../src/sim/contract.js';
 import { World } from '../src/sim/world.js';
 import { Person } from '../src/sim/person.js';
@@ -7,6 +8,9 @@ import { THINGS } from '../src/sim/things.js';
 import { ROOMS } from '../src/sim/hotel.js';
 import { route } from '../src/sim/nav.js';
 import { fire } from '../src/sim/gadgets.js';
+import { crack } from '../src/sim/habits-outside.js';
+import { dangers } from '../src/sim/dangers.js';
+import { lab, who } from './bench.js';
 import PANES from '../src/world/panes.json' with { type: 'json' };
 
 const hotel = (seed = 7) => { const c = makeContract(seed), b = buildWorld({ ...c, placements: [], guests: [], staff: [], grudges: [], evening: { ...c.evening, owners: [] } }); b.world.timers = []; return b; }, bare = seed => { const { world: w } = hotel(seed); w.people.length = 0; w.run(0.1); return w; };
@@ -137,5 +141,128 @@ test('roof snow comes down when either hold goes, or after a bang, and lands onc
 });
 test('nothing happens to an object that is already gone, whatever is still about to reach it', () => {
   const w = bare(), snow = w.add('roof_snow', at(14, 8.96, 1.45)), t = w.add('luggage_trolley', at(6, 0.01, -5), { room: 'hall' }), c = w.add('double_chandelier', at(3, 5, -7), { room: 'hall' }), shot = w.emit('shot'); w.run(0.3); w.explode(at(14, 0.5, 9), 60, shot); w.run(0.2); for (const o of [snow, t, c]) w.remove(o); const n = w.events.length;
-  for (const o of [snow, t, c]) { w.release(o, shot); w.roll(o); w.settle(o); w.hangFrom(o, 1, shot); w.push(o, at(1, 0, 0), 3, shot); w.topple(o, at(1, 0, 0), shot); } w.run(3); assert.ok(!w.events.slice(n).some(e => [snow, t, c].includes(e.thing))); assert.ok([snow, t, c].every(o => o.body.rotation().w === 1 && o.speed !== undefined));
+  for (const o of [snow, t, c]) { w.release(o, shot); w.roll(o); w.settle(o); w.hangFrom(o, 'left chain', shot); w.push(o, at(1, 0, 0), 3, shot); w.topple(o, at(1, 0, 0), shot); } w.run(3); assert.ok(!w.events.slice(n).some(e => [snow, t, c].includes(e.thing))); assert.ok([snow, t, c].every(o => o.body.rotation().w === 1 && o.speed !== undefined));
+});
+
+const MODELS = async () => { const { readFileSync } = await import('node:fs'), { gunzipSync } = await import('node:zlib'), { decode } = await import('../src/world/pack.js'), head = JSON.parse(readFileSync('public/things.json')); return { head, attrs: decode(head, new Uint8Array(gunzipSync(readFileSync('public/things.pak')))) }; };
+const ends = ({ head, attrs }, type, part) => { const it = head.items[type], k = it.parts.indexOf(part), up = THINGS[type].mount === 'ceiling', out = v => (up ? v[1] : -v[2]), all = []; for (let i = it.v[0]; i < it.v[0] + it.v[1]; i++) if (attrs.S[i * 4 + 1] === k) all.push([0, 1, 2].map(a => attrs.P[i * 3 + a] * it.scale)); const edge = all.reduce((m, v) => Math.max(m, out(v)), -9), face = all.filter(v => out(v) > edge - 0.02); return [0, 1, 2].map(a => (Math.min(...face.map(v => v[a])) + Math.max(...face.map(v => v[a]))) / 2); };
+const onBody = (t, [x, y, z]) => { const q = t.body.rotation(), p = t.body.translation(), c = { x: 2 * (q.y * z - q.z * y), y: 2 * (q.z * x - q.x * z), z: 2 * (q.x * y - q.y * x) }; return { x: p.x + x + q.w * c.x + q.y * c.z - q.z * c.y, y: p.y + y + q.w * c.y + q.z * c.x - q.x * c.z, z: p.z + z + q.w * c.z + q.x * c.y - q.y * c.x }; };
+const TWICE = Object.entries(THINGS).filter(([, d]) => d.parts.filter(p => p.role === 'support').length > 1 && ['ceiling', 'wall'].includes(d.mount) && !d.guards_drop);
+test('what loses one of its supports hangs from the other one, exactly where the model has it, in every position', async () => {
+  const models = await MODELS(); assert.ok(TWICE.length >= 3);
+  for (const [type, d] of TWICE) for (const yaw of [0, 0.7]) for (const part of d.parts.filter(p => p.role === 'support').map(p => p.name)) {
+    const w = box(), t = w.add(type, at(0, 5, 0), { room: 'box', yaw }), was = d.parts.find(p => p.role === 'support' && p.name !== part).name, end = ends(models, type, was), before = onBody(t, end); w.shoot(t, part); assert.ok(t.joint, `${type}: no joint`);
+    let worst = 0; for (let i = 0; i < 60 * 12; i++) { w.step(); const a = t.joint.body2().translation(), b = onBody(t, end); worst = Math.max(worst, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)); }
+    assert.ok(worst < 0.03, `${type}, ${part} gone: rope and ${was} up to ${worst.toFixed(2)} m apart`); const g = t.grip(was); assert.ok(Math.hypot(g.x - before.x, g.y - before.y, g.z - before.z) < 0.03, `${type}: the support has moved on the ceiling or wall`); w.physics.free();
+  }
+});
+
+const HEAVY = Object.entries(THINGS).filter(([, d]) => d.mass > 50 && d.parts.some(p => p.role === 'support'));
+test('nothing heavier than 50 kg jumps when it loses a support: an edge of it stays on the ground', () => {
+  const bad = []; assert.ok(HEAVY.length > 30); for (const [type, d] of HEAVY) for (const [i, part] of d.parts.filter(p => p.role === 'support').map(p => p.name).entries()) for (const dir of [at(0, 0, -1), at(0.6, -0.3, 0.74)]) {
+    const w = box({ outdoors: ['terrace', 'lake', 'station'].includes(d.area) }), high = d.mount === 'floor' ? 0.01 : 9 - d.size[1] - 0.1, t = w.add(type, at(0, high, 0), { room: 'box', yaw: i ? 0.8 : 0 }); w.run(1); const from = lowest(t); w.shoot(t, part, dir); let top = 0; for (let k = 0; k < 300 && !t.gone; k++) { w.step(); top = Math.max(top, lowest(t) - from); } if (top > 0.3) bad.push(`${type}, ${part}: ${top.toFixed(2)} m off the ground`); w.physics.free();
+  } assert.deepEqual(bad, []);
+});
+test('a sleigh whose runner breaks tips over, and its horses never set it upright again or lift it, only drag it along the ground', () => {
+  for (const yaw of [0, 1.2]) for (const running of [false, true]) { const w = box({ outdoors: true, min: at(-40, 0, -40), max: at(40, 12, 40) }), s = w.add('sleigh', at(0, 0.01, 0), { room: 'box', yaw }); w.run(0.5); if (running) { w.shoot(s, 'bells'); w.run(1.2); assert.ok(w.animals.some(a => a.harness === s)); assert.ok(s.up > 0.99, 'upright while it stands'); } w.shoot(s, 'runner', at(Math.cos(yaw), 0, -Math.sin(yaw))); let top = 0, over = null, back = 0, pulled = 0; for (let i = 0; i < 480; i++) { w.step(); top = Math.max(top, lowest(s)); if (w.animals.some(a => a.harness === s)) pulled++; if (over === null && s.up < 0.3) over = i / 60; else if (over !== null && s.up > 0.6) back++; }
+    const what = `yaw ${yaw}, ${running ? 'running' : 'standing'}`; assert.ok(over !== null && over < 3, `${what}: never tipped over`); assert.ok(top < 0.3, `${what}: ${top.toFixed(2)} m off the ground`); assert.equal(back, 0, `${what}: set upright again`); assert.ok(pulled > 0, 'the horses took fright'); assert.ok(!w.events.some(e => /animal.*(hurt|dies|dead)/.test(e.kind))); w.physics.free(); }
+});
+test('in a real evening the horses bolt while the sleigh is tipping, and it stays on the ground', () => {
+  let seen = 0; for (let k = 1; k <= 20 && seen < 3; k++) { const { world: w } = buildWorld(makeContract(k * 101)), s = [...w.things.values()].find(t => t.type === 'sleigh'); if (!s) { w.physics.free(); continue; } seen++; w.run(1); const y = lowest(s), n = w.events.length; w.shoot(s, 'runner', at(0, 0, -1)); let top = 0; for (let i = 0; i < 360; i++) { w.step(); top = Math.max(top, lowest(s) - y); } assert.ok(w.events.slice(n).some(e => e.kind === 'strains' && e.thing === s), `evening ${k}: the horses stay calm`); assert.ok(top < 0.3, `evening ${k}: ${top.toFixed(2)} m off the ground`); assert.ok(s.up < 0.7, `evening ${k}: it stands`); w.physics.free(); } assert.equal(seen, 3);
+});
+test('whoever stands where the sleigh tips over is under it', () => { let hit = 0; for (let k = 0; k < 6; k++) { const w = box({ outdoors: true }), s = w.add('sleigh', at(0, 0.01, 0), { room: 'box' }), p = new Person(w, { name: 'Test', at: at(1.6, 0, -1.2 + k * 0.5), traits: {} }); p.wander = false; w.people.push(p); w.run(0.5); w.shoot(s, 'runner', at(1, 0, 0)); w.run(3); if (p.dead || w.events.some(e => e.kind === 'hurt' && e.who === p)) hit++; w.physics.free(); } assert.ok(hit >= 5, `${hit} of 6`); });
+
+const drive = (w, t) => 9.81 * t.pos.y + 0.5 * t.pace(t.body.linvel(), t.body.angvel()) ** 2, rim = t => Math.max(Math.hypot(t.half.x, t.half.y), Math.hypot(t.half.z, t.half.y));
+test('a flagpole that falls against the edge of the station comes down there and is not flung away', () => {
+  const bad = []; for (const x of [42.4, 42.97, 43.4]) for (const z of [0.8, 1.78, 2.6]) for (const dir of [at(0.6, -0.3, -0.74), at(1, 0, 0), at(0.9, 0, 0.4)]) {
+    const w = bare(7), t = w.add('flagpole', at(x, 0.01, z), { room: 'station' }), y = t.pos.y; w.run(0.5); w.shoot(t, 'base bolt', dir); let top = 0, fast = 0, far = 0; for (let i = 0; i < 360; i++) { w.step(); top = Math.max(top, t.pos.y - y); const l = t.body.linvel(); fast = Math.max(fast, Math.hypot(l.x, l.y, l.z)); far = Math.max(far, Math.hypot(t.pos.x - x, t.pos.z - z)); }
+    if (top > 0.3 || fast > 11 || far > 7) bad.push(`${x}, ${z}, shot ${dir.x}, ${dir.z}: ${top.toFixed(1)} m up, ${fast.toFixed(1)} m/s, ${far.toFixed(1)} m away`); w.physics.free();
+  } assert.deepEqual(bad, []);
+});
+test('nothing that tips over against a low wall gains more energy than it takes to tip it', () => {
+  const bad = []; for (const [type, d] of Object.entries(THINGS)) { if (!['floor', 'bolted'].includes(d.mount) || type === 'sleigh') continue; for (const part of d.parts.filter(p => p.role === 'support').map(p => p.name)) for (const dir of [at(0.6, -0.3, -0.74), at(1, 0, 0.2)]) {
+    const w = box({ outdoors: ['terrace', 'lake', 'station'].includes(d.area) }), edge = w.physics.createCollider(RAPIER.ColliderDesc.cuboid(0.5, 0.6, 6).setTranslation(d.size[0] / 2 + 1.1, 0.6, 0)), t = w.add(type, at(0, 0.01, 0), { room: 'box' }); w.run(0.5); if (t.gone) { w.physics.free(); continue; } const rest = drive(w, t); w.shoot(t, part, dir); let most = 0; for (let i = 0; i < 300; i++) { w.step(); if (t.gone || w.events.some(e => ['explosion', 'bang', 'runaway', 'launch', 'speed_up'].includes(e.kind))) break; most = Math.max(most, drive(w, t) - rest); }
+    const allowed = 9.81 * (rim(t) - t.half.y) * 1.8 + 4.5; if (most > allowed) bad.push(`${type}, ${part}: ${most.toFixed(0)} J/kg, allowed ${allowed.toFixed(0)}`); w.physics.free();
+  } } assert.deepEqual(bad, []);
+});
+const beside = (type, part, side, dir, gap = 0.15) => { const w = box({ outdoors: ['terrace', 'lake', 'station'].includes(THINGS[type].area) }), t = w.add(type, at(0, 0.01, 0), { room: 'box' }), p = new Person(w, { name: 'Test', at: at(side[0] * (t.half.x + gap), 0, side[1] * (t.half.z + gap)), traits: {} }); p.wander = false; w.people.push(p); w.run(0.5); return { w, t, p, from: w.time, shoot: () => w.shoot(t, part, dir) }; };
+test('nobody is crushed at the moment of the shot: only what falls can crush', () => {
+  const bad = []; for (const [type, d] of Object.entries(THINGS)) { if (!['floor', 'bolted'].includes(d.mount)) continue; for (const part of d.parts.filter(p => p.role === 'support').map(p => p.name)) for (const side of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const dir of [at(0, 0, -1), at(1, 0, 0)]) { const { w, t, p, shoot } = beside(type, part, side, dir); if (!p.dead && !t.gone) { shoot(); w.run(0.1); if (p.dead?.how === 'crushed' || w.events.some(e => e.kind === 'hurt' && e.who === p && e.how === 'crushed')) bad.push(`${type}, ${part}, beside ${side}`); } w.physics.free(); } } assert.deepEqual([...new Set(bad)], []);
+});
+test('what falls over still kills whoever it comes down on', () => {
+  const missed = []; for (const [type, part, side, dir, gap] of [['billiard_table', 'leg', [0, 1], at(0, 0, 1), 0.6], ['christmas_tree', 'trunk stand', [0, -1], at(0, 0, -1), 0.8], ['bookcase', null, [0, 1], at(0, 0, 1), 0.6], ['wardrobe', null, [0, 1], at(0, 0, 1), 0.6], ['suit_of_armour', null, [0, 1], at(0, 0, 1), 0.6]]) { const name = part ?? THINGS[type].parts.find(p => p.role === 'support').name; let hit = 0; for (const s of [side, side.map(v => -v)]) for (const d of [dir, at(-dir.x, 0, -dir.z)]) { const { w, p, shoot } = beside(type, name, s, d, gap); shoot(); w.run(4); if (p.dead?.how === 'crushed') hit++; w.physics.free(); } if (!hit) missed.push(type); } assert.deepEqual(missed, []);
+});
+test('a carpet lies: when its rail is shot off it only comes loose, stays on the floor and crushes nobody', () => {
+  for (const dir of [at(0, 0, -1), at(1, 0, 0), at(-1, 0, 0.3)]) for (const [x, z] of [[0, 1], [0.9, 1], [1.15, 1], [-1.15, 1], [1.6, 1], [0, 4.65]]) { const w = box(), c = w.add('red_carpet', at(0, 0, 0), { room: 'box' }), p = new Person(w, { name: 'Test', at: at(x, 0, z), traits: {} }); p.wander = false; w.people.push(p); w.run(0.5); const y = c.pos.y; w.shoot(c, 'rail', dir); let top = 0; for (let i = 0; i < 180; i++) { w.step(); top = Math.max(top, c.pos.y - y); }
+    assert.ok(top < 0.05, `the carpet rose ${top.toFixed(2)} m`); assert.ok(!p.dead, `${x}, ${z}: ${p.dead?.how}`); assert.ok(!w.events.some(e => e.kind === 'hurt' || e.kind === 'topple')); assert.ok(c.cause && w.chain(c.cause).some(e => e.kind === 'shot'), 'a fall over it is still the player\'s'); w.physics.free(); }
+});
+test('a carpet blown about by an explosion covers people and crushes nobody', () => {
+  let flew = 0; for (const x of [0, 1.4, -1.4]) { const w = box(), c = w.add('red_carpet', at(0, 0, 0), { room: 'box' }), p = new Person(w, { name: 'Test', at: at(x, 0, 2), traits: {} }); p.wander = false; w.people.push(p); w.run(0.5); c.cause = w.emit('shot', { thing: c }); c.body.setLinvel(at(0, 6, 1), true); c.body.setAngvel(at(0, 0, 2.5), true); w.run(4); assert.ok(p.dead?.how !== 'crushed', 'crushed by a carpet'); assert.ok(!w.events.some(e => e.kind === 'hurt' && e.how === 'crushed')); if (w.events.some(e => e.kind === 'covered')) flew++; w.physics.free(); } assert.ok(flew > 0, 'it never came down on anyone');
+});
+test('something already on the move when it tips over keeps the force of its own speed', () => { const w = box(), t = w.add('wardrobe', at(-3, 0.01, 0), { room: 'box' }), p = new Person(w, { name: 'Test', at: at(-1.4, 0, 0), traits: {} }); p.wander = false; w.people.push(p); w.run(0.5); t.collider.setFriction(0); t.body.setLinvel(at(6, 0, 0), true); w.topple(t, at(0, 0, 1), w.emit('shot', { thing: t })); w.run(0.4); assert.equal(p.dead?.how, 'crushed'); });
+test('something that tips over is helped over its edge and not lifted onto what stands beside it', () => {
+  for (const dir of [at(0, 0, -1), at(0.6, -0.3, -0.74)]) { const w = box(), t = w.add('revolving_buffet', at(0, 0, 0), { room: 'box' }); w.add('chandelier', at(0.51, 1.94, 1.26), { room: 'box' }); w.add('carving_station', at(0.91, 0, -2.39), { room: 'box' }); w.run(1); const y = t.pos.y; w.shoot(t, 'centre post', dir); let top = 0; for (let i = 0; i < 300; i++) { w.step(); top = Math.max(top, t.pos.y - y); } assert.ok(top < Math.hypot(0.95, 0.675) - 0.675 + 0.3, `${top.toFixed(2)} m up`); w.physics.free(); }
+});
+
+const ROLLS = Object.keys(THINGS).filter(t => THINGS[t].mount === 'floor' && (THINGS[t].round || THINGS[t].parts.some(p => ['brake', 'glide'].includes(p.role))) && !THINGS[t].carries && !THINGS[t].jams);
+test('whatever rolls into somebody hits them once and rolls on past them, it does not drive them along', () => {
+  const wrong = []; let met = 0; for (const type of ROLLS) for (const v of [2.6, 4.5]) {
+    const w = new World({ seed: 5 }); w.addRoom({ id: 'lab', min: at(-30, 0, -30), max: at(30, 9, 30), outdoors: ['terrace', 'lake', 'station'].includes(THINGS[type].area) }); const t = w.add(type, at(0, 0, -5), { room: 'lab' }), p = who(w, 0, 0); p.freeze = 99; w.run(0.3); if (!t.rolling) w.roll(t); w.push(t, at(0, 0, 1), v, w.emit('shot', { thing: t }));
+    let far = 0; for (let i = 0; i < 600; i++) { w.step(); far = Math.max(far, Math.hypot(p.pos.x, p.pos.z)); } const blows = w.events.filter(e => e.who === p && ['hurt', 'swept', 'death'].includes(e.kind)); met += +blows.length > 0; if (blows.length > 1 || far > 2 || t.pos.z < 3) wrong.push(`${type} at ${v}: ${blows.map(e => e.kind)}, driven ${far.toFixed(1)} m, ends at ${t.pos.z.toFixed(1)}`); w.physics.free();
+  } assert.ok(met > ROLLS.length, `only ${met}`); assert.equal(wrong.length, 0, wrong.join('\n'));
+});
+test('a log that rolls onto cracked ice goes through it, and stays on sound ice', () => {
+  for (const cracked of [false, true]) { const w = new World({ seed: 5 }); w.addRoom({ id: 'lake', min: at(-30, 0, -30), max: at(30, 9, 30), outdoors: true }); w.add('frozen_lake', at(0, -0.25, 0), { room: 'lake' }); if (cracked) for (let i = 0; i < 2; i++) crack(w, at(0, 0, 0), 1, w.emit('shot', {})); const t = w.add('spruce_log', at(0, 0, -5), { room: 'lake' }); w.run(0.3); if (!t.rolling) w.roll(t); w.push(t, at(0, 0, 1), 2.6, null); w.run(6); assert.equal(w.events.some(e => e.kind === 'goes_under' && e.thing === t), cracked, `cracked ${cracked}`); w.physics.free(); }
+});
+test('what falls past somebody by less than half the width of a body hits them, and what misses them by more does not', () => {
+  for (const type of ['grandfather_clock', 'suit_of_armour', 'plinth', 'jukebox']) for (const side of [-1, 1]) for (const [beside, hit] of [[0.02, true], [0.21, true], [0.29, false]]) {
+    const w = box(), t = w.add(type, at(0, 0, 0), { room: 'box' }), p = new Person(w, { name: 'Test', at: at(side * (t.half.x + beside), 0, t.half.z + 0.8), traits: {} }); p.wander = false; p.freeze = 99; w.people.push(p); w.run(0.3); w.topple(t, at(0, 0, 1), w.emit('shot', { thing: t })); p.freeze = 99; w.run(4); const past = Math.abs(p.pos.x) - Math.abs(t.nearest({ ...p.pos, y: 0.2 }).x);
+    assert.equal(w.events.some(e => e.who === p && ['hurt', 'death'].includes(e.kind)), hit, `${type}, ${beside} m beside it on side ${side}, passed ${past.toFixed(2)} m away`); w.physics.free();
+  }
+});
+test('whatever tips over lands within 20 degrees of the way it was pushed, however it stands', () => {
+  const wrong = []; for (const type of ['christmas_tree', 'speaker_stack', 'suit_of_armour', 'grandfather_clock', 'bookcase', 'wardrobe', 'flagpole', 'ice_sculpture']) for (const yaw of [0, 0.2, 0.4, 0.6, 0.785, -0.4, -0.6]) {
+    const w = new World({ seed: 3 }); w.addRoom({ id: 'yard', min: at(-20, 0, -20), max: at(20, 14, 20), outdoors: true }); const t = w.add(type, at(0, 0, 0), { room: 'yard', yaw }); w.run(0.3); w.topple(t, at(0, 0, -1), w.emit('shot', { thing: t })); for (let k = 0; k < 240 && t.up > 0.35; k++) w.step(); const q = t.turn, off = Math.abs(Math.atan2(2 * (q.x * q.y - q.w * q.z), -2 * (q.y * q.z + q.w * q.x))) * 180 / Math.PI; if (t.up > 0.35 || off > 20) wrong.push(`${type} at ${yaw}: ${off.toFixed(0)} degrees, upright ${t.up.toFixed(2)}`); w.physics.free();
+  } assert.equal(wrong.length, 0, wrong.join('; '));
+});
+test('the revolving door is as round as it is drawn, jammed or not, and with its glass shot out things fly through it', () => {
+  const door = shot => { const w = box(), t = w.add('revolving_door', at(0, 0, 0), { room: 'box' }); w.run(0.2); if (shot) w.shoot(t, shot); w.run(0.3); return { w, t }; }, reach = (w, a, y) => { const d = at(Math.sin(a), 0, Math.cos(a)), hit = w.physics.castRay(new RAPIER.Ray(at(-3 * d.x, y, -3 * d.z), d), 6, true); return hit ? 3 - hit.timeOfImpact : null; };
+  for (const shot of [null, 'bearing']) { const { w } = door(shot); for (let a = 0; a < 6.2; a += 0.39) for (const y of [0.1, 1.2, 2.3]) { const r = reach(w, a, y); assert.ok(Math.abs(r - 1.17) < 0.02, `${shot} at ${a.toFixed(2)}, ${y} m up: ${r}`); } w.physics.free(); }
+  const { w, t } = door('panes'); assert.ok(t.open); for (let a = 0; a < 6.2; a += 0.39) { assert.ok(Math.abs(reach(w, a, 1.2) - 0.1) < 0.02, `post ${reach(w, a, 1.2)}`); const low = reach(w, a, 0.1); assert.ok(low > 1.1 && low < 1.25, `ring ${low}`); } w.remove(t); assert.equal([...w.byCollider.values()].includes(t), false); w.run(0.2); assert.equal(reach(w, 0, 1.2), null); w.physics.free();
+  const fly = shot => { const { w } = door(shot), o = w.add('ice_bucket', at(0.55, 1.1, -3), { room: 'box' }); o.body.setLinvel(at(0, 1.5, 9), true); let past = -9; for (let i = 0; i < 90; i++) { w.step(); past = Math.max(past, o.pos.z); } w.physics.free(); return past; }; assert.ok(fly('panes') > 1.5, `${fly('panes')}`); assert.ok(fly(null) < 0, `${fly(null)}`);
+});
+test('whoever stands between something heavy that tips over and what stops it is knocked down, not killed', () => {
+  for (const [type, stop, far] of [['revolving_buffet', 'banquet_table', 2.8], ['wardrobe', 'billiard_table', 2.4]]) for (const x of [-0.3, 0, 0.4]) { const w = box(), t = w.add(type, at(0, 0, 0), { room: 'box' }), o = w.add(stop, at(0, 0, far), { room: 'box' }), p = new Person(w, { name: 'Test', at: at(x, 0, t.half.z + 0.52), traits: {} }); p.wander = false; p.freeze = 99; w.people.push(p); w.run(0.3); w.topple(t, at(0, 0, 1), w.emit('shot')); w.run(4); assert.ok(t.up > 0.2 && t.up < 0.9, `${type} does not lean on the ${o.type}: ${t.up}`); assert.ok(w.events.some(e => e.kind === 'hurt' && e.who === p), `${type} at ${x}: nothing happened`); assert.ok(!p.dead, `${type}: ${p.dead?.how}`); w.physics.free(); }
+});
+
+const goesOver = (heavy, prop, x, z, yaw = 0) => { const w = lab(), t = w.add(heavy, at(0, 0, 0)), o = w.add(prop, at(x, 0, z), { yaw }); w.run(0.3); w.topple(t, at(0, 0, -1), w.emit('shot')); let fast = 0; for (let i = 0; i < 240; i++) { w.step(); if (!o.gone) fast = Math.max(fast, Math.hypot(...Object.values(o.body.linvel()))); } return { w, t, o, fast }; };
+test('something light does not stop something heavy that tips onto it: it is thrown aside or crushed', () => {
+  const wrong = []; for (const [heavy, off] of [['revolving_buffet', 0.95], ['wardrobe', 0.3]]) for (const prop of ['dining_chair', 'rope_barrier', 'cello', 'library_ladder', 'telescope', 'music_stand', 'bar_stool', 'floor_candle']) for (const x of [-0.76, 0]) for (const z of [0.35, 0.95]) {
+    const { w, t, o, fast } = goesOver(heavy, prop, x, -off - z, 0.5); if (t.up > 0.35) wrong.push(`${heavy} rests on a ${prop} at ${x}, ${z}: ${t.up.toFixed(2)}`); if (fast > 9) wrong.push(`${prop} shoots away at ${fast.toFixed(1)} m/s`); if (lowest(o) < -0.1) wrong.push(`${prop} sinks into the floor`); w.physics.free();
+  } assert.deepEqual(wrong, []);
+});
+
+test('something heavy that comes to rest on something light presses it flat, whichever way it fell', () => {
+  const wrong = []; for (const [heavy, prop] of [['speaker_stack', 'cello'], ['speaker_stack', 'telescope'], ['fortune_teller', 'telescope'], ['suit_of_armour', 'telescope'], ['grandfather_clock', 'cello']]) for (const d of [at(1, 0, 0), at(0, 0, -1)]) for (const gap of [0.15, 0.45]) {
+    const w = lab(), t = w.add(heavy, at(0, 0, 0)), o = w.add(prop, at(0, 0, 0)), k = l => Math.abs(d.x) * l.x + Math.abs(d.z) * l.z, far = k(t.half) + k(o.half) + gap; o.body.setTranslation({ x: d.x * far + 0.1 * d.z, y: o.pos.y, z: d.z * far + 0.1 * d.x }, true); w.run(0.3); w.topple(t, d, w.emit('shot')); w.run(5); if (t.up > 0.25) wrong.push(`${heavy} on ${prop}, ${gap} ${d.x ? 'x' : 'z'}: ${t.up.toFixed(2)}`); w.physics.free();
+  } assert.deepEqual(wrong, []);
+});
+
+test('something heavy still stops what tips onto it, and a stone is not crushed', () => {
+  for (const [heavy, prop, z] of [['revolving_buffet', 'banquet_table', 2.2], ['wardrobe', 'billiard_table', 1.9]]) { const { w, t, o } = goesOver(heavy, prop, 0, -z); assert.ok(t.up > 0.4, `${heavy} on ${prop}: ${t.up.toFixed(2)}`); assert.ok(!o.flat); w.physics.free(); }
+  const { w, o } = goesOver('wardrobe', 'curling_stone', 0, -1); assert.ok(!o.flat); w.physics.free();
+});
+
+const drop = (type, prop, from) => { const w = lab(), o = w.add(prop, at(0, 0, 0)), t = w.add(type, at(0, from, 0)); w.release(t, w.emit('shot')); w.run(3); return { w, low: t.pos.y, o, t }; };
+test('something heavy that falls on something light goes on down, and something light that falls crushes nothing', () => {
+  const c = drop('chandelier', 'dining_chair', 5); assert.ok(c.o.flat, 'the chair stands'); assert.ok(c.o.half.y < 0.12, `${c.o.half.y}`); assert.ok(c.low < 1.3, `lies at ${c.low.toFixed(2)} m`); const s = drop('string_lights', 'dining_chair', 4); assert.ok(!s.o.flat);
+});
+
+test('nobody sits down on a chair that is crushed, and a cage with an animal in it is not crushed', () => {
+  const { w, o } = drop('chandelier', 'dining_chair', 5), p = who(w, 3, 0); assert.ok(o.flat); assert.ok(!p.goUse(o, 'sit')); w.physics.free(); const c = drop('chandelier', 'parrot_cage', 5); assert.ok(!c.o.flat); c.w.physics.free();
+});
+
+test('the ring of something heavy reaches past a light thing in its way, but not past a heavy or fixed one', () => {
+  const reaches = prop => { const w = lab(), t = w.add('wardrobe', at(0, 0, 0)), o = prop && w.add(prop, at(0, 0, prop === 'banquet_table' ? 1.2 : 0.8)); if (prop === 'dining_table') o.fixed = true; w.run(0.3); const d = dangers(w).find(d => d.thing === t && d.tips && d.part); w.physics.free(); return d ? d.spot.z + Math.abs(d.span?.z ?? 0) + d.r : 0; }, free = reaches(null);
+  assert.ok(free > 1.5, `${free}`); for (const prop of ['dining_chair', 'rope_barrier', 'cello']) assert.ok(Math.abs(reaches(prop) - free) < 0.1, `${prop} ${reaches(prop)}`); assert.ok(reaches('banquet_table') < free - 0.3, `${reaches('banquet_table')}`);
 });

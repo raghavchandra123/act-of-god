@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { THINGS } from '../src/sim/things.js';
 import { registerHooks } from 'node:module';
 import { at, hotel } from './bench.js';
+import { fire } from '../src/sim/gadgets.js';
 import { spread, extent, blaze, fill, look, dustOf, markOf, escape, flight, wicks, tuck, shardsOf, brightest, crown, trail, toward, SPARK_AT, BLOWN, gale, metered, airborne, strikes, clearRun } from '../src/world/effects/plan.js';
 
 registerHooks({ load: (url, context, next) => next(url, url.endsWith('.json') ? { ...context, importAttributes: { type: 'json' } } : context) }); const { Effects } = await import('../src/world/effects.js'), { Air } = await import('../src/world/effects/air.js'), { KIND } = await import('../src/world/effects/sprites.js');
@@ -184,6 +185,13 @@ test('a flour cloud is thickest where the sack broke and is lit from the side of
 test('flour is drawn darker and thicker in the white kitchen than in front of wallpaper', () => {
   const w = hotel(), white = id => { const r = w.rooms.get(id), air = new Air(null); air.begin(0); air.room({ id, min: r.min, max: r.max, volume: r.volume, air: { smoke: 0, steam: 0, powder: 0, gas: 0.05 * r.volume, flour: 0.07 * r.volume } }, 1, 0.5, 0); return Array.from({ length: air.n }, (_, i) => [air.lo.getW(i), air.more.getW(i)]); };
   assert.ok(white('kitchen').every(([kind, v]) => v === (kind === KIND.flour ? 1 : 0))); assert.ok(white('dining').every(([, v]) => v === 0));
+});
+
+test('seasoning is seen as a short puff where it was aimed, on a long table and on a glass in somebody\'s hand', () => {
+  const fx = new Effects(new THREE.Scene(), new THREE.Texture(), { wrap: m => m, level: Array(40).fill(1) }, { inside: null, night: null }), w = hotel(), t = w.add('banquet_table', at(-10, 1, -4)), p = w.people[0] ?? { able: true, traits: {}, pos: at(-20, 0, -4), swallow() {} }; fx.step(w, 1 / 60, []);
+  for (const [id, hit] of [['seasoning', { thing: t, at: at(-8.2, 1.7, -3.4) }], ['nightcap', { thing: t, at: at(-11.9, 1.7, -3.4) }], ['seasoning', { who: p, what: 'glass', at: at(-20, 1.3, -3.9) }]]) {
+    const n = w.events.length; assert.ok(fire(w, id, hit).ok, id); for (const e of w.events.slice(n)) fx.on(e, w); assert.ok(fx.puffs.length >= 6 && fx.puffs.length <= 16, `${id} ${fx.puffs.length} puffs`); for (const q of fx.puffs) assert.ok(Math.hypot(q.x - hit.at.x, q.y - hit.at.y, q.z - hit.at.z) < 0.4, `${id} ${Object.keys(hit)[0]}`); assert.ok(fx.puffs.some(q => q.life > 0.9)); for (let i = 0; i < 100; i++) fx.step(w, 1 / 60, []); assert.equal(fx.puffs.length, 0, 'still there after 1.7 s');
+  }
 });
 
 test('a leak is drawn and lit in the room where the thing lies now, not where it stood', () => {

@@ -2,9 +2,11 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { route } from './nav.js';
 import { ROOMS } from './hotel.js';
 import { INSIDE } from './uses.js';
+import { seatOf } from './seats.js';
 import { fright } from './fright.js';
 
 const TAU = Math.PI * 2, flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), toward = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
+const settled = p => !!p.using && (INSIDE.has(p.using.verb) || !!seatOf(p.using.thing, p.using.verb));
 const has = (r, p) => p.x >= r.min.x && p.x <= r.max.x && p.z >= r.min.z && p.z <= r.max.z, SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const WALLS = Object.fromEntries(ROOMS.filter(r => r.solids && !r.balcony).map(r => [r.id, r.solids]));
 const KIND = {
@@ -68,9 +70,14 @@ export class Animal {
   }
   free(yaw, far) { const s = Math.sin(yaw), c = Math.cos(yaw), { x, z } = this.pos, k = this.k; let d = 0; while (d < far + k.nose && this.clear({ x: x + s * (d + 0.4), z: z + c * (d + 0.4) }, k.wide)) d += 0.4; const hit = this.ahead(yaw, d, 1, t => this.stops(t)); return Math.min(d, hit ? hit.gap : d) - k.nose; }
   turn(want, far, spread = Math.PI) {
-    const side = this.world.random() < 0.5 ? 1 : -1; let best = want, top = -1e9, run = 0;
+    if (this.harness) return this.side(want, far, spread); const side = this.world.random() < 0.5 ? 1 : -1; let best = want, top = -1e9, run = 0;
     for (let i = 0; i < 24; i++) { const off = ((i + 1) >> 1) * (i & 1 ? side : -side) * TAU / 24; if (Math.abs(off) > spread + 1e-6) continue; const f = Math.min(this.free(want + off, far), far), v = f - Math.abs(off) * far * 0.15; if (v > top) { top = v; best = want + off; run = f; } }
-    this.yaw = wrap(best); if (run <= 0.2 && !this.harness) this.pause = 0.3; return run;
+    this.yaw = wrap(best); if (run <= 0.2) this.pause = 0.3; return run;
+  }
+  // A team never leaves it to chance, so that a look at the sleigh is enough: it turns to the side on which a straight run gets further from here, and where both are alike one sleigh always turns the same way.
+  side(want, far, spread) {
+    const way = off => { const run = this.free(want + off, 60), near = Math.min(run, far); return { off, run: near, aside: Math.abs(off) < 1.6 ? run * Math.sin(Math.abs(off)) : 0, v: near - Math.abs(off) * far * 0.15 }; }, on = way(0), best = k => { let out = null, room = 0; for (let n = 1; n * TAU / 24 <= spread + 1e-6; n++) { const t = way(k * n * TAU / 24); room = Math.max(room, t.aside); if (!out || t.v > out.v) out = t; } return { ...out, room }; }, left = best(-1), right = best(1), more = right.room - left.room;
+    const to = on.v >= Math.max(left.v, right.v) ? on : (Math.abs(more) > 0.5 ? more > 0 : this.harness.id % 2) ? right : left; this.yaw = wrap(want + to.off); return to.run;
   }
 
   move(dt, v) {
@@ -99,7 +106,7 @@ export class Animal {
     if (food) { const way = this.way(food); if (way) { this.goal = { thing: food }; this.path = way; return; } this.eaten.add(food); }
     const who = w.people.filter(q => this.fair(q) && flat(q.pos, p) < 12).sort((a, b) => flat(a.pos, p) - flat(b.pos, p))[0]; if (who && this.free(toward(p, who.pos), 12) > flat(who.pos, p) - 1) { this.goal = { who }; return; } this.roam(1.5);
   }
-  fair(q) { return q.able && q !== this.catcher && q.room === this.room && !(this.met.get(q) > this.world.time) && !(q.using && INSIDE.has(q.using.verb)); }
+  fair(q) { return q.able && q !== this.catcher && q.room === this.room && !(this.met.get(q) > this.world.time) && !settled(q); }
   way(t) { this.routes++; const p = this.pos, d = flat(t.pos, p); if (t.room === this.room && this.free(toward(p, t.pos), d) > d - 1.8) return [{ x: t.pos.x, z: t.pos.z }]; const path = route(this.world, { ...p }, this.room, { ...t.pos, y: t.room.min.y }, t.room); return path?.length && !path.some(n => n.stairs) ? path : null; }
   pull(t) {
     const w = this.world, d = flat(t.pos, this.pos) || 1, dir = { x: (this.pos.x - t.pos.x) / d || 0.01, y: 0.2, z: (this.pos.z - t.pos.z) / d }, e = w.emit('food_ruined', { thing: t, animal: this.kind, loud: 0.4, cause: this.cause }); this.did.add(e); this.eaten.add(t); this.goal = null; this.pause = 3; if (t.drowsy) w.after(4, () => { this.left = 0; this.asleep = true; });
@@ -134,10 +141,16 @@ export class Animal {
   }
 
   haul(dt) {
-    const s = this.harness, b = s.body; if (s.gone || s.fixed || s.parts.harness.broken) { this.left = 0; return this.unhitch(); } this.move(dt, Math.min(this.v + 9 * dt, this.left < 0.7 ? Math.max(1, this.left * 9) : 6.5)); const at = s.pos, yaw = toward(at, this.pos), x = this.pos.x - Math.sin(yaw) * TRACE - at.x, z = this.pos.z - Math.cos(yaw) * TRACE - at.z, d = Math.hypot(x, z), f = Math.min(1 / dt, 11 / (d || 1));
+    const s = this.harness, b = s.body; if (s.gone || s.fixed || s.parts.harness.broken) { this.left = 0; return this.unhitch(); } if ((this.spilt ||= this.world.tipping.has(s) || lie(s).up < 0.95)) return this.drag(dt); this.move(dt, Math.min(this.v + 9 * dt, this.left < 0.7 ? Math.max(1, this.left * 9) : 6.5)); const at = s.pos, yaw = toward(at, this.pos), x = this.pos.x - Math.sin(yaw) * TRACE - at.x, z = this.pos.z - Math.cos(yaw) * TRACE - at.z, d = Math.hypot(x, z), f = Math.min(1 / dt, 11 / (d || 1));
     if (d > 1.5) { this.left = 0.001; return; } s.cause = this.cause; const face = (s.yaw += Math.max(-4 * dt, Math.min(4 * dt, wrap(yaw - s.yaw)))); b.setLinvel({ x: x * f, y: b.linvel().y, z: z * f }, true); b.setRotation({ x: 0, y: Math.sin(face / 2), z: 0, w: Math.cos(face / 2) }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true);
   }
-  unhitch() { const w = this.world, i = w.animals.indexOf(this), s = this.harness; if (!s.gone && !s.fixed) s.body.setLinvel({ x: 0, y: 0, z: 0 }, true); if (i >= 0) w.animals.splice(i, 1); }
+  // A sleigh that tips over is no longer held upright. The horses stay ahead of it while it falls, and then pull it along the ground.
+  drag(dt) {
+    const w = this.world, s = this.harness, b = s.body, v = b.linvel(), falls = w.tipping.has(s), own = Math.hypot(v.x, v.z), far = flat(s.pos, this.pos), pace = Math.max(this.left < 0.7 ? 1 : falls ? 0.6 : 2.4, far < TRACE + 0.2 ? own : 0); this.move(dt, this.v > pace ? Math.max(pace, this.v - 6 * dt) : Math.min(pace, this.v + 3 * dt));
+    const x = this.pos.x - s.pos.x, z = this.pos.z - s.pos.z, d = Math.hypot(x, z); if (d > TRACE + 1.5) { this.left = 0.001; return; } if (d <= TRACE || falls) return;
+    const dx = x / d * this.v - v.x, dz = z / d * this.v - v.z, k = Math.min(1, 6 * dt / (Math.hypot(dx, dz) || 1)); b.setLinvel({ x: v.x + dx * k, y: v.y, z: v.z + dz * k }, true);
+  }
+  unhitch() { const w = this.world, i = w.animals.indexOf(this), s = this.harness; if (!s.gone && !s.fixed && !this.spilt) s.body.setLinvel({ x: 0, y: 0, z: 0 }, true); if (i >= 0) w.animals.splice(i, 1); }
 
   touch() {
     const w = this.world; for (const p of w.people) {
@@ -158,7 +171,7 @@ export class Animal {
   notice() {
     const w = this.world, k = this.k; for (const p of w.people) {
       if (!p.able || p.fleeing || p.onStairs || p === this.held || p.room !== this.room || !facing(p, this.pos)) continue; const dx = p.pos.x - this.pos.x, dz = p.pos.z - this.pos.z, d = Math.hypot(dx, dz); if (d > 14 || !p.sees(this.pos)) continue;
-      if (d < 10 && this.scares(p)) { p.flee({ ...this.pos }, this.cause); continue; } if (!k.lift || this.v < 2 || p === this.catcher || p.using && INSIDE.has(p.using.verb)) continue;
+      if (d < 10 && this.scares(p)) { p.flee({ ...this.pos }, this.cause); continue; } if (!k.lift || this.v < 2 || p === this.catcher || settled(p)) continue;
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw), along = dx * s + dz * c, side = dx * c - dz * s, wide = k.wide + 0.7; if (along < 0 || along > this.v * (k.wide > 0.5 ? 1.4 : 0.6) + 1 || Math.abs(side) > wide || p.dodging > w.time) continue; p.dodging = w.time + 1; this.aside(p, this.yaw + (side < 0 ? -1 : 1) * Math.PI / 2, wide + 0.9 - Math.abs(side), this.cause);
     }
     if (this.kind === 'dog') this.chase();

@@ -6,9 +6,12 @@ import { rng } from '../src/sim/world.js';
 import { route } from '../src/sim/nav.js';
 import { THINGS } from '../src/sim/things.js';
 import { ROOMS, ALWAYS } from '../src/sim/hotel.js';
-import { audit, boxOf, jaccard } from './placement.js';
+import { height } from '../src/world/landscape.js';
+import { stepRides } from '../src/sim/uses.js';
+import { stepHoists } from '../src/sim/mishaps.js';
+import { audit, boxOf, inTheWay, jaccard, showing, ways } from './placement.js';
 
-const N = 80, hotels = Array.from({ length: N }, (_, i) => makeContract(101 + i * 7919).placements), found = hotels.map(h => audit(h, THINGS, ROOMS, { fixtures: ALWAYS }));
+const N = 80, hotels = Array.from({ length: N }, (_, i) => makeContract(101 + i * 7919).placements), found = hotels.map(h => audit(h, THINGS, ROOMS, { fixtures: ALWAYS, ground: height }));
 const rare = (kind, most) => { const bad = found.flat().filter(f => f.kind === kind); assert.ok(bad.length / N <= most, `${bad.length} in ${N} hotels: ${bad.slice(0, 6).map(f => `${f.type} in the ${f.room} ${f.what} (${Object.values(f.at ?? {}).map(v => v.toFixed(1))})`).join('; ')}`); };
 const bare = (c, placements = c.placements) => ({ ...c, placements, guests: [], staff: [], grudges: [], evening: { ...c.evening, owners: [], quirks: [] } });
 const kinds = h => h.map(p => p.type), at = (h, type) => h.filter(p => p.type === type).map(p => boxOf(p, THINGS));
@@ -20,6 +23,11 @@ test('everything stands, hangs or leans on something real', () => rare('held', 0
 test('the lines people walk between doors stay clear', () => rare('walk', 0));
 test('nothing large stands right behind the glass or right in front of it', () => rare('view', 0.05));
 test('what holds a hanging thing up can be hit from somewhere on the ridge', () => rare('hidden', 0.05));
+test('the foot of everything that works outdoors can be seen from somewhere on the ridge', () => rare('bank', 0));
+test('hardly anything that works stands behind other things, counting them all as solid boxes', () => rare('covered', 1));
+test('from the ridge something can be seen standing at the right end of the terrace', () => { const empty = hotels.flatMap((h, i) => (showing(h, THINGS, height, [15, 34]).length ? [] : [101 + i * 7919])); assert.deepEqual(empty, []); });
+test('the cable car, the lift and the dumb waiter have a hand of air all along their way', () => { const bad = [], rise = {}; for (const [i, h] of hotels.entries()) for (const m of ways(h, THINGS, { stepRides, stepHoists })) { rise[m.p.type] = m.end.y0 - m.way[0].y0; for (const p of inTheWay(h, THINGS, m)) bad.push(`${101 + i * 7919} ${m.p.type}: ${p.type} ${p.at.x.toFixed(1)},${p.at.y.toFixed(1)},${p.at.z.toFixed(1)}`); } assert.ok(rise.cable_car > 5 && rise.lift > 4.9 && rise.dumbwaiter > 4.9, JSON.stringify(rise)); assert.deepEqual(bad, []); });
+test('nothing stands under the seat of the zip line', () => { const bad = []; for (const [i, h] of hotels.entries()) for (const z of at(h, 'zip_line')) for (const p of h) { const o = boxOf(p, THINGS); if (p !== z.p && !THINGS[p.type].guards_drop && o.x0 < z.x1 && o.x1 > z.x0 && o.z0 < z.z1 && o.z1 > z.z0 && o.y1 > z.y0 - 0.9 && o.y0 < z.y0) bad.push(`${101 + i * 7919} ${p.type}`); } assert.deepEqual(bad, []); });
 test('there is one of each large thing, and party kit stays out of the bedrooms', () => { rare('twin', 0); rare('taste', 0); });
 
 test('the hotel sign hangs centred over the front door, between the pillars, where it can fall on people', () => { for (const h of hotels) { const [s, ...more] = at(h, 'hotel_sign'); assert.ok(s && !more.length); assert.ok(Math.abs((s.x0 + s.x1) / 2 - 3.5) < 0.05); assert.ok(s.y0 >= 9 && s.z0 > 0.36 && s.z1 < 1.2); } });

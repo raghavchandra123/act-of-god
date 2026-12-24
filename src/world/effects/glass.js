@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MOON } from '../landscape.js';
 import { shardsOf, brightest } from './plan.js';
-import panes from '../panes.json';
+import panes from '../panes.json' with { type: 'json' };
 
 const SLABS = 600, o = new THREE.Object3D(), m1 = new THREE.Matrix4(), blend = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
 const SKY = 'const vec3 MOONWARD=vec3(' + MOON.toArray().map(v => v.toFixed(4)).join() + '); vec3 night(vec3 d){ return mix(vec3(.09,.12,.20),vec3(.018,.030,.070),clamp(d.y*2.+.2,0.,1.)); }';
@@ -15,7 +15,7 @@ void main(){ vE=edge; vL=lamp; vT=tone; float h=fract(sin(dot(position.xy,vec2(1
       fragmentShader: /* glsl */`varying float vE; varying vec3 vP, vN, vO, vT; varying vec4 vL; ${SKY}
 void main(){ vec3 V=normalize(cameraPosition-vP), N=normalize(vN); if(dot(N,V)<0.) N=-N; float nv=clamp(dot(N,V),0.,1.), F=.04+.70*pow(clamp(1.-nv,0.,1.),5.); vec3 R=reflect(-V,N), L=vL.xyz-vP; float ld=length(L), near=vL.w/(1.+.10*ld*ld); L/=max(ld,.01);
  float s=clamp(dot(N,normalize(L+V+1e-4)),0.,1.), flash=pow(s,110.)*7.+pow(s,16.)*.22, mo=clamp(dot(R,MOONWARD),0.,1.), rim=1.-smoothstep(0.,max(fwidth(vE)*1.5,.025),1.-vE), out1=.5+.5*dot(vO/max(length(vO),1e-4),L), lit=.22+.78*out1*out1;
- vec3 warm=vT*near, c=mix(night(R),warm*.55,smoothstep(.10,-.40,R.z))*F+warm*flash+vec3(1.6,1.9,2.4)*pow(mo,90.)+(vec3(.16,.22,.25)+warm*.75)*rim*lit; float a=clamp(.03+F*.55+rim*lit*.45+min(1.,flash*near)*.5,0.,1.); gl_FragColor=vec4(c,a); }` }), SLABS); Object.assign(this.slabs, { count: 0, frustumCulled: false, renderOrder: 2.2 }); scene.add(this.slabs);
+ vec3 warm=vT*near, c=mix(night(R),warm*.55,1.-smoothstep(-.40,.10,R.z))*F+warm*flash+vec3(1.6,1.9,2.4)*pow(mo,90.)+(vec3(.16,.22,.25)+warm*.75)*rim*lit; float a=clamp(.03+F*.55+rim*lit*.45+min(1.,flash*near)*.5,0.,1.); gl_FragColor=vec4(c,a); }` }), SLABS); Object.assign(this.slabs, { count: 0, frustumCulled: false, renderOrder: 2.2 }); scene.add(this.slabs);
     const q = new THREE.InstancedBufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3)); q.setIndex([0, 1, 2, 0, 2, 3]); this.box = new THREE.InstancedBufferAttribute(new Float32Array(panes.length * 4), 4); this.hit = new THREE.InstancedBufferAttribute(new Float32Array(panes.length * 4), 4); q.setAttribute('box', this.box); q.setAttribute('hit', this.hit); q.instanceCount = 0;
     this.edge = new THREE.Mesh(q, new THREE.ShaderMaterial({ ...blend, uniforms: { uNoise: { value: noise } }, vertexShader: 'attribute vec4 box, hit; varying vec4 vB, vH; varying vec3 vP; void main(){ vB=box; vH=hit; vP=vec3(mix(box.xz,box.yw,position.xy),.03); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }',
       fragmentShader: /* glsl */`varying vec4 vB, vH; varying vec3 vP; uniform sampler2D uNoise; ${SKY}

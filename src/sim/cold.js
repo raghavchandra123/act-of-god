@@ -20,7 +20,7 @@ export function stepCold(w, dt) {
   for (const r of w.rooms.values()) { const cold = Math.max(-14, 20 - 300 * r.air.coolant / r.volume); if (cold < 18 && r.temp > cold) r.temp += (cold - r.temp) * 0.06 * dt; }
   for (const p of w.people) {
     if (p.dead || !p.room || !p.trip) continue; breathe(w, p, dt); if (p.dead) continue; const nipped = w.time - p.nipped < 0.3;
-    if (!nipped && p.room.temp >= -4 || !(p.down > 0 && !p.choking && !p.tumbling || p.trapped && p.trapped.thing.type !== 'cable_car')) { p.chill = 0; continue; }
+    if (!nipped && p.room.temp >= -4 || !(p.down > 0 && p.downCause?.kind !== 'choking' && !p.tumbling || p.trapped && p.trapped.thing.type !== 'cable_car')) { p.chill = 0; continue; }
     p.chill = (p.chill ?? 0) + dt * (p.wet ? 2 : 1) * (nipped ? 3 : 1); if (p.chill > 32) p.die('frozen', p.trapped?.cause ?? p.downCause);
   }
 }

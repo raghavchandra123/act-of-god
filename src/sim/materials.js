@@ -1,14 +1,14 @@
-const solid = { density: 700, breakEnergy: Infinity, ignite: Infinity, burnTime: 0, melt: Infinity, conducts: 0, absorbs: 0, loud: 0.4, ricochet: 0, pierce: 1, slip: 0 };
+const solid = { skull: Infinity, density: 700, breakEnergy: Infinity, ignite: Infinity, burnTime: 0, melt: Infinity, conducts: 0, absorbs: 0, loud: 0.4, ricochet: 0, pierce: 1, slip: 0 };
 const m = props => ({ ...solid, ...props });
 
 export const MATERIALS = {
-  wood: m({ density: 650, breakEnergy: 900, ignite: 300, burnTime: 90, absorbs: 0.2, loud: 0.5 }),
-  glass: m({ density: 2500, breakEnergy: 12, loud: 0.9, shards: true }),
+  wood: m({ skull: 30, density: 650, breakEnergy: 900, ignite: 300, burnTime: 90, absorbs: 0.2, loud: 0.5 }),
+  glass: m({ skull: 26, density: 2500, breakEnergy: 12, loud: 0.9, shards: true }),
   crystal: m({ density: 2900, breakEnergy: 10, loud: 1, shards: true }),
   ceramic: m({ density: 2300, breakEnergy: 18, loud: 0.8, shards: true }),
-  stone: m({ density: 2600, breakEnergy: 6000, loud: 0.6, ricochet: 0.5, pierce: 0 }),
-  steel: m({ density: 7800, conducts: 1, loud: 1, ricochet: 0.8, pierce: 0 }),
-  brass: m({ density: 8500, conducts: 1, loud: 1, ricochet: 0.6, pierce: 0 }),
+  stone: m({ skull: 20, density: 2600, breakEnergy: 6000, loud: 0.6, ricochet: 0.5, pierce: 0 }),
+  steel: m({ skull: 20, density: 7800, conducts: 1, loud: 1, ricochet: 0.8, pierce: 0 }),
+  brass: m({ skull: 20, density: 8500, conducts: 1, loud: 1, ricochet: 0.6, pierce: 0 }),
   wire: m({ density: 7800, breakEnergy: 60, conducts: 1, loud: 0.3 }),
   rope: m({ density: 900, breakEnergy: 40, ignite: 230, burnTime: 12, absorbs: 0.6, loud: 0.1 }),
   fabric: m({ density: 300, breakEnergy: 200, ignite: 220, burnTime: 25, absorbs: 1, loud: 0.05 }),
@@ -20,10 +20,17 @@ export const MATERIALS = {
   snow: m({ density: 250, breakEnergy: 4, melt: 0, loud: 0.02, slip: 0.3, becomes: 'water' }),
   plant: m({ density: 400, breakEnergy: 80, ignite: 320, burnTime: 30, absorbs: 0.3, loud: 0.1 }),
   food: m({ density: 800, breakEnergy: 10, ignite: 260, burnTime: 40, absorbs: 0.4, loud: 0.05, slip: 0.4 }),
-  plastic: m({ density: 1100, breakEnergy: 70, ignite: 350, burnTime: 45, melt: 180, loud: 0.3 }),
+  plastic: m({ skull: 40, density: 1100, breakEnergy: 70, ignite: 350, burnTime: 45, melt: 180, loud: 0.3 }),
   rubber: m({ density: 1200, breakEnergy: 500, ignite: 330, burnTime: 60, loud: 0.1 }),
   flesh: m({ density: 1000, breakEnergy: 80, conducts: 0.6, absorbs: 0.1, loud: 0.1 })
 };
+
+const EDGES = {
+  stone: 'marble_bust plinth fireplace tiled_stove sauna_stove', brass: 'signal_cannon', glass: 'aquarium', plastic: 'sun_bed snowmobile', fabric: 'flour_sacks',
+  steel: 'gas_hob stand_mixer steel_worktop dishwasher balcony_railing barbell fire_pit generator steam_press boiler snow_cannon',
+  wood: 'grand_piano banquet_table bar_counter billiard_table writing_desk firewood_stack whisky_cask grandfather_clock bookcase secret_bookcase wardrobe log_stack spruce_log trick_guillotine'
+};
+export const RIMS = Object.fromEntries(Object.entries(EDGES).flatMap(([material, things]) => things.split(' ').map(k => [k, material])));
 
 const fluid = props => ({ conducts: 0, slip: 0, ignite: Infinity, burnTime: 0, freeze: -Infinity, boil: 100, puts_out: false, ...props });
 

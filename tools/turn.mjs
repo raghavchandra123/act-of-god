@@ -13,7 +13,7 @@ export function submit(cmd) {
   save(`waiting/${name}.json`, { name, kind: kindOf(text), cmd: few(cmd), cwd: process.cwd(), env, limit: +(process.env.LIMIT ?? 20), at: Date.now() }); return name;
 }
 export async function result(name) {
-  let end; while (!(end = load(`done/${name}.json`))) await new Promise(r => setTimeout(r, 1000));
+  let end, gone = 0; while (!(end = load(`done/${name}.json`))) { gone = ['waiting', 'running'].some(d => fs.existsSync(`${jobs}${d}/${name}.json`)) ? 0 : gone + 1; if (gone > 10) { console.error(`job ${name} was taken out of the queue`); return 1; } await new Promise(r => setTimeout(r, 1000)); }
   process.stdout.write(fs.readFileSync(`${jobs}out/${name}.txt`, 'utf8')); console.error(`job ${name}: ${end.why}, ${end.seconds} s`); return end.code;
 }
 export async function turn() { if (!process.env.RUNNER) process.exit(await result(submit([process.execPath, ...process.argv.slice(1)]))); }

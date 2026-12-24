@@ -1,0 +1,5 @@
+import { test } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
+import { WEATHER, setWeather } from '../src/world/landscape.js';
+
+test('the air behind the desk can change to any weather without opening another evening', () => { let flakes = null; const s = { scene: { fog: {} }, sky: { uniforms: { uCloud: {}, uSky: {} } }, moon: {}, snow: { uniforms: { uWind: {} }, amount(k) { flakes = k; } } }; for (const [id, w] of Object.entries(WEATHER)) { setWeather(s, id); assert.deepEqual([s.weather, s.scene.fog.density, s.sky.uniforms.uCloud.value, s.sky.uniforms.uSky.value, s.moon.intensity, flakes, s.snow.uniforms.uWind.value], [w, w.haze, w.cloud, w.sky, w.moon, w.flakes, w.wind], id); } });
+test('a case file opens with the weather of that case', () => { const src = fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'); assert.match(src, /function brief\(offer\) \{ const c = desk\.contract\(offer\); [^\n]*?setWeather\(stage, c\.weather\);/); });

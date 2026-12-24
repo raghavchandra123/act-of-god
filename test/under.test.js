@@ -30,7 +30,7 @@ test('nobody goes on admiring what has just fallen, broken, tipped over or been 
     const from = { ...r.p.pos }; r.w.run(3.5); assert.ok(r.p.using === null, `${name}: still at it`); if (r.p.able) { assert.ok(r.seen().includes('startled'), `${name}: ${r.seen()}`); assert.ok(flat(r.p.pos, from) > 0.7, `${name}: moved ${flat(r.p.pos, from)}`); } r.w.physics.free();
   }
 });
-test('from further off they only turn to look at the pieces', () => { const { w, t, p, seen } = wreck('oil_painting', 1.6, 'admire', (w, t, p) => { p.pos = at(0.3, 0, 6); w.run(0.1); w.shoot(t, Object.values(t.parts).find(q => q.role === 'support').name); }); w.run(1.5); assert.equal(p.using, null); assert.ok(p.glance || p.reaction, 'no look at all'); assert.ok(!seen().includes('startled')); assert.ok(flat(p.pos, at(0.3, 0, 6)) < 0.1); });
+test('from further off they only turn to look at the pieces', () => { const { w, t, p, seen } = wreck('oil_painting', 1.6, 'admire', (w, t, p) => { p.pos = at(2, 0, 6); w.run(0.1); w.shoot(t, Object.values(t.parts).find(q => q.role === 'support').name); }); w.run(1.5); assert.equal(p.using, null); assert.ok(p.glance || p.reaction, 'no look at all'); assert.ok(!seen().includes('startled')); assert.ok(flat(p.pos, at(2, 0, 6)) < 0.1); });
 test('and nothing sends them back to it, except a reason or a job', () => {
   const w = lab(), t = w.add('chandelier', at(0, 4, 0)), p = who(w, 5, 0); w.run(0.2); assert.ok(p.options().some(o => o.thing === t)); w.shoot(t, 'chain'); w.run(3); assert.ok(!p.options().some(o => o.thing === t)); assert.equal(p.goUse(t, 'admire'), false); assert.equal(p.goal, null); assert.ok(p.goUse(t, 'look', { why: w.emit('test') })); assert.ok(p.goUse(t, 'repair'));
 });

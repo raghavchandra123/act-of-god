@@ -1,3 +1,4 @@
+import { castFor } from '../actors/cast.js';
 import { rng } from '../sim/world.js';
 import { makeContract } from '../sim/contract.js';
 import { GADGETS } from '../sim/gadgets.js';
@@ -31,8 +32,9 @@ export const mood = c => (c.heat >= 2 ? 'The inspector has your photograph on th
 export const habits = c => { const seen = new Map(); for (const p of [...c.past].reverse()) if (p.how !== 'shot' && p.tool) { const k = `${p.how}|${p.tool}`, h = seen.get(k) ?? { how: p.how, tool: p.tool, times: 0 }; h.times++; seen.set(k, h); } return [...seen.values()].sort((a, b) => b.times - a.times); };
 
 export function offers(c) {
+  const figure = k => castFor({ ...k.target, target: true }).body;
   const r = rng(c.seed * 7919 + c.done * 104729 + 13), level = 1 + rankOf(c), used = new Set(), cases = [];
-  while (cases.length < 3) { const seed = 1 + Math.floor(r() * 9e6), k = makeContract(seed, { level }), first = k.target.name.split(' ')[0]; if (cases.some(({ k: o }) => o.target.crime === k.target.crime || o.target.cover === k.target.cover || o.occasion === k.occasion || o.target.name.split(' ')[0] === first) || (cases.length === 2 && cases.every(({ k: o }) => o.weather === k.weather))) continue; cases.push({ seed, k }); }
+  while (cases.length < 3) { const seed = 1 + Math.floor(r() * 9e6), k = makeContract(seed, { level }), first = k.target.name.split(' ')[0]; if (cases.some(({ k: o }) => o.target.crime === k.target.crime || o.target.cover === k.target.cover || o.occasion === k.occasion || o.target.name.split(' ')[0] === first || figure(o) === figure(k)) || (cases.length === 2 && cases.every(({ k: o }) => o.weather === k.weather))) continue; cases.push({ seed, k }); }
   return cases.map(({ seed, k }) => ({ seed, level, clause: clauseFor(r, k, { rank: level - 1, used }) }));
 }
 
@@ -42,7 +44,13 @@ export function record(c, offer, result, { met = false } = {}) {
   const murder = result.verdict === 'murder', pay = payout(offer, result, met), key = `${result.signature.how}|${result.signature.tool}`, discovered = !murder && !c.ledger[key], was = rankOf(c);
   const ledger = murder ? c.ledger : { ...c.ledger, [key]: { how: result.signature.how, tool: result.signature.tool, times: (c.ledger[key]?.times ?? 0) + 1, best: Math.max(pay, c.ledger[key]?.best ?? 0) } };
   const career = { ...c, money: c.money + pay, done: c.done + 1, heat: Math.max(0, c.heat + (murder ? 1 : result.verdict === 'suspicious' ? 0.35 : -0.5)), past: [...c.past, result.signature].slice(-8), ledger, best: Math.max(c.best, pay), longest: murder ? c.longest : Math.max(c.longest, result.links) }, now = rankOf(career);
-  return { career, pay, met, discovered, beat: { chain: !murder && c.longest > 0 && result.links > c.longest, pay: !murder && c.best > 0 && pay > c.best }, promoted: now > was ? RANKS[now].name : null, unlocked: Object.keys(GADGETS).filter(k => GADGETS[k].rank > was && GADGETS[k].rank <= now) };
+  return { career, pay, worth: pay, best: pay, met, discovered, beat: { chain: !murder && c.longest > 0 && result.links > c.longest, pay: !murder && c.best > 0 && pay > c.best }, promoted: now > was ? RANKS[now].name : null, unlocked: Object.keys(GADGETS).filter(k => GADGETS[k].rank > was && GADGETS[k].rank <= now) };
+}
+
+// Another try at a contract that is already on file: only what it is worth above the best try so far is paid, and the best try is the one that stays on file.
+export function improve({ career: c, best }, offer, result, { met = false } = {}) {
+  const now = record(c, offer, result, { met }), { worth } = now, pay = Math.max(0, worth - best), career = { ...c, money: c.money + pay, past: pay ? [...c.past.slice(0, -1), result.signature] : c.past, ledger: now.career.ledger, best: Math.max(c.best, worth), longest: now.career.longest }, was = rankOf(c), rank = rankOf(career);
+  return { ...now, career, pay, best: Math.max(best, worth), promoted: rank > was ? RANKS[rank].name : null, unlocked: Object.keys(GADGETS).filter(k => GADGETS[k].rank > was && GADGETS[k].rank <= rank) };
 }
 
 const KEY = 'act-of-god', newSeed = () => 1 + Math.floor(Math.random() * 1e6), num = (v, least = 0) => (Number.isFinite(v) ? Math.max(least, v) : least), known = e => typeof e?.how === 'string' && (e.tool == null || typeof e.tool === 'string');

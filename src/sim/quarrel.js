@@ -1,0 +1,82 @@
+import { flightAt, vacant } from './nav.js';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { blazes, deep, HEARTH } from './mishaps.js';
+import { animate, dropIn, duel, pinned } from './habits-public.js';
+import { byPlayer } from './upsets.js';
+import { rehearse } from './rehearse.js';
+
+export const BREAKS = new Set(['burst_open', 'shatter', 'topple', 'fall', 'food_ruined']);
+const RUN = 3.8, NEAR = 3, HEARS = 0.35, SHOUTS = 1, ARM = 1.1, REACH = 1.7, FAR = 10.5, PATIENCE = 15, LOOKS = 0.4, TIE = 0.5, SAME = 20, PUSH = 2, STEP = 0.125, BODY = 0.2, FLIES = 4.5, SWING = Math.PI / 4, TURNS = [...Array(25).keys()].map(i => (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12), DETOUR = 5;
+const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (a, b) => { const x = b.x - a.x, z = b.z - a.z, n = Math.hypot(x, z); return n > 0.01 ? { x: x / n, z: z / n } : { x: 0, z: 1 }; }, turn = d => Math.atan2(d.x, d.z);
+const beside = (t, p) => t.gap({ x: p.pos.x, y: t.pos.y, z: p.pos.z }), ready = p => p.able && !p.fleeing && !p.fury && !pinned(p) && !p.aboard;
+const length = (from, points) => { let long = 0; for (const n of points) { long += Math.hypot(n.x - from.x, n.y - from.y, n.z - from.z); from = n; } return long; };
+
+export const suspect = (w, t) => w.people.filter(p => p !== t.owner && p.able && p.room === t.room && beside(t, p) < NEAR).sort((a, b) => beside(t, a) - beside(t, b) + (b.target ? TIE : 0) - (a.target ? TIE : 0))[0] ?? null;
+const fires = w => [...blazes(w), ...w.puddles.filter(q => q.live && !q.frozen)].map(f => ({ at: f.at, room: f.room, r: f.r + 0.3 }));
+const spin = (d, k) => ({ x: d.x * Math.cos(k) + d.z * Math.sin(k), z: d.z * Math.cos(k) - d.x * Math.sin(k) }), apart = (a, b) => Math.acos(Math.min(1, Math.max(-1, a.x * b.x + a.z * b.z)));
+const lands = (b, d, h) => ({ dir: d, from: { ...b.pos }, to: { x: b.pos.x + d.x * (h?.far ?? 1), y: b.pos.y, z: b.pos.z + d.z * (h?.far ?? 1) }, kind: h?.kind ?? null, thing: h?.thing ?? null });
+const nearest = (w, b, d, cone, s = site(w, b)) => { for (const k of TURNS) { if (Math.abs(k) > cone) return null; const h = behind(w, b, spin(d, k), s); if (h) return { ...h, dir: spin(d, k) }; } return null; };
+
+// He comes the short way, but if something deadly lies beside the one he blames, he comes from the side that puts it behind them.
+function plan(w, a, b, will = null) {
+  const hot = fires(w), path = a.wayTo(b.pos, b.room, hot); if (!path) return null; const d = toward(path.length > 1 ? path.at(-2) : a.pos, b.pos), s = site(w, b, will), h = nearest(w, b, d, SWING, s), long = length(a.pos, path); if (h) return { path, long, push: lands(b, h.dir, h) }; let tries = 0;
+  if (long / RUN < FAR) for (const k of TURNS) {
+    if (Math.abs(k) <= SWING) continue; const e = spin(d, k), h = behind(w, b, e, s), to = { x: b.pos.x - e.x * 0.9, y: b.pos.y, z: b.pos.z - e.z * 0.9 }; if (!h || h.brief || !vacant(w, b.room, to) || hot.some(f => f.room === b.room && flat(f.at, to) < f.r)) continue; if (++tries > 4) break;
+    const round = a.wayTo(to, b.room, [...hot, { room: b.room, at: b.pos, r: 0.45 }]); if (round && length(a.pos, round) < long + DETOUR) return { path: round, long: length(a.pos, round), push: lands(b, e, h) };
+  } return { path, long, push: lands(b, d, null) };
+}
+
+export function quarrels(w, e) {
+  const t = e.thing, a = t?.owner; if (!a?.able || !BREAKS.has(e.kind) || e.who === a || t.blamed > w.time || !ready(a)) return; const b = suspect(w, t), p = b && plan(w, a, b); if (!p || p.long / RUN > FAR) return;
+  t.blamed = w.time + SAME; rage(a, b, e, { shoves: true }); w.after(HEARS, () => { if (a.fury?.cause === e) a.fury.off = true; });
+}
+export function rage(a, b, cause, { shoves = false, off = false, patience = PATIENCE } = {}) { const w = a.world; if (!ready(a) || b.dead) return; a.fury = { who: b, cause, shoves, off, until: w.time + patience, next: 0, at: null, seen: null, push: null }; a.careful = Math.max(a.careful ?? 0, a.fury.until); (w.furies ??= new Set()).add(a); }
+export const defies = (p, from) => !!p.fury && flat(p.pos, from) > 1.2;
+
+export function stepQuarrels(w) { for (const a of w.furies ?? []) if (!chase(w, a, a.fury)) { w.furies.delete(a); a.fury = null; if (!a.dead) a.idle = Math.max(a.idle, 3); } }
+function chase(w, a, f) {
+  const b = f.who; if (a.dead || b.dead || a.fleeing || w.time > f.until || f.done) { if (a.goal?.fury) a.leave(); return false; } if (f.shoves) caught(a, b, f); if (!f.off || !a.able) return true; a.freeze = f.at === null ? 0 : 0.3; const near = a.room === b.room && Math.abs(a.pos.y - b.pos.y) < 1 && !a.onStairs, gap = flat(a.pos, b.pos);
+  if (f.at !== null) { if (!b.able || !near || gap > REACH) f.at = null; else if (w.time >= f.at) { f.done = true; shove(w, a, b, f.row); a.freeze = 1.5; } else a.yaw = turn(toward(a.pos, b.pos)); return true; }
+  if (near && gap < ARM && b.able && !b.aboard && !pinned(b) && (!f.push?.kind || !a.path.length || apart(toward(a.pos, b.pos), f.push.dir) < SWING)) { confront(w, a, b, f); return true; } if (w.time < f.next) return true; f.next = w.time + LOOKS;
+  const hot = fires(w).length; if (a.goal?.fury && f.seen.hot === hot && flat(f.seen.at, b.pos) < 0.5) return true; f.seen = { at: { ...b.pos }, hot }; const p = plan(w, a, b); f.push = p?.push ?? null; if (p) a.follow(p.path, { at: { ...b.pos }, room: b.room, run: true, why: f.cause, fury: true }); else if (a.goal?.fury) a.leave(); return true;
+}
+function caught(a, b, f) { if (!b.able || b.fleeing) return; b.lure = null; if (b.path.length || b.goal) b.leave(); b.freeze = Math.max(b.freeze, 0.3); b.glance = { at: b.sees(a.pos) ? { ...a.pos, y: a.pos.y + 1.6 } : f.cause.at, left: 0.3 }; }
+function confront(w, a, b, f) {
+  a.leave(); a.yaw = turn(toward(a.pos, b.pos)); const now = (a.feelings.get(b) ?? 0) - 0.35; a.feelings.set(b, now); b.feelings.set(a, (b.feelings.get(a) ?? 0) - 0.25); const e = f.row ??= w.emit('argument', { at: a.pos, who: a, with: b, loud: 0.7, cause: f.cause });
+  if (now < -0.55 && duel(w, a, b, e)) { f.done = true; return; } if (!b.fleeing) { b.leave(); b.yaw = turn(toward(b.pos, a.pos)); b.freeze = Math.max(b.freeze, SHOUTS + 0.3); }
+  if (!f.shoves && now >= -0.7) f.done = true; else f.at = w.time + (b.fleeing ? 0 : SHOUTS);
+}
+
+const spans = (t, y, lo, hi) => t.pos.y - t.half.y < y + hi && t.pos.y + t.half.y > y + lo, blade = t => t.def.sharp && Object.values(t.parts).some(p => p.role === 'blade' && !p.broken);
+const wall = (w, p, d) => { const hit = w.physics.castRay(new RAPIER.Ray({ x: p.pos.x, y: p.pos.y + 0.9, z: p.pos.z }, { x: d.x, y: 0, z: d.z }), PUSH, true, undefined, undefined, undefined, undefined, c => !w.byCollider.has(c.handle)); return hit ? { far: hit.timeOfImpact, pane: w.byPane.get(hit.collider.handle) ?? null } : { far: Infinity, pane: null }; };
+const below = (w, r, q) => { const n = w.roomAt(q); return !!n && n !== r && r.min.y - n.min.y > 4; };
+const site = (w, p, will = null) => { const here = [...w.things.values()].filter(t => t.room === p.room && t !== p.using?.thing && flat(t.pos, p.pos) < PUSH + t.reach + 0.5); return { here, will, lakes: here.filter(t => t.holes?.length) }; };
+export function behind(w, p, d, { here, lakes, will } = site(w, p)) {
+  const r = p.room, y = p.pos.y, end = wall(w, p, d); if (p.onStairs) return { kind: 'stairs', far: 0, at: p.pos };
+  for (let s = STEP; s <= PUSH; s += STEP) {
+    if (s > end.far) { const { x, z } = p.pos, k = end.far + 0.5; return end.pane && end.far < 1.1 && below(w, r, { x: x + d.x * k, y, z: z + d.z * k }) ? { kind: 'falls', thing: null, far: end.far, at: { x: x + d.x * end.far, y, z: z + d.z * end.far }, pane: end.pane } : null; }
+    const q = { x: p.pos.x + d.x * s, y, z: p.pos.z + d.z * s }, meets = t => t.gap({ x: q.x, y: t.pos.y, z: q.z }) < BODY, on = (kind, thing, more = {}) => ({ kind, thing, far: s, at: q, ...more });
+    const pit = w.pits?.find(t => t.open && !t.gone && t.room === r && Math.abs(q.x - t.pos.x) < t.half.x && Math.abs(q.z - t.pos.z) < t.half.z); if (pit) return on('pit', pit);
+    const rail = here.find(t => t.def.guards_drop && !t.gone && t.fixed && meets(t)); if (rail) return on('falls', rail); if (below(w, r, q)) return on('falls', null);
+    if (w.links.some(l => l.end?.top && l.b === r) && flightAt(w.links, q)) return on('stairs', null, { link: flightAt(w.links, q) });
+    const pool = w.puddles.find(u => u.room === r && !u.flight && (u.burning || u.live && !u.frozen) && flat(u.at, q) < u.r - 0.1); if (pool) return on(pool.burning ? 'fire' : 'shock', null, { cause: (pool.burning ?? pool.live).cause });
+    if (lakes.some(l => { const near = l.holes.filter(h => flat(h.at, q) < 2.6); return near.reduce((n, h) => n + h.size, 0) >= 2; })) return on('ice', null); const cut = here.find(t => t.shards?.sharp && flat(t.pos, q) < t.shards.r) ?? (will && flat(will.thing.pos, q) < will.r ? will.thing : null); if (cut) return on('sharp', cut, { cause: cut.shards?.cause, brief: true });
+    const t = here.find(t => !t.gone && spans(t, y, 0.1, 1.7) && meets(t)); if (!t) continue; if (t.burning || t.lit && HEARTH.has(t.type)) return on('fire', t); if (deep(t)) return on('water', t); if (blade(t) && spans(t, y, 0.3, 1.8)) return on('sharp', t); if (t.def.mass > 40 || t.fixed) return null;
+  } return null;
+}
+
+const FATE = {
+  fire: (w, b, h, e) => b.die('burned', h.thing ? w.emit('falls_into', { thing: h.thing, who: b, at: b.pos, loud: 0.6, cause: e }) : e, h.thing), shock: (w, b, h, e) => { b.knock(4, e); if (!b.dead) b.electrocute(e); }, sharp: (w, b, h, e) => b.die('stabbed', w.emit('lands_on', { thing: h.thing, who: b, at: b.pos, loud: 0.5, cause: e, also: [h.cause].filter(Boolean) })),
+  water(w, b, h, e) { const f = w.emit('falls_into', { thing: h.thing, who: b, at: b.pos, loud: 0.6, cause: e }); b.pos = { x: h.thing.pos.x, y: b.pos.y, z: h.thing.pos.z }; b.using = { thing: h.thing, verb: 'bathe', left: 30, cause: f }; b.knock(6, f); }, pit(w, b, h, e) { b.pos = { ...h.thing.pos, y: b.pos.y }; dropIn(w, b, h.thing, e); }, ice: (w, b, h, e) => b.knock(4, e),
+  falls: (w, b, h, e) => (h.thing?.weak ? b.use(h.thing, 'lean') : b.fall(e)), stairs(w, b, h, e) { if (h.link) { b.onStairs = true; b.stair = { ...h.link.end, link: h.link }; } b.tumble(e); }
+};
+export function shove(w, a, b, cause) {
+  const e = w.emit('shove', { at: b.pos, who: a, with: b, far: flat(a.pos, b.pos), loud: 0.4, cause }), h = byPlayer(w, e) ? nearest(w, b, toward(a.pos, b.pos), SWING * 1.4) : null, d = h?.dir ?? toward(a.pos, b.pos); a.leave(); a.yaw = turn(d); b.leave(); b.freeze = 0; b.shoved = e;
+  if (!h || h.pane) { b.knock(h ? 6 : 4, e); w.hurl(b, d, h ? 5.5 : 3.4, e); return e; } let gone = 0; b.falling = true; const from = { ...b.pos };
+  animate(w, dt => { if (b.dead) return false; gone = Math.min(h.far, gone + FLIES * dt); b.pos = { x: from.x + d.x * gone, y: from.y, z: from.z + d.z * gone }; if (gone < h.far) return true; b.falling = false; FATE[h.kind](w, b, h, e); return false; }); return e;
+}
+
+export function grievance(w, t, part = null) {
+  const a = t?.owner; if (!a || t.gone || a.dead) return null; const s = part && rehearse(w, t, part); if (s && ![...s.now, ...s.later].some(e => e.own && BREAKS.has(e.kind))) return null;
+  const b = suspect(w, t), p = b && ready(a) ? plan(w, a, b, s?.sharp ? { thing: t, r: s.sharp } : null) : null, runs = p && p.long / RUN, late = !!b && (!p || runs > FAR); return { who: a, blames: b, late, secs: p ? Math.max(0, runs - ARM / RUN) + HEARS + SHOUTS : null, points: p?.path ?? [], push: p && !late ? p.push : null };
+}

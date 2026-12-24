@@ -4,6 +4,8 @@ import { cloth, dose, holding } from './uses.js';
 import { hatOf, hatOff, kindle, douse } from './worn.js';
 import { words } from './things.js';
 import { basin, dunk, fish, shy } from './dunk.js';
+import { chest } from './seats.js';
+import { takes } from './habits-public.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const GRUDGE = -0.25, FOOD = new Set(['nuts', 'shellfish']);
@@ -15,7 +17,7 @@ export const GADGETS = {
   thumb: { name: 'Remote thumb', uses: 4, rank: 0, text: 'Works any switch from here: phones, lifts, machines, heaters, lights, alarms.', trace: null },
   frost: { name: 'Frost shell', uses: 3, rank: 1, text: 'Freezes whatever is wet. On a dry floor it leaves a sheet of ice that melts away.', trace: null },
   match: { name: 'Hot shell', uses: 2, rank: 1, text: 'Burns fiercely for a few seconds, then leaves nothing behind.', trace: null },
-  page: { name: 'Front desk', uses: 2, rank: 2, text: 'Has the target called to any room you point at.', trace: [3, 'A message from the front desk that nobody at the front desk remembers sending.'] },
+  page: { name: 'Front desk', uses: 2, rank: 2, text: 'Has the target called to whatever you point at. If it can be used, they use it.', trace: [3, 'A message from the front desk that nobody at the front desk remembers sending.'] },
   seasoning: { name: 'Seasoning', uses: 2, rank: 2, text: 'Dusts food or drink with whatever the target is allergic to. Otherwise it just makes people ill.', trace: null },
   gust: { name: 'Air shell', uses: 3, rank: 3, text: 'A shove with no bullet. Blows out flames, knocks things over, puts people off balance.', trace: null },
   nightcap: { name: 'Nightcap', uses: 2, rank: 3, text: 'Whoever eats or drinks it will nod off shortly, wherever they happen to be.', trace: [5, 'Traces of a sleeping draught, though half the guests take one.'] },
@@ -24,6 +26,7 @@ export const GADGETS = {
   letter: { name: 'Anonymous letter', uses: 2, rank: 5, text: 'Pick a guest. They go and have it out with the target, wherever that is. How it goes depends on how they felt already.', trace: [4, 'A letter that nobody admits to writing.'] }
 };
 
+const TOUCH = 0.2, BRAKE = 1.5;
 const no = why => ({ ok: false, why });
 const BITES = new Set(['glass', 'plate', 'canape']), bite = h => (h.who?.able && (BITES.has(h.what) || BITES.has(holding(h.who)?.what)) ? h.who : null);
 const loose = t => !!t && !t.gone && (!t.fixed || t.supports().length && t.def.mount !== 'fixed' && !t.def.guards_drop);
@@ -32,7 +35,10 @@ const sheet = (t, part) => { const p = t && !t.gone && t.parts[part]; return p &
 const overhead = (w, a, b) => { const y = Math.min(a.y, b.y), r = w.roomAt({ x: (a.x + b.x) / 2, y, z: (a.z + b.z) / 2 }); return !!r && y - r.min.y > 1.7; };
 const pulls = e => loose(e.thing) || rug(e.thing) || !!sheet(e.thing, e.part) || !!e.who && !e.who.dead;
 const strung = h => !pulls(h) && !pulls(h.to);
-const reader = (w, at) => { const far = p => Math.hypot(p.pos.x - at.x, p.pos.y + 1 - at.y, p.pos.z - at.z); return w.people.filter(p => p.role === 'guest' && !p.target && p.able && far(p) < 1.3).sort((a, b) => far(a) - far(b))[0]; };
+export const reader = (w, at) => { const far = p => { const c = chest(p, 1); return Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z); }; return w.people.filter(p => p.role === 'guest' && !p.target && p.able && far(p) < 1.3).sort((a, b) => far(a) - far(b))[0]; };
+
+export const desk = (r, at, pad = 1.2) => ({ x: Math.min(r.max.x - pad, Math.max(r.min.x + pad, at.x)), y: r.min.y, z: Math.min(r.max.z - pad, Math.max(r.min.z + pad, at.z)) });
+export const meets = t => ({ x: t.pos.x + 0.8, y: t.room.min.y, z: t.pos.z });
 
 export function check(w, id, hit) {
   const t = hit.thing;
@@ -74,26 +80,31 @@ const USE = {
   match: kindle,
   slick: (w, h) => w.pour('oil', 3, h.at, 15, h.event),
   thunder: (w, h) => w.emit('thunderclap', { at: h.at, loud: 2.8, cause: h.event }),
-  page(w, h) { const p = w.people.find(p => p.target && p.able), r = w.roomAt(h.at); if (!p) return; const pad = 1.2; p.fleeing = null; p.goTo({ x: Math.min(r.max.x - pad, Math.max(r.min.x + pad, h.at.x)), y: r.min.y, z: Math.min(r.max.z - pad, Math.max(r.min.z + pad, h.at.z)) }, { why: h.event }); p.idle = 6; p.bring(w.emit('paged', { at: p.pos, who: p, to: r, cause: h.event }), r); },
+  page(w, h) { const p = w.people.find(p => p.target && p.able), r = w.roomAt(h.at), [verb] = p && h.thing ? takes(w, p, h.thing) : []; if (!p) return; p.fleeing = null; if (!(verb && p.goUse(h.thing, verb, { why: h.event }))) p.goTo(desk(r, h.at), { why: h.event }); p.idle = 6; p.bring(w.emit('paged', { at: p.pos, who: p, to: r, cause: h.event }), r); },
   seasoning(w, h) { const a = w.people.find(p => p.target)?.traits.allergy, t = h.thing, p = bite(h); if (p) { const bit = { def: {}, parts: {}, ...(FOOD.has(a) ? { tainted: a, taintCause: h.event } : { spiked: h.event }) }; w.emit('seasoned', { at: p.pos, who: p, cause: h.event }); p.swallow(bit, h.event); return dose(w, p, bit); } t.taintCause = h.event; if (FOOD.has(a)) t.tainted = a; else t.spiked = h.event; w.emit('seasoned', { thing: t, cause: h.event }); },
   nightcap(w, h) { const p = bite(h); if (p) { w.emit('seasoned', { at: p.pos, who: p, cause: h.event }); return p.swallow({ def: {}, drowsy: h.event }, h.event); } h.thing.drowsy = h.event; w.emit('seasoned', { thing: h.thing, cause: h.event }); },
   letter(w, h) {
     const p = reader(w, h.at), t = w.people.find(q => q.target && !q.dead), e = w.emit('letter', { who: p, loud: 0, cause: h.event }); h.event.who = p;
     const talk = () => { p.freeze = 5; p.yaw = Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (t.using) t.using.left = Math.max(t.using.left, 5); else t.freeze = Math.max(t.freeze, 5); p.idle = 1; };
-    const seek = tries => { if (t.dead || !p.able) return; p.goTo({ x: t.pos.x + 0.8, y: t.room.min.y, z: t.pos.z }, { why: e, then: () => { if (t.dead) return; if (p.room !== t.room || flat(p.pos, t.pos) > 2.5) return tries ? seek(tries - 1) : undefined; return (p.feelings.get(t) ?? 0) <= GRUDGE ? w.crowd.argue(p, t, e) : talk(); } }); p.idle = 4; }; p.fleeing = null; seek(12);
+    const seek = tries => { if (t.dead || !p.able) return; p.goTo(meets(t), { why: e, then: () => { if (t.dead) return; if (p.room !== t.room || flat(p.pos, t.pos) > 2.5) return tries ? seek(tries - 1) : undefined; return (p.feelings.get(t) ?? 0) <= GRUDGE ? w.crowd.argue(p, t, e) : talk(); } }); p.idle = 4; }; p.fleeing = null; seek(12);
   },
   gust(w, h) {
     const d = h.dir ?? { x: 0, y: 0, z: -1 }; w.emit('gust', { at: h.at, loud: 0.5, cause: h.event });
     for (const t of w.near(h.at, 2.4)) { if (t.def.mount !== 'fixed') snuff(w, t, d, h.event); if (t.fixed) continue; if (t.def.mass > 25 && t.half.y > 0.6 && t.def.mass < 260) w.topple(t, d, h.event); else if (t.def.mass <= 60) w.push(t, d, 4.5, h.event, true); }
-    for (const p of w.people) if (!p.dead && Math.hypot(p.pos.x - h.at.x, p.pos.y + 1 - h.at.y, p.pos.z - h.at.z) < 1.9) { const rail = w.near({ ...p.pos, y: p.pos.y + 0.5 }, 0.9, t => t.def.guards_drop && t.weak)[0]; if (hatOf(p)) hatOff(w, p, h.event); p.trip(w.emit('blown_over', { at: p.pos, who: p, loud: 0.3, cause: h.event })); if (rail) rail.cause = h.event; }
+    for (const p of w.people) { const c = chest(p, 1); if (p.dead || Math.hypot(c.x - h.at.x, c.y - h.at.y, c.z - h.at.z) >= 1.9) continue; const rail = w.near({ ...p.pos, y: p.pos.y + 0.5 }, 0.9, t => t.def.guards_drop && t.weak)[0]; if (hatOf(p)) hatOff(w, p, h.event); p.trip(w.emit('blown_over', { at: p.pos, who: p, loud: 0.3, cause: h.event })); if (rail) rail.cause = h.event; }
   },
-  winch(w, h) {
-    const a = h.thing, b = h.to.thing;
-    for (const [e, o] of [[h, h.to], [h.to, h]]) { const p = sheet(e.thing, e.part); if (p) return strip(w, e.thing, p, o.at, h.event); if (rug(e.thing)) return whip(w, e.thing, o.at, h.event); }
-    if (a && b && loose(a) && loose(b) && a.def.mass > b.def.mass * 1.5) return drag(w, b, h.at, h.event); if (loose(a)) return drag(w, a, h.to.at, h.event); if (loose(b)) return drag(w, b, h.at, h.event);
-    const caught = [[h, h.to], [h.to, h]].filter(([e]) => e.who && !e.who.dead).map(([e, o]) => hook(w, e.who, o.at, h.event)); if (caught.length) return caught[0];
-    w.wires.push({ a: { ...h.at }, b: { ...h.to.at }, cause: h.event, left: 3 }); return w.emit('strung', { at: h.at, cause: h.event });
-  }
+  winch(w, h) { const m = moves(h); return PULL[m.how](w, m, h.event); }
+};
+
+// Which end the winch moves, and how. The line on the screen asks the same question before the second point is fired.
+export function moves(h) {
+  for (const [e, o] of [[h, h.to], [h.to, h]]) { const part = sheet(e.thing, e.part); if (part) return { how: 'strip', thing: e.thing, part, to: o.at }; if (rug(e.thing)) return { how: 'whip', thing: e.thing, to: o.at }; }
+  const a = h.thing, b = h.to.thing, drags = (thing, to) => ({ how: 'drag', thing, to }); if (loose(a) && loose(b) && a.def.mass > b.def.mass * 1.5) return drags(b, h.at); if (loose(a)) return drags(a, h.to.at); if (loose(b)) return drags(b, h.at);
+  const caught = [[h, h.to], [h.to, h]].filter(([e]) => e.who && !e.who.dead).map(([e, o]) => ({ who: e.who, to: o.at })); return caught.length ? { how: 'hook', ...caught[0], caught } : { how: 'string', a: h.at, b: h.to.at };
+}
+export const PULL = {
+  strip: (w, m, cause) => strip(w, m.thing, m.part, m.to, cause), whip: (w, m, cause) => whip(w, m.thing, m.to, cause), drag: (w, m, cause) => drag(w, m.thing, m.to, cause), hook: (w, m, cause) => m.caught.map(c => hook(w, c.who, c.to, cause))[0],
+  string(w, m, cause) { w.wires.push({ a: { ...m.a }, b: { ...m.b }, cause, left: 3 }); return w.emit('strung', { at: m.a, cause }); }
 };
 
 const reel = (w, end, to, s) => { w.line = { thing: { get pos() { return end(); } }, to: { ...to }, until: w.time + s }; };
@@ -101,7 +112,7 @@ const along = (from, to) => { const x = to.x - from.x, z = to.z - from.z, n = Ma
 const above = (t, p) => { const c = t.pos, x = p.x - c.x, z = p.z - c.z, k = Math.cos(t.yaw), s = Math.sin(t.yaw); return Math.abs(x * k - z * s) <= t.half.x && Math.abs(x * s + z * k) <= t.half.z; };
 const laden = (w, t) => [...w.things.values()].filter(o => o !== t && !o.gone && !o.fixed && Math.abs(o.pos.y - o.half.y - t.pos.y - t.half.y) < 0.12 && above(t, o.pos));
 
-function hook(w, p, to, cause) { const u = p.using, e = w.emit('hooked', { at: p.pos, room: p.room, who: p, loud: 0.4, cause }); reel(w, () => ({ ...p.pos, y: p.pos.y + 0.9 }), to, 0.9); p.trip(e); if (u?.thing.def.bathes) p.knock(5, e, null); return e; }
+function hook(w, p, to, cause) { const u = p.using, e = w.emit('hooked', { at: p.pos, room: p.room, who: p, loud: 0.4, cause }); reel(w, () => chest(p), to, 0.9); p.trip(e); if (u?.thing.def.bathes) p.knock(5, e, null); return e; }
 
 function strip(w, t, p, to, cause) {
   p.broken = true; p.role = 'loose'; const load = laden(w, t), e = w.emit('pulled_off', { thing: t, part: p.name, to: { ...to }, load: load.length, loud: 0.35, cause }), d = along(t.pos, to), top = t.pos.y + t.half.y; reel(w, () => t.pos, to, 0.9);
@@ -121,13 +132,15 @@ function drag(w, t, to, cause) {
   if (t.fixed) w.release(t, e); if (t.joint) w.release(t, e); w.line = { thing: t, to: { ...to }, until: w.time + 1.6 }; t.cause = e; const o = basin(w, t, to); if (!t.within) haul(w, t, to, o, e); else if (o === t.within) dunk(w, t, o, to, e); else fish(w, t, to, () => haul(w, t, to, o, e)); return e;
 }
 
+// The line pulls at full speed until the thing touches the point where it is fixed, or something holds it up. Then it goes slack, and the floor and the last of the line brake it; nothing brakes a fall.
 function haul(w, t, to, o, e) {
-  const v = Math.min(8.5, Math.max(3.2, 9.5 - t.def.mass / 110)), wheels = t.rolling, n = o ? 36 : 26; let stuck = 0, pace = v; w.roll(t); t.cause = e; w.line = { thing: t, to: { ...to }, until: w.time + n * 0.06 };
+  const v = Math.min(8.5, Math.max(3.2, 9.5 - t.def.mass / 110)), wheels = t.hauled ? t.hauled.wheels : t.rolling, n = o ? 36 : 26, line = (t.hauled = w.line = { thing: t, to: { ...to }, until: w.time + n * 0.06, wheels }); let stuck = 0, pace = v; w.roll(t); t.cause = e;
+  const slack = () => { if (t.hauled !== line) return; t.hauled = null; line.until = w.time; if (wheels || t.gone || t.within) return; w.settle(t); if (t.nearest({ ...t.pos, y: -99 }).y - t.room.min.y > 0.3) return; t.body.setLinearDamping(BRAKE); w.after(1, () => { if (!t.gone && !t.hauled && !t.rolling) t.body.setLinearDamping(0.15); }); };
   for (let k = 0; k < n; k++) w.after(k * 0.06, () => {
-    if (t.gone || t.landed || t.within) return; const p = t.pos, d = { x: to.x - p.x, y: to.y - p.y, z: to.z - p.z }, far = Math.hypot(d.x, d.y, d.z), gap = o && !o.gone ? shy(t, o) : Infinity; if (gap < 0.25 + pace * 0.06) return dunk(w, t, o, to, e); if (far < Math.max(t.half.x, t.half.z) + 0.25) { t.landed = true; return; }
-    const now = t.body.linvel(); stuck = k && Math.hypot(now.x, now.y, now.z) < pace / 3 ? stuck + 1 : 0; if (stuck > 1) { t.landed = true; return; } pace = Math.min(v, 2 + gap * 4); t.cause = e; t.body.setLinvel({ x: d.x / far * pace, y: d.y > 1 && !o ? d.y / far * pace : now.y, z: d.z / far * pace }, true);
+    if (t.gone || t.hauled !== line || t.within) return; const p = t.pos, d = { x: to.x - p.x, y: to.y - p.y, z: to.z - p.z }, far = Math.hypot(d.x, d.y, d.z), gap = o && !o.gone ? shy(t, o) : Infinity; if (gap < 0.25 + pace * 0.06) return dunk(w, t, o, to, e); if (t.gap(to) < TOUCH) return slack();
+    const now = t.body.linvel(); stuck = k && Math.hypot(now.x, now.y, now.z) < pace / 3 ? stuck + 1 : 0; if (stuck > 1) return slack(); pace = Math.min(v, 2 + gap * 4); t.cause = e; t.body.setLinvel({ x: d.x / far * pace, y: d.y > 1 && !o ? d.y / far * pace : now.y, z: d.z / far * pace }, true);
   });
-  w.after(n * 0.06 + 0.24, () => { t.landed = false; if (!wheels && !t.gone && !t.within) w.settle(t); });
+  w.after(n * 0.06 + 0.24, slack);
 }
 
 export function fire(w, id, hit) {

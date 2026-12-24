@@ -19,7 +19,12 @@ const gapTo = (b, x, z) => Math.hypot(Math.max(b.x0 - x, x - b.x1, 0), Math.max(
 const underfoot = (b, room) => b.y0 < room.min.y + 1.9 && b.y1 > room.min.y + 0.12 && b.y1 - b.y0 >= 0.12;
 
 const cuts = (q, a, b) => { let lo = 0, hi = 1; for (const [p, d, m, n] of [[a.x, b.x - a.x, q.x0, q.x1], [a.y, b.y - a.y, q.y0, q.y1], [a.z, b.z - a.z, q.z0, q.z1]]) { if (Math.abs(d) < 1e-9) { if (p <= m || p >= n) return false; continue; } const u = (m - p) / d, v = (n - p) / d; lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v)); } return lo < hi; };
+const works = b => b.def.parts.some(q => q.role !== 'body');
+const covered = (b, boxes, room) => { const near = boxes.filter(o => o !== b && !o.def.opening && !(o.def.swings && o.def.size[2] <= 0.1) && o.z1 > b.z1 && o.y1 > b.y0 && o.y0 < b.y1 + 4); return near.length && EYES.every(x => [0.1, 0.5, 0.9].every(u => [0.1, 0.5, 0.9].every(v => { const to = { x: b.x0 + (b.x1 - b.x0) * u, y: b.y0 + (b.y1 - b.y0) * v, z: b.z1 }, eye = { x, y: 10.8, z: 103 }, k = to.z / (to.z - 103), at = to.x + (x - to.x) * k; return !room.outdoors && (at < room.min.x || at > room.max.x) || near.some(q => cuts(q, eye, to)); }))); };
 const hidden = (b, boxes, ceiling) => { const walls = [...FRONT, ...POSTS, ...boxes.filter(o => o !== b && !o.def.opening && !(o.def.swings && o.def.size[2] <= 0.1) && o.y1 > b.y1 - 0.6)], mid = (b.x0 + b.x1) / 2, aims = [...[0.1, 0.5, 0.9].map(k => ({ x: b.x0 + (b.x1 - b.x0) * k, y: b.y1 - 0.05, z: b.z1 })), ...(b.def.drapes ? [] : [0.15, 0.3, 0.5, 0.7, 0.85].map(k => ({ x: mid, y: b.y1 + (ceiling - b.y1) * k, z: b.p.at.z })))]; return [-36, -24, -12, 0, 12, 24, 36].every(x => aims.every(to => walls.some(q => cuts(q, { x, y: 10.8, z: 103 }, to)))); };
+
+const EYES = Array.from({ length: 13 }, (_, i) => -36 + i * 6), PIERS = [[-40, -7], [-3, 34]].flatMap(([a, b]) => { const n = Math.round((b - a) / 5); return Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n); }), rail = (x, y, z) => x > -40.22 && x < 34.22 && !(x > -6.78 && x < -3.22) && (Math.abs(z - 15.8) < 0.13 && (y < 0.095 || y > 1.058 && y < 1.1) || Math.abs(z - 15.8) < 0.22 && y < 1.3 && PIERS.some(p => Math.abs(x - p) < 0.22));
+const footSeen = (b, ground, low) => EYES.some(e => { const top = Math.max(ground(e, 103), 8.2) + 2.1, x = (b.x0 + b.x1) / 2; return (low ? [0.12] : [0.15, 0.3]).some(h => { for (let z = b.z1 + 0.1; z < 100; z += 0.2) { const k = (z - b.z1) / (103 - b.z1), px = x + (e - x) * k, py = b.y0 + h + (top - b.y0 - h) * k; if (py > 12) return true; if (ground(px, z) > py || low && rail(px, py, z)) return false; } return true; }); });
 
 function held(b, room, boxes) {
   const { def, p } = b, [w, h, d] = def.size, floor = Math.abs(b.y0 - room.min.y) < 0.03, back = b.z0 - room.min.z < 0.2, front = room.max.z - b.z1 < 0.35, side = b.x0 - room.min.x < 0.2 || room.max.x - b.x1 < 0.2;
@@ -35,7 +40,7 @@ function held(b, room, boxes) {
   return `unknown mount ${def.mount}`;
 }
 
-export function audit(placements, THINGS, ROOMS, { fixtures = {} } = {}) {
+export function audit(placements, THINGS, ROOMS, { fixtures = {}, ground = null } = {}) {
   const rooms = Object.fromEntries(ROOMS.map(r => [r.id, r])), boxes = placements.filter(p => p.type !== 'frozen_lake').map(p => boxOf(p, THINGS)), found = []; const say = (kind, b, what) => found.push({ kind, type: b.p.type, room: b.p.room, what, at: b.p.at });
   boxes.forEach((b, i) => {
     const room = rooms[b.p.room], { def, p } = b, [w, h] = def.size, out = room.outdoors, foot = underfoot(b, room);
@@ -43,6 +48,7 @@ export function audit(placements, THINGS, ROOMS, { fixtures = {} } = {}) {
     if (!out && (b.x0 < room.min.x - 0.02 || b.x1 > room.max.x + 0.02 || b.z0 < room.min.z - 0.02 || b.z1 > room.max.z + 0.02 || b.y1 > room.max.y + 0.02)) say('wall', b, 'goes through a wall');
     if (out && !def.opening) { if (b.z0 < -0.02 && b.y0 < 8.5 && b.x0 < 34 && !(b.x1 < -30 && b.y0 > 4.4)) say('wall', b, 'goes through the glass'); if (POSTS.some(q => deep(b, q) > 0.03)) say('wall', b, 'has a pillar through it'); if (LEDGES.some(q => deep(b, q) > 0.03)) say('wall', b, 'goes through a balcony floor'); }
     if (!out && POSTS.some(q => deep(b, q) > 0.03)) say('wall', b, 'has a pillar through it'); if (def.mount === 'ceiling' && def.parts.filter(q => q.role === 'support').length === 1 && hidden(b, boxes, room.max.y)) say('hidden', b, 'hangs from something nobody on the ridge can see');
+    if (out && ['wall', 'roof'].includes(def.mount) && !def.slides && w < 2 && FRONT.some(q => deep(b, q) > 0.03)) say('wall', b, 'sticks into the edge of the roof'); if (works(b) && !def.bathes && covered(b, boxes, room)) say('covered', b, 'stands wholly behind other things');
     if (STAIRS.some(q => deep(b, q) > 0.03)) say('stairs', b, 'is on a staircase'); if (def.mount === 'cable' && !out && boxes.some(o => o !== b && deep({ ...b, y1: room.max.y }, o) > 0.03)) say('overlap', b, 'has something in its shaft');
     if (foot && !def.opening) for (const q of DOORS) if (q.room === p.room && deep(b, B(q.x - 0.6, q.x + 0.6, q.y, q.y + 2, q.z - 0.6, q.z + 0.6)) > 0.03) { say('door', b, 'stands in a doorway'); break; }
     const loose = held(b, room, boxes); if (loose) say('held', b, loose);
@@ -50,11 +56,24 @@ export function audit(placements, THINGS, ROOMS, { fixtures = {} } = {}) {
     if (!out && b.z1 > -3 && h > 1.5 && b.y0 < room.min.y + 1 && w * h / ((room.max.x - room.min.x) * (room.max.y - room.min.y)) > 0.05 && !def.drapes) say('view', b, 'hides the room behind it');
     if (p.room === 'terrace' && b.y0 < 5 && b.z0 < 7 && b.z1 > 0.6 && h > 1.5 && w * h > 2.6 && !def.opening) say('view', b, 'hides the room behind it');
     if (!out && def.mount === 'ceiling' && !def.drapes && w > 0.8 && boxes.some(o => o.p.room === p.room && THINGS[o.p.type].drapes && o.z1 > -1 && o.x0 < b.x1 && b.x0 < o.x1)) say('view', b, 'hangs behind the curtains');
+    if (ground && out && !room.balcony && def.mount === 'floor' && def.parts.some(q => q.role !== 'body') && !footSeen(b, ground, def.parts.some(q => ['brake', 'aim'].includes(q.role)))) say('bank', b, 'has its foot behind a snowbank or the railing from everywhere on the ridge');
     if (BEDROOMS.includes(p.room) && PARTY.includes(p.type)) say('taste', b, 'has no business in a bedroom');
   });
   for (const r of ROOMS) if (!r.outdoors) { const tall = boxes.filter(b => b.p.room === r.id && b.z1 > -4 && b.y1 - b.y0 > 1.5 && b.y0 < r.min.y + 1).map(b => [b.x0, b.x1]).sort((a, b) => a[0] - b[0]); let sum = 0, end = -1e9; for (const [a, b] of tall) { sum += Math.max(0, b - Math.max(a, end)); end = Math.max(end, b); } if (sum / (r.max.x - r.min.x) > 0.4) found.push({ kind: 'view', type: 'everything', room: r.id, what: 'the front of the room is mostly hidden' }); }
   const seen = {}; for (const b of boxes) (seen[b.p.type] ??= []).push(b); for (const [k, all] of Object.entries(seen)) { const t = THINGS[k], extra = all.filter(b => !(fixtures[b.p.room] ?? []).flat().includes(k)); if (all.length > 1 && extra.length && (t.mass >= 100 || t.size[0] * t.size[1] > 2.5) && !t.supports && !t.seats && !(t.copies > 1) && !(t.rolls && all.length < 3 && k !== 'grand_piano') && !['ceiling', 'roof'].includes(t.mount) && !['bathtub', 'long_curtains', 'bookcase', 'wardrobe', 'balcony_railing'].includes(k)) say('twin', extra[0], `there are ${all.length} of these`); }
   return found;
 }
+
+const share = (b, near, ground) => { const eyes = EYES.filter((_, i) => i % 2 === 0).map(x => ({ x, y: Math.max(ground(x, 103), 8.2) + 2.1, z: 103 })), points = [0.15, 0.5, 0.85].flatMap(u => [0.1, 0.3, 0.5, 0.7, 0.9].map(v => ({ x: b.x0 + (b.x1 - b.x0) * u, y: b.y0 + (b.y1 - b.y0) * v, z: b.z1 }))); const clear = (a, e) => { if (near.some(q => cuts(q, e, a))) return false; for (let z = a.z + 0.1; z < 100; z += z < 17 ? 0.1 : 0.4) { const k = (z - a.z) / (103 - a.z), x = a.x + (e.x - a.x) * k, y = a.y + (e.y - a.y) * k; if (y > 12) return true; if (ground(x, z) > y || rail(x, y, z)) return false; } return true; }; return eyes.flatMap(e => points.filter(a => clear(a, e))).length / eyes.length / points.length; };
+export const showing = (placements, THINGS, ground, [from, to]) => { const boxes = placements.filter(p => ['terrace', 'lake', 'station'].includes(p.room) && p.type !== 'frozen_lake').map(p => boxOf(p, THINGS)); return boxes.filter(b => b.p.room === 'terrace' && b.y0 < 0.1 && b.p.at.x >= from && b.p.at.x < to).filter(b => { const s = share(b, boxes.filter(o => o !== b && o.z1 > b.z1 && !o.def.opening), ground); return s >= 1 / 3 && s * (b.x1 - b.x0) * (b.y1 - b.y0) >= 0.25; }).map(b => b.p.type); };
+
+const AIR = 0.1, now = ({ pos: p, half: h }, air = 0) => B(p.x - h.x - air, p.x + h.x + air, p.y - h.y - air, p.y + h.y + air, p.z - h.z - air, p.z + h.z + air);
+const mover = (p, def) => { const [x, y, z] = def.size.map(v => v / 2), t = { type: p.type, def, fixed: true, half: { x, y, z }, pos: { x: p.at.x, y: p.at.y + y, z: p.at.z }, has: () => true, supports: () => [1], body: { setTranslation: q => { t.pos = { ...q }; } } }; return t; };
+const DRIVES = {
+  carries: (t, { stepRides }) => { const w = { rides: [t], powered: () => true, random: () => 1 }; t.ride = { rider: { room: { min: { y: 0 } } }, at: { ...t.pos }, k: 0, length: 400, in: true }; return () => stepRides(w, 1); },
+  hoists: (t, { stepHoists }) => { const w = { hoists: [t], emit: () => ({}) }; t.moving = { rise: 5, from: [{ ...t.pos }], load: [], to: {}, k: 0 }; return () => stepHoists(w, 0.025); }
+};
+export const ways = (placements, THINGS, steps) => placements.filter(p => ['cable_car', 'lift', 'dumbwaiter'].includes(p.type)).map(p => { const def = THINGS[p.type], t = mover(p, def), go = DRIVES[def.hoists ? 'hoists' : 'carries'](t, steps), way = []; for (let i = 0; i < 200; i++) { way.push(now(t, AIR)); go(); } return { p, way, end: way.reduce((a, b) => (b.y0 > a.y0 ? b : a)) }; });
+export const inTheWay = (placements, THINGS, { p, way }) => placements.filter(q => q !== p && q.type !== 'frozen_lake').map(q => boxOf(q, THINGS)).filter(b => way.some(q => deep(b, q) > 0.001)).map(b => b.p);
 
 export const jaccard = (a, b) => { const x = new Set(a), y = new Set(b), both = [...x].filter(k => y.has(k)).length; return both / (x.size + y.size - both); };

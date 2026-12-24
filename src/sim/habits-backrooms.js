@@ -2,7 +2,10 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { FLUIDS } from './materials.js';
 import { soak } from './fields.js';
 import { trap, thrown, spent } from './uses.js';
+import { whenFed } from './mishaps.js';
 import { isWoman } from './names.js';
+import { steps } from './nav.js';
+import { chest } from './seats.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -10,7 +13,7 @@ const why = (w, t, ...kinds) => w.events.findLast(e => e.thing === t && kinds.in
 const broken = (t, role) => Object.values(t.parts).some(p => p.role === role && p.broken);
 const food = t => t.def.dish || t.def.draws.some(v => v === 'eat' || v === 'drink');
 const inBath = u => u.thing.def.bathes && u.thing.litres > 40 && ['bathe', 'relax', 'chill', 'wash'].includes(u.verb);
-const helpless = p => p.asleep || p.drunk > 0.5 || p.using?.verb === 'sleep';
+export const helpless = p => p.asleep || p.drunk > 0.5 || p.using?.verb === 'sleep';
 const over = (t, p, pad = 0.1) => Math.abs(p.x - t.pos.x) < t.half.x + pad && Math.abs(p.z - t.pos.z) < t.half.z + pad;
 const others = (w, t) => [...w.things.values()].filter(o => o !== t && !o.gone && o.room === t.room);
 const BEDS = { four_poster_bed: 0.66, wall_bed: 0.5 }, HANDS_OFF = new Set(['look', 'admire', 'repair', 'clean', 'deliver', 'guard']);
@@ -24,7 +27,7 @@ export const BACKROOM_ROLES = {
   fault(w, t, p, c) { p.broken = true; return (t.fault = w.emit('cracked', { thing: t, part: p.name, loud: 0.15, cause: c.cause })); },
   spring(w, t, p, c) { p.broken = true; const e = w.emit('springs', { thing: t, part: p.name, loud: 0.9, cause: c.cause }); SPRINGS[t.def.springs](w, t, e); return e; },
   ballast(w, t, p, c) { p.broken = true; const e = w.emit('unbalanced', { thing: t, part: p.name, loud: 0.8, cause: c.cause }); if (t.folded) slam(w, t, e); return e; },
-  waft(w, t, p, c) { p.broken = true; t.wafted = 0; return (t.wafting = w.emit('wafts', { thing: t, loud: 0.2, cause: c.cause })); },
+  waft(w, t, p, c) { return whenFed(w, t, p, c, cause => { t.wafted = 0; return (t.wafting = w.emit('wafts', { thing: t, loud: 0.2, cause })); }); },
   doser(w, t, p, c) { p.broken = true; return (t.misdosed = w.emit('misdosed', { thing: t, loud: 0.2, cause: c.cause })); },
   jug(w, t, p, c) { p.broken = true; const e = w.emit('burst_open', { thing: t, part: p.name, loud: 0.5, cause: c.cause }); empty(w, t, p.name, e); return e; },
   calls(w, t, p, c) { const to = w.rooms.get(t.def.calls[p.name]) ?? null, e = w.emit('rings', { thing: t, part: p.name, to, loud: 0.8, cause: c.cause }); if (to) send(w, t, to, e); return e; }
@@ -34,7 +37,7 @@ const SPRINGS = {
   shuts(w, t, e) { const inside = w.people.filter(p => p.using?.thing === t && inBath(p.using)); t.shut = t.jammed = true; t.shape = `${t.type}_shut`; for (const p of inside) enclose(w, p, t, e, true); },
   flings(w, t, e) { for (const p of w.people) if (p.using?.thing === t && !HANDS_OFF.has(p.using.verb)) thrown(w, p, t, e, 0); },
   folds(w, t, e) {
-    if (t.folded) return; const inside = w.people.filter(p => !p.dead && (p.using?.thing === t && !HANDS_OFF.has(p.using.verb) || p.asleep && p.room === t.room && over(t, p.pos, 0.7))), lying = others(w, t).filter(o => (!o.fixed || o.resting) && over(t, o.pos) && o.pos.y < t.room.min.y + 1.4), { half } = t, pos = { ...t.pos };
+    if (t.folded) return; const inside = w.people.filter(p => !p.dead && (p.using?.thing === t && !HANDS_OFF.has(p.using.verb) || (p.asleep || p.down > 0 && p.slumped?.thing === t) && p.room === t.room && over(t, p.pos, 0.7))), lying = others(w, t).filter(o => (!o.fixed || o.resting) && over(t, o.pos) && o.pos.y < t.room.min.y + 1.4), { half } = t, pos = { ...t.pos };
     t.folded = t.jammed = true; t.flat = { pos, half }; const up = { x: pos.x, y: pos.y - half.y + half.z + 0.05, z: pos.z - half.z + half.y };
     turn(w, t, up, -Math.PI / 2, 0.35, () => { t.half = { x: half.x, y: half.z, z: half.y }; for (const o of others(w, t)) if (['x', 'y', 'z'].every(k => Math.abs(o.pos[k] - up[k]) < o.half[k] + t.half[k])) w.impact(o, 300, e); if (broken(t, 'ballast')) slam(w, t, why(w, t, 'unbalanced')); });
     for (const p of inside) { p.down = 0; p.asleep = false; enclose(w, p, t, e, true); } for (const o of lying) { solid(w, o); w.push(o, { x: 0, y: 0.8, z: 1 }, 3, e); }
@@ -124,7 +127,7 @@ function stepCarrying(w) {
   }
 }
 
-function choke(w, p, cause) {
+export function choke(w, p, cause) {
   const e = w.emit('choking', { at: p.pos, who: p, loud: 0.6, cause }); p.leave(); p.down = 99; p.state = 'down'; p.downCause = e; w.after(15, () => p.down > 90 && p.downCause === e && p.die('choked', e));
   w.after(1.4, () => { const o = w.people.filter(o => o !== p && o.able && !o.fleeing && o.room === p.room && flat(o.pos, p.pos) < 9).sort((a, b) => flat(a.pos, p.pos) - flat(b.pos, p.pos))[0]; o?.goTo({ x: p.pos.x + 0.6, y: p.pos.y, z: p.pos.z }, { run: true, why: e, then: () => { if (p.dead || p.downCause !== e) return; p.down = 1; w.emit('saved', { at: p.pos, who: o, with: p, loud: 0.3, cause: e }); } }); });
 }
@@ -151,7 +154,7 @@ export function habit(w, p, dt) {
   if (t.def.bathes && broken(t, 'step')) { p.knock(8, w.emit('missed_step', { thing: t, who: p, loud: 0.5, cause: why(w, t, 'weaken') })); return true; }
   if (t.overdosed && inBath(u) && u.t > 1.5) { if (helpless(p)) p.die('burned by chemicals', t.overdosed, t); else yelp(w, p, t.overdosed); return true; }
   if (t.fluid?.clings && broken(t, 'vessel') && u.t > 1) drench(w, p, t.def.holds.fluid, why(w, t, 'burst_open'));
-  if (v === 'jiggle') { if (broken(t, 'grab') && u.t > 0.7) { p.die('caught in the machinery', why(w, t, 'snagging'), t); return true; } if (t.runaway && (u.shaken = (u.shaken ?? 0) + dt) > 2.5) return thrown(w, p, t, why(w, t, 'speed_up'), 0); }
+  if (v === 'jiggle' && w.powered(t)) { if (broken(t, 'grab') && u.t > 0.7) { p.die('caught in the machinery', why(w, t, 'snagging'), t); return true; } if (t.runaway && (u.shaken = (u.shaken ?? 0) + dt) > 2.5) return thrown(w, p, t, why(w, t, 'speed_up'), 0); }
   return v === 'wash' && t.def.fills ? shower(w, p, t, dt) : false;
 }
 
@@ -209,7 +212,7 @@ function stepPuddles(w, dt) {
 }
 
 function flameBy(w, p, r) {
-  const chest = { x: p.pos.x, y: p.pos.y + 0.9, z: p.pos.z }; for (const t of w.things.values()) if (!t.gone && (t.lit || t.burning) && t.room === p.room && t.gap(chest) < r) return t.burning?.cause ?? w.emit('naked_flame', { thing: t });
+  const at = chest(p); for (const t of w.things.values()) if (!t.gone && (t.lit || t.burning) && t.room === p.room && t.gap(at) < r) return t.burning?.cause ?? w.emit('naked_flame', { thing: t });
   return w.puddles.find(q => q.burning && q.room === p.room && flat(q.at, p.pos) < q.r + r)?.burning.cause ?? w.embers.find(e => flat(e.at, p.pos) < r && Math.abs(e.at.y - p.pos.y) < 2.2)?.cause;
 }
 function burn(w, p, dt) {
@@ -219,7 +222,7 @@ function burn(w, p, dt) {
 function stepPerson(w, p, dt) {
   if (p.dead) return; const r = p.room, d = p.drench, near = w.puddles.some(q => q.fuming && q.room === r && flat(q.at, p.pos) < q.r + 2), thick = Math.max(r.air.fumes / r.volume, near ? 0.03 : 0); p.sleepy = Math.max(0, (p.sleepy ?? 0) - dt * 0.4);
   if (thick > 0.008) { const e = r.choking ?? w.events.findLast(e => e.kind === 'fumes'); p.gassed = (p.gassed ?? 0) + dt * Math.min(thick / 0.02, 3); if (p.gassed > 16) return p.die('gassed', e); if (p.able && !p.fleeing) p.flee(p.pos, e); } else p.gassed = Math.max(0, (p.gassed ?? 0) - dt * 0.5);
-  const q = !p.trapped && w.puddles.find(q => FLUIDS[q.fluid].clings && !q.frozen && q.room === r && flat(q.at, p.pos) < q.r && p.pos.y < q.at.y + 0.3); p.stood = q ? (p.stood ?? 0) + dt : 0; if (p.stood > 0.8) drench(w, p, q.fluid, q.cause);
+  const q = !p.trapped && w.puddles.find(q => FLUIDS[q.fluid].clings && !q.frozen && steps(q, p)); p.stood = q ? (p.stood ?? 0) + dt : 0; if (p.stood > 0.8) drench(w, p, q.fluid, q.cause);
   if (d && (d.left -= dt) <= 0) p.drench = null; else if (d) {
     const f = FLUIDS[d.fluid]; if (f.slip > 0.5 && p.path.length && p.able && (p.onStairs || p.goal?.run)) p.slip(f.slip * 0.35, d.cause, dt); if (p.dead) return;
     const by = f.ignite < 100 && !p.alight && flameBy(w, p, 0.9); if (by) { p.alight = { left: 4.5, cause: w.emit('goes_up', { at: p.pos, who: p, loud: 1.1, cause: d.cause, also: [by] }) }; p.drench = p.fleeing = null; if (p.able) p.flee({ x: p.pos.x + 0.1, y: p.pos.y, z: p.pos.z - 1 }, p.alight.cause); }

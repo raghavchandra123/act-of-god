@@ -1,0 +1,38 @@
+{
+ "double_chandelier": {
+  "left chain": [
+   -0.95,
+   0.797,
+   0
+  ],
+  "right chain": [
+   0.95,
+   0.797,
+   0
+  ]
+ },
+ "string_lights": {
+  "left hook": [
+   -3.985,
+   0.154,
+   0
+  ],
+  "right hook": [
+   3.985,
+   0.154,
+   0
+  ]
+ },
+ "hotel_sign": {
+  "left bolt": [
+   -2.4,
+   -0.17,
+   -0.129
+  ],
+  "right bolt": [
+   2.4,
+   -0.17,
+   -0.129
+  ]
+ }
+}
