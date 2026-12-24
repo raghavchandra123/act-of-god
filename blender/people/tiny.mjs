@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { decode } from '../../src/actors/pack.js';
+import { decode } from '../../src/world/pack.js';
 import { BODIES } from '../../src/actors/cast.js';
 
 const DIR = new URL('../../public/people/', import.meta.url).pathname, TOTAL = 4900, HAIR = 640, CELL = 0.0105;

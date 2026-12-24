@@ -4,7 +4,7 @@ import { giveStool } from '../src/sim/stools.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { decode } from '../src/actors/pack.js';
+import { decode } from '../src/world/pack.js';
 import { register, createHuman, warmBodies } from '../src/actors/humanModel.js';
 import { HumanAnimator } from '../src/actors/humanAnim.js';
 import { castFor, BODIES } from '../src/actors/cast.js';

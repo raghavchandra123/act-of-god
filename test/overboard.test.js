@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { decode } from '../src/actors/pack.js';
+import { decode } from '../src/world/pack.js';
 import { register } from '../src/actors/humanModel.js';
 import { BODIES } from '../src/actors/cast.js';
 import { buildProps } from '../src/actors/props.js';

@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { World, DT } from '/src/sim/world.js';
 import { Person } from '/src/sim/person.js';
 import { loadPeople, createActor } from '/src/actors/people.js';
-import { loadPack } from '/src/actors/pack.js';
+import { loadPack } from '/src/world/pack.js';
 import { makeNoise } from '/src/world/noise.js';
 
 const renderer = new THREE.WebGLRenderer({ canvas: document.querySelector('canvas'), antialias: true, preserveDrawingBuffer: true }); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;

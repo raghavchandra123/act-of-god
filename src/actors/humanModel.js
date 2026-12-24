@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { loadPack } from './pack.js';
+import { loadPack } from '../world/pack.js';
 const sources = {}, shared = { wrap: m => m, noise: null, eye: null };
 export const FABRIC = { wool: 0, velvet: 1, satin: 2, sequin: 3, cotton: 4 }, FRONT = { none: 0, single: 1, chef: 2, placket: 3, tunic: 4 };
 

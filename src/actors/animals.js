@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { loadPack } from './pack.js';
+import { loadPack } from '../world/pack.js';
 import { height } from '../world/landscape.js';
 import { INDEX } from '../world/light.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), TAU = Math.PI * 2, X = V(1), LEGS = ['HL', 'HR', 'FL', 'FR'], hidden = 0.001;

@@ -18,12 +18,26 @@ export function decode(head, bytes) {
   return out;
 }
 
-export async function gunzip(response) {
-  if (!response.ok) throw new Error(`could not load ${response.url}`);
-  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+const LANES = 8, WAITS = [300, 900, 2000, 4000], line = [], pause = ms => new Promise(r => setTimeout(r, ms)); let busy = 0;
+
+async function inTurn(job) {
+  if (busy < LANES) busy++; else await new Promise(go => line.push(go));
+  try { return await job(); } finally { const next = line.shift(); if (next) next(); else busy--; }
 }
 
+async function ask(url, read) {
+  const r = await fetch(url); if (!r.ok) throw Object.assign(new Error(`could not load ${url}`), { final: r.status < 500 && r.status !== 429 });
+  return read(r);
+}
+
+export const load = (url, read) => inTurn(async () => {
+  for (const wait of WAITS) try { return await ask(url, read); } catch (e) { if (e.final) throw e; await pause(wait); }
+  return ask(url, read);
+});
+
+const gunzip = response => new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+
 export async function loadPack(base) {
-  const [head, buf] = await Promise.all([fetch(`${base}.json`).then(r => r.json()), fetch(`${base}.pak`).then(gunzip)]);
+  const [head, buf] = await Promise.all([load(`${base}.json`, r => r.json()), load(`${base}.pak`, gunzip)]);
   return { head, attrs: decode(head, new Uint8Array(buf)) };
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { decode } from '../src/actors/pack.js';
+import { decode } from '../src/world/pack.js';
 import { register } from '../src/actors/humanModel.js';
 import { castFor, BODIES } from '../src/actors/cast.js';
 import { buildProps, PROPS } from '../src/actors/props.js';
