@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-export const KIND = { soot: 0, steam: 1, dust: 2, gas: 3, snow: 4, powder: 5, flour: 6, mist: 7, fumes: 8 };
-export const TINT = [[0.125, 0.112, 0.104], [0.74, 0.77, 0.82], [0.60, 0.54, 0.45], [0.70, 0.69, 0.43], [0.66, 0.75, 0.90], [0.92, 0.94, 0.97], [0.86, 0.78, 0.60], [0.52, 0.60, 0.68], [0.70, 0.76, 0.22]].map(c => new THREE.Vector3(...c));
+export const KIND = { soot: 0, steam: 1, dust: 2, gas: 3, snow: 4, powder: 5, flour: 6, mist: 7, fumes: 8, pepper: 9 };
+export const TINT = [[0.125, 0.112, 0.104], [0.74, 0.77, 0.82], [0.60, 0.54, 0.45], [0.70, 0.69, 0.43], [0.66, 0.75, 0.90], [0.92, 0.94, 0.97], [0.86, 0.78, 0.60], [0.52, 0.60, 0.68], [0.70, 0.76, 0.22], [0.15, 0.10, 0.06]].map(c => new THREE.Vector3(...c));
 const size = new THREE.Vector2();
 
 const HEAD_V = /* glsl */`

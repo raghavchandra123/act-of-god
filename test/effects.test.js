@@ -182,6 +182,13 @@ test('a flour cloud is thickest where the sack broke and is lit from the side of
   const air = new Air(null); air.begin(0); air.room({ min: r.min, max: r.max, volume: r.volume, air: { smoke: 0, steam: 0, powder: 0, gas: 0, flour: SPARK_AT * 0.9 * r.volume } }, 1, 0.5, 0.3, { flour: at.x }, r.max.x - 2); assert.equal(air.n, 7); assert.ok(Math.abs(air.hub.getX(0) - at.x) < 1e-3 && air.hub.getY(0) === 1 && Math.abs(air.hub.getZ(0) - r.max.x + 2) < 1e-3 && air.hub.getW(0) > 0.95);
 });
 
+test('pepper hangs in the air as far and as long as it makes people sneeze, in a colour of its own', () => {
+  const w = hotel(), r = w.rooms.get('dining'), at = { x: r.min.x + 6, y: 1, z: -6 }, eye = Object.assign(Object.create(Effects.prototype), { world: w, shine: () => 1, lights: [], puffs: [], pieces: [], sparks: [], warmth: new Map() }); eye.clear();
+  eye.on({ kind: 'dusts', part: 'pepper', r: 2, lasts: 6, at, room: r, thing: thing('pepper_mill', { half: { x: 0.04, y: 0.18, z: 0.04 } }) }, w); assert.ok(eye.puffs.length >= 20 && eye.puffs.length <= 60); assert.ok(eye.puffs.every(p => p.kind === KIND.pepper));
+  const far = eye.puffs.map(p => Math.hypot(p.vx, p.vz) / p.drag); assert.ok(Math.max(...far) > 1.7 && Math.max(...far) <= 2.01, `${Math.max(...far)} m`); assert.ok(eye.puffs.every(p => p.life > 4 && p.life < 7)); eye.clear();
+  eye.on({ kind: 'dusts', part: 'tin', r: 1, lasts: 2, at, room: r, thing: thing('rat_poison', { half: { x: 0.1, y: 0.15, z: 0.1 } }) }, w); assert.ok(eye.puffs.length && eye.puffs.every(p => p.kind === KIND.dust), 'any other powder is pale');
+});
+
 test('flour is drawn darker and thicker in the white kitchen than in front of wallpaper', () => {
   const w = hotel(), white = id => { const r = w.rooms.get(id), air = new Air(null); air.begin(0); air.room({ id, min: r.min, max: r.max, volume: r.volume, air: { smoke: 0, steam: 0, powder: 0, gas: 0.05 * r.volume, flour: 0.07 * r.volume } }, 1, 0.5, 0); return Array.from({ length: air.n }, (_, i) => [air.lo.getW(i), air.more.getW(i)]); };
   assert.ok(white('kitchen').every(([kind, v]) => v === (kind === KIND.flour ? 1 : 0))); assert.ok(white('dining').every(([, v]) => v === 0));

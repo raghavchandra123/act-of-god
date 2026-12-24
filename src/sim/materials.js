@@ -59,3 +59,5 @@ export const FLUIDS = {
   lacquer: fluid({ slip: 0.5, ignite: 30, burnTime: 10, freeze: -60, boil: 78, clings: true }),
   polish: fluid({ slip: 0.95, ignite: 45, burnTime: 18, freeze: -20, boil: 150, clings: true })
 };
+
+export const ROLLS = { grip: 0.004, drag: 0.05 };

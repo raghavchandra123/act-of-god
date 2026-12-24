@@ -26,6 +26,10 @@ for (const [noise, { aim, go }] of Object.entries(NOISES)) {
     const b = scene(STOLID, (w, t) => { w.people.find(p => p !== t).down = 9; }); const s = drawn(b.w, SPOT, aim); assert.ok(!s || s.shots === 2, 'alone: nothing, or two shots'); b.w.physics.free();
   });
 }
+for (const [why, hold] of Object.entries({ 'up on a ride': p => { p.aboard = { def: {}, parts: {}, pos: p.pos }; }, 'shut in a sun bed': p => { p.using = { thing: { jammed: true, def: { trick: { verb: 'relax' } }, parts: {}, spots: () => [] }, verb: 'relax', t: 0, left: 99 }; } })) test(`the owner of a telephone who is ${why} does not answer it: the next one goes, and is the one shown`, () => {
+  const { w, near, t } = scene(STOLID), phone = w.add('telephone', at(0, 0, 0)); phone.owner = t; w.run(0.3); hold(t); const says = drawn(w, phone.pos, { thing: phone, part: 'bell', dir: DOWN }); same(says?.who, near); w.shoot(phone, 'bell'); w.run(0.6);
+  const [e, ...more] = w.events.filter(e => e.kind === 'answers'); same(e?.who, near); assert.equal(more.length, 0); assert.ok(near.goal?.use === phone && near.path.length, 'and really sets off'); w.physics.free();
+});
 test('a telephone that belongs to nobody is answered by a nosy target, whoever is nearer', () => {
   const { w, near, t } = scene(NOSY), phone = w.add('telephone', at(0, 0, 0)); w.run(0.3); const says = drawn(w, phone.pos, { thing: phone, part: 'bell', dir: DOWN }); same(says?.who, t); w.shoot(phone, 'bell'); w.run(9); assert.ok(t.using?.thing === phone || w.events.some(e => e.kind === 'uses' && e.thing === phone && e.who === t)); void near; w.physics.free();
 });

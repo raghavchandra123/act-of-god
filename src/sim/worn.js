@@ -1,8 +1,9 @@
 import { spillHand } from './uses.js';
+import { drop } from './quarrel.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), SNOWING = new Set(['snow', 'storm']), SOAKING = new Set(['bathe', 'wash', 'relax', 'chill']), TRAIL = { dog: 0.75, horses: 2.1 };
 const HATS = { chef: 'toque', engineer: 'beanie' };
-export const HELD = ['glass', 'cigarette', 'book', 'handset', 'spanner', 'cloth', 'canape', 'plate', 'pistol', 'cue', 'ladle', 'lighter', 'bauble', 'can', 'pole', 'bow', 'violin', 'spraycan', 'razor'];
+export const HELD = ['glass', 'cigarette', 'book', 'handset', 'spanner', 'cloth', 'canape', 'plate', 'pistol', 'cue', 'ladle', 'lighter', 'bauble', 'can', 'pole', 'bow', 'violin', 'spraycan', 'razor', 'knife', 'sword', 'bottle'];
 export const hatOf = p => (p.hatless ? null : HATS[p.role] ?? null);
 
 export function hatOff(w, p, cause) { p.hatless = true; return w.emit('hat_off', { at: { ...p.pos, y: p.pos.y + 1.8 }, room: p.room, who: p, loud: 0.15, cause }); }
@@ -10,7 +11,7 @@ export function hatOff(w, p, cause) { p.hatless = true; return w.emit('hat_off',
 export function graze(w, p, zone, cause) {
   if (zone === 'hat') { if (hatOf(p)) hatOff(w, p, cause); return true; }
   if (zone === 'hem') { w.emit('hem_torn', { at: p.pos, room: p.room, who: p, loud: 0.2, cause }); return true; }
-  if (zone !== 'hand' && !HELD.includes(zone)) return false; if (p.dead) return true; if (zone === 'pistol') p.disarmed = w.time;
+  if (zone !== 'hand' && !HELD.includes(zone)) return false; if (p.dead) return true; if (p.wields?.held) { drop(w, p, cause); return true; } if (zone === 'pistol') p.disarmed = w.time;
   spillHand(w, p, cause, zone === 'hand' ? null : zone); return true;
 }
 

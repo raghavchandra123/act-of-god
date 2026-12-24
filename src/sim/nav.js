@@ -8,6 +8,8 @@ export const climb = ({ at, end }, z) => { const k = STEPS * Math.min(1, Math.ma
 // The flight or its landing that something at this place would fall on, if there is one just under it.
 export const flightAt = (links, p) => links.find(({ at, end }) => end?.top && Math.abs(p.x - at.x) < 0.8 && (p.z - at.z) * (p.z - end.z - Math.sign(end.z - at.z) * 0.7) <= 0 && p.y > climb({ at, end }, p.z) - 0.3);
 // Counted in steps up from the foot of a flight.
+// How far up and down its flight a puddle reaches.
+export const stretch = ({ at, end }, q) => { const way = Math.sign(at.z - end.z), step = Math.abs(end.top - at.z) / STEPS; return { way, up: q.at.z - way * q.r, down: q.at.z + way * (q.r + step * q.run) }; };
 export const rung = ({ at, end }, z) => STEPS * (z - at.z) / (end.top - at.z);
 const ranOver = (q, { x, z }) => { const k = Math.floor(rung(q.flight, z)), span = q.r * STEPS / Math.abs(q.flight.end.top - q.flight.at.z), mid = rung(q.flight, q.at.z); return k >= 0 && k < mid && k >= Math.floor(mid - span - q.run) && Math.abs(x - q.at.x) < q.r; };
 export const steps = (q, p) => {
@@ -43,6 +45,8 @@ function gridFor(world, room) {
 const around = (room, g, spots) => { const near = spots.filter(s => s.room === room && !s.flight); if (!near.length) return g; const solid = g.solid.slice(); for (let i = 0; i < g.nx; i++) for (let k = 0; k < g.nz; k++) { const x = room.min.x + (i + 0.5) * CELL, z = room.min.z + (k + 0.5) * CELL; if (near.some(s => Math.hypot(x - s.at.x, z - s.at.z) < s.r + RIM)) solid[i * g.nz + k] = 1; } return { ...g, solid }; };
 const cellOf = (room, g, p) => [Math.min(g.nx - 1, Math.max(0, Math.floor((p.x - room.min.x) / CELL))), Math.min(g.nz - 1, Math.max(0, Math.floor((p.z - room.min.z) / CELL)))];
 
+// The flight a mess is in the way of: the one it lies on, or the one whose top end it covers.
+export const flightOf = (links, m) => m.flight ?? links.find(l => l.end?.top && l.b === m.room && flat(l.end, m.at) < m.r + RIM) ?? null;
 export const vacant = (world, room, p) => { const g = gridFor(world, room), [i, k] = cellOf(room, g, p); return !g.solid[i * g.nz + k]; };
 
 function nearestFree(g, [i, k]) {

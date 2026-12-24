@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { trap } from './uses.js';
-import { SHY } from './fright.js';
+import { SHY, hearing } from './fright.js';
 import { nearest } from './seats.js';
 import { comeDown, outOf, overEdge } from './plunge.js';
 
@@ -54,6 +54,11 @@ export function tumble(w, p, cause, thing = null, over = null) {
   const to = over?.at ?? { ...p.pos, y: floorAt(w, p.pos) }, up = Math.max(0, p.pos.y - to.y); alight(w, p);
   comeDown(w, p, to, { cause, ...(over && { dir: over.dir, edge: over.edge, on: over.on }), room: over?.room ?? w.roomAt(to) ?? p.room, land() { if (p.dead) return; const e = w.emit('thud', { at: p.pos, who: p, loud: 0.8, cause }), ice = up > 1.5 && crack(w, p.pos, 2, cause); if (up > 4.5) p.die('fell', cause, thing); else if (!ice) p.knock(2 + up * 3, e); } });
 }
+
+// Whom an eagle on its leash goes for, and where they end up when it hears a shot: nothing hits them while they stagger.
+const DRIVES = 1.8;
+export const prey = (w, t, at = q => q.pos) => w.people.filter(q => q.able && meets(t, { pos: at(q) }, 2.4)).sort((a, b) => flat(at(a), t.pos) - flat(at(b), t.pos))[0];
+export function driven(w, t, e, p, at) { if (t.flown || t.gone || !hearing(w, e, t.room, t.pos) || prey(w, t, q => (q === p ? at : q.pos)) !== p) return null; const d = level({ x: at.x - t.pos.x, z: at.z - t.pos.z }); return { x: at.x + d.x * DRIVES, y: at.y, z: at.z + d.z * DRIVES }; }
 
 export function shove(w, p, dir, far, cause, hard = false, by = null) {
   if (p.dead || p.falling || p.sinking || p.aboard) return null; const e = w.emit('staggers', { at: p.pos, who: p, loud: 0.4, cause });
@@ -296,7 +301,7 @@ export const ROLES_OUTSIDE = {
   rouse(w, t, p, c) {
     if (t.flown) return w.emit('ping', { thing: t, part: p.name, loud: 0.3, cause: c.cause }); if (p.name !== 'eagle') p.broken = true; const free = t.parts.leash.broken, blind = !t.parts.hood.broken; if (free) { t.flown = true; for (const n of ['eagle', 'hood']) Object.assign(t.parts[n], { broken: true, away: true }); } const e = (t.cause = w.emit('roused', { thing: t, part: p.name, loud: 0.7, cause: c.cause }));
     if (free) { const at = { x: t.pos.x, y: t.pos.y + t.half.y, z: t.pos.z }, b = spawn(w, t.def.keeps, at, e, t.room); start(w, b, 'hunt', e, { blind, heading: c.dir, home: at }); return e; }
-    const q = w.people.filter(o => o.able && meets(t, o, 2.4)).sort((a, b) => flat(a.pos, t.pos) - flat(b.pos, t.pos))[0]; if (q) shove(w, q, { x: q.pos.x - t.pos.x, z: q.pos.z - t.pos.z }, 1.8, w.emit('mobs', { thing: t, who: q, loud: 0.7, cause: e }), false, t); return e;
+    const q = prey(w, t); if (q) shove(w, q, { x: q.pos.x - t.pos.x, z: q.pos.z - t.pos.z }, DRIVES, w.emit('mobs', { thing: t, who: q, loud: 0.7, cause: e }), false, t); return e;
   },
   letgo(w, t, p, c) { p.broken = true; const e = w.emit('squawks', { thing: t, part: p.name, loud: 0.6, cause: c.cause }), m = t.moving; if (m?.loot) letFall(w, m, e); else if (m) m.mode = 'off'; return e; }
 };

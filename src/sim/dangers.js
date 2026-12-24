@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { FLUIDS, MATERIALS } from './materials.js';
+import { FLUIDS, MATERIALS, ROLLS } from './materials.js';
 import { THINGS } from './things.js';
 import { flames } from './fields.js';
 import { landing, STEP as STRIDE } from './landing.js';
@@ -8,14 +8,14 @@ import { swings as tilts } from './roles.js';
 import { bites, cloth, inside as lodged } from './uses.js';
 import { HANDS_OFF as AWAY } from './person.js';
 import { coveredBy, mayEat } from './habits-backrooms.js';
-import { iceAt, postAt, wind } from './habits-outside.js';
+import { driven, iceAt, postAt, wind } from './habits-outside.js';
 import { patch, lands } from './falls.js';
 import { abed, aboard, body, feet, seatOf, spotOn, wired } from './seats.js';
-import { yields } from './world.js';
+import { DOOR, keeps, yields } from './world.js';
 import { SPILLS } from './upsets.js';
 
 export const EYE = { x: 0, y: 10.3, z: 103 }, SOON = 3, NOW = 5;
-const CLIMB = 3, G = 9.81, BODY = 0.25, HEAD = 1.6, CRUSHES = 350, PIERCES = 90, KILLING_DROP = 4.5, CHARGES = 9, SPARKS = 0.12, STEP = 0.25, FUSE = 1.4, FORESEES = 8;
+const CLIMB = 3, G = 9.81, BODY = 0.25, HEAD = 1.6, CHEST = 1.2, LAG = 0.2, CRUSHES = 350, PIERCES = 90, KILLING_DROP = 4.5, CHARGES = 9, SPARKS = 0.12, STEP = 0.25, FUSE = 1.4, FORESEES = 8;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), level = (x, z) => { const n = Math.hypot(x, z) || 1; return { x: x / n, z: z / n }; };
 const along = yaw => ({ x: Math.sin(yaw), z: Math.cos(yaw) }), aside = d => ({ x: d.z, z: -d.x }), dot = (a, b) => a.x * b.x + a.z * b.z, off = (p, d, s) => ({ x: p.x + d.x * s, y: p.y, z: p.z + d.z * s });
 const whole = (t, role) => Object.values(t.parts).find(p => p.role === role && !p.broken), broken = (t, role) => Object.values(t.parts).find(p => p.role === role && p.broken);
@@ -26,7 +26,7 @@ function box(t) {
   if (t.up > 0.98) { const a = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.x * q.x + q.y * q.y)); return { X: { x: Math.cos(a), z: -Math.sin(a) }, Z: along(a), x: h.x, y: h.y, z: h.z }; }
   const { x, y, z, w } = q, size = (a, b, c) => Math.abs(a) * h.x + Math.abs(b) * h.y + Math.abs(c) * h.z; return { X: { x: 1, z: 0 }, Z: { x: 0, z: 1 }, x: size(1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)), y: size(2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)), z: size(2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)) };
 }
-const reach = (b, d) => Math.abs(dot(b.X, d)) * b.x + Math.abs(dot(b.Z, d)) * b.z;
+const X = { x: 1, z: 0 }, Z = { x: 0, z: 1 }, reach = (b, d) => Math.abs(dot(b.X, d)) * b.x + Math.abs(dot(b.Z, d)) * b.z;
 
 export function floorUnder(w, p) { let y = -Infinity; for (const r of w.rooms.values()) if (p.x >= r.min.x && p.x <= r.max.x && p.z >= r.min.z && p.z <= r.max.z && r.min.y <= p.y + 0.1 && r.min.y > y) y = r.min.y; return y; }
 
@@ -44,7 +44,7 @@ class Look {
 
   place(t, p, kind, where, wait, more = {}) {
     if (!(where.r >= STEP)) return; const y = floorUnder(this.w, { x: where.spot.x, y: more.y ?? t?.pos.y ?? 0, z: where.spot.z }); if (!Number.isFinite(y)) return;
-    this.out.push({ thing: t, part: p?.name ?? null, kind, ...where, spot: { ...where.spot, y }, room: this.w.roomAt({ x: where.spot.x, y: y + 0.1, z: where.spot.z }), live: more.live ?? wait <= SOON, wait: Math.max(0, wait), use: null, verbs: null, remote: !!more.remote, tips: !!more.tips, mild: !!more.mild, walks: !!more.walks, ...(more.floor ? { floor: true } : {}), ...(more.seeks ? { seeks: more.seeks } : {}), ...(more.rolls ? { rolls: more.rolls } : {}), ...(more.seen ? { seen: true } : {}), ...(more.reaches ? { reaches: more.reaches } : {}), ...(more.aim ? { aim: more.aim } : {}), ...(more.nearest ? { nearest: more.nearest } : {}), ...(more.rail ? { rail: more.rail } : {}), ...(more.grows ? { grows: more.grows } : {}) });
+    this.out.push({ thing: t, part: p?.name ?? null, kind, ...where, spot: { ...where.spot, y }, room: this.w.roomAt({ x: where.spot.x, y: y + 0.1, z: where.spot.z }), live: more.live ?? wait <= SOON, wait: Math.max(0, wait), use: null, verbs: null, remote: !!more.remote, tips: !!more.tips, mild: !!more.mild, walks: !!more.walks, ...(more.floor ? { floor: true } : {}), ...(more.seeks ? { seeks: more.seeks } : {}), ...(more.rolls ? { rolls: more.rolls } : {}), ...(more.seen ? { seen: true } : {}), ...(more.moves ? { moves: more.moves } : {}), ...(more.reaches ? { reaches: more.reaches } : {}), ...(more.aim ? { aim: more.aim } : {}), ...(more.nearest ? { nearest: more.nearest } : {}), ...(more.rail ? { rail: more.rail } : {}), ...(more.grows ? { grows: more.grows } : {}) });
   }
 
   use(t, kind, verbs, p, { armed = false, ready = true, wait = 1, by = t, allergy = null, next = false, after = 0, mild = false, remote = false, wet = false, taken = false } = {}) {
@@ -60,8 +60,22 @@ const underneath = (t, b = box(t)) => area(t.pos, b.X, b.x + BODY, b.Z, b.z + BO
 
 const caught = (L, t, b, floor, low) => [...L.w.things.values()].some(o => { const top = o.pos.y + o.half.y; if (o === t || o.gone || !o.fixed || top < floor + HEAD || top > low + 0.1) return false; const q = box(o); return ['x', 'z'].every(k => Math.min(t.pos[k] + b[k], o.pos[k] + q[k]) - Math.max(t.pos[k] - b[k], o.pos[k] - q[k]) > 0); });
 
+// Cut loose on its swing it flies on: where it is once its lower edge has come down to somebody's chest, and when it gets to their head.
+function flight(L, t, b, ahead) {
+  const { pos, v } = L.w.motion(t, ahead), low = pos.y - b.y, r = t.room, until = y => { const h = low - y; return h > 0 ? (v.y + Math.sqrt(v.y * v.y + 2 * G * h)) / G : 0; }, over = s => ({ x: clamp(pos.x + v.x * s, r.min.x + reach(b, X), r.max.x - reach(b, X)), y: pos.y, z: clamp(pos.z + v.z * s, r.min.z + reach(b, Z), r.max.z - reach(b, Z)) });
+  let y = floorUnder(L.w, { ...pos, y: low }), at = over(until(y + CHEST)); y = floorUnder(L.w, { ...at, y: low }); const s = until(y + CHEST), wait = until(y + HEAD); at = over(s);
+  const meets = o => { if (o === t || o.gone || cloth(o) || !o.fixed && o.def.mass * 4 < t.def.mass) return false; const q = box(o), from = until(o.pos.y + o.half.y), to = Math.min(until(o.pos.y - o.half.y - 2 * b.y), wait); return from < to && [['x', X], ['z', Z]].every(([k, axis]) => { const far = [from, to].map(s => pos[k] + v[k] * s - o.pos[k]), r = reach(b, axis) + reach(q, axis); return Math.min(...far) < r && Math.max(...far) > -r; }); };
+  return { at, y, low, wait, stops: [...L.w.things.values()].some(meets) || Math.abs(at.x - pos.x - v.x * s) > 0.01 || Math.abs(at.z - pos.z - v.z * s) > 0.01 };
+}
+function letGo(L, t, p, b) {
+  const f = flight(L, t, b, 0), later = flight(L, t, b, LAG), edge = [-0.9, 0.9].some(k => Math.abs(floorUnder(L.w, { ...off(f.at, b.X, k * b.x), y: f.low }) - f.y) > 1); if (t.def.mass * G * (f.low - f.y - 0.35) < limit(t)) return;
+  L.place(t, p, 'falls', area(f.at, b.X, b.x + BODY, b.Z, b.z + BODY), f.wait + 0.05, { live: f.stops || edge ? false : undefined, moves: flat(f.at, later.at) }); cracks(L, t, p);
+}
+// While time runs the list is a moment old: a ring that has moved on by then shows less, or nothing at all.
+export const soon = list => list.map(d => (d.moves > 0.02 ? { ...d, r: Math.max(d.r - d.moves, STEP), live: d.live && d.r - d.moves >= STEP } : d));
+
 function falls(L, t, p, live) {
-  if (cloth(t)) return; const b = box(t), low = t.pos.y - b.y, drop = low - floorUnder(L.w, { ...t.pos, y: low }); if (t.def.mass * G * (drop - 0.35) < limit(t) || [-0.9, 0.9].some(k => floorUnder(L.w, { ...off(t.pos, b.X, k * b.x), y: low }) > low - drop + 1)) return;
+  if (cloth(t)) return; const b = box(t); if (live !== false && L.w.motion(t)) return letGo(L, t, p, b); const low = t.pos.y - b.y, drop = low - floorUnder(L.w, { ...t.pos, y: low }); if (t.def.mass * G * (drop - 0.35) < limit(t) || [-0.9, 0.9].some(k => floorUnder(L.w, { ...off(t.pos, b.X, k * b.x), y: low }) > low - drop + 1)) return;
   L.place(t, p, 'falls', underneath(t, b), fallTime(drop - HEAD) + 0.05, { live: caught(L, t, b, low - drop, low) ? false : live }); cracks(L, t, p);
 }
 
@@ -121,9 +135,9 @@ function scalds(L, t, p, d = leans(L, t, p)) {
   const far = Math.min(0.45 + Math.cbrt(t.litres) * 0.3, 1.4) - 0.2; L.place(t, p, 'hot', area(off(t.pos, d, 0.4 * reach(b, d) + 0.8 * b.y), b.X, b.x + far, b.Z, b.z + far), 0.5, { tips: true });
 }
 
-function sweeps(L, t, p, d, v, run, wait) {
+function sweeps(L, t, p, d, v, run, wait, more = {}, start = 0) {
   const b = box(t), a = reach(b, d), side = aside(d), fronts = [[b.X, b.x, b.Z, b.z], [b.Z, b.z, b.X, b.x]].filter(([n]) => v * Math.abs(dot(n, d)) >= 0.8).flatMap(([n, deep, u, wide]) => [-1, 1].map(k => Math.sign(dot(n, d)) * deep * dot(n, side) + k * wide * dot(u, side))), lo = Math.min(...fronts), hi = Math.max(...fronts), brushes = Math.min(0.2, Math.sqrt(Math.max(0, 0.09 - (v / 60) ** 2)));
-  if (run > 0.5) L.place(t, p, 'slides', lane(off(t.pos, side, (lo + hi) / 2), d, a + 0.1, a + run - 0.1, (hi - lo) / 2 + brushes), wait, { rolls: { from: off(t.pos, d, a), d, v } });
+  if (run - start > 0.5) L.place(t, p, 'slides', lane(off(t.pos, side, (lo + hi) / 2), d, a + (start || 0.1), a + run - 0.1, (hi - lo) / 2 + brushes), wait, { rolls: { from: off(t.pos, d, a), d, v, hull: { X: b.X, x: b.x, Z: b.Z, z: b.z, at: { ...t.pos }, brush: brushes, r: Math.min((run - (start || 0.1) - 0.1) / 2, (hi - lo) / 2 + brushes), first: start ? a + start : -Infinity, most: run - 0.1 } }, ...more });
 }
 
 export function pulled(w, t, { d, v, far }) { const L = new Look(w, EYE); if (!cloth(t) && 0.5 * t.def.mass * v * v >= limit(t)) sweeps(L, t, null, d, v, far, 0); return L.out[0] ?? null; }
@@ -131,6 +145,46 @@ export function pulled(w, t, { d, v, far }) { const L = new Look(w, EYE); if (!c
 function rolls(L, t, p, d, v, most = 4, fierce = false) {
   const m = t.def.mass; if (!fierce && 0.5 * m * v * v < limit(t)) return; const b = box(t), a = reach(b, d), half = reach(b, aside(d)), y = Math.max(t.pos.y - b.y, floorUnder(L.w, t.pos)) + Math.min(0.5, b.y * 1.5), side = aside(d), way = Math.min(...[-0.8, 0, 0.8].map(k => L.free(t, { ...off(t.pos, side, k * half), y }, d, a + most)));
   sweeps(L, t, p, d, v, way - a, 0.35);
+}
+
+// How a thing slows down that only damping and friction brake: its speed and its way after s seconds, and the seconds until it is x metres on.
+export const slowed = (v, s, damp = ROLLS.drag, rub = ROLLS.grip * G) => (v + rub / damp) * Math.exp(-damp * s) - rub / damp, gone = (v, s, damp = ROLLS.drag, rub = ROLLS.grip * G) => (v - slowed(v, s, damp, rub)) / damp - rub / damp * s;
+export function reached(v, x, damp, rub) { let s = x / v; for (let i = 0; i < 4; i++) s += (x - gone(v, s, damp, rub)) / slowed(v, s, damp, rub); return s; }
+const lasts = (v, slow, damp = ROLLS.drag, rub = ROLLS.grip * G) => Math.log((v + rub / damp) / (slow + rub / damp)) / damp;
+
+// What a thing meets on its way, with its real shape, and where; nothing in `past` counts.
+function meets(L, t, d, most, past) {
+  const { x, y, z } = t.half, hit = L.w.physics.castShape(t.pos, t.body.rotation(), { x: d.x, y: 0, z: d.z }, new RAPIER.Cuboid(x - 0.03, y - 0.05, z - 0.03), 0, most, false, undefined, undefined, t.collider, undefined, c => !past.has(c.handle)); return hit && { way: hit.time_of_impact, thing: L.w.byCollider.get(hit.collider.handle), pane: L.w.byPane.get(hit.collider.handle) };
+}
+
+// Whatever is fast enough to kill breaks every pane it touches and rolls on. Something light is pushed along: it takes some of the speed at once and then drags on the floor. The way ends at what holds, or where the thing is too slow to kill.
+const RUBS = 0.75 * G;
+export function ahead(L, t, d, v, slow) {
+  const legs = [], past = new Set(), broke = [], half = reach(box(t), aside(d)); let x = 0, s = 0, m = t.def.mass, rub = ROLLS.grip * G, front = 0;
+  for (;;) {
+    legs.push({ x, s, v, rub }); const far = x + gone(v, lasts(v, slow, ROLLS.drag, rub), ROLLS.drag, rub), hit = meets(L, t, d, far + front, past); if (!hit) return { way: far, legs, broke };
+    const at = Math.max(x, hit.way - front), o = hit.thing;
+    if (hit.pane) {
+      const c = off(t.pos, d, hit.way), all = L.w.panes.filter(g => !g.broken && !past.has(g.collider.handle) && g.z === hit.pane.z && g.y0 < t.pos.y + t.half.y && g.y1 > t.pos.y - t.half.y && g.x0 - 0.08 < c.x + half && g.x1 + 0.08 > c.x - half); if (!all.length) return { way: at, legs, broke }; for (const g of all) { past.add(g.collider.handle); broke.push(g); }
+      const took = reached(v, at - x, ROLLS.drag, rub); v = slowed(v, took, ROLLS.drag, rub); v *= keeps(m, v, all.length); if (v <= slow) return { way: at, legs, broke }; x = at; s += took; continue;
+    }
+    if (!o || o.fixed || o.joint) return { way: at, legs, broke };
+    const took = reached(v, at - x, ROLLS.drag, rub), all = m + o.def.mass; v = slowed(v, took, ROLLS.drag, rub) * m / all; if (v <= slow) return { way: at, legs, broke }; x = at; s += took; rub = (rub * m + RUBS * o.def.mass) / all; m = all; front += 2 * reach(box(o), d); past.add(o.collider.handle);
+  }
+}
+// Rolling freely it drifts a little, so what only just fits through a door gets stuck in the frame.
+const DRIFT = 0.1;
+function fits(L, t, d, a, b, broke) {
+  if (a.outdoors && b.outdoors || broke.some(g => g.room === a || g.room === b)) return true; const n = aside(d), half = reach(box(t), n) + DRIFT; return L.w.links.some(l => l.open && (l.a === a && l.b === b || l.a === b && l.b === a) && Math.abs(dot({ x: l.at.x - t.pos.x, z: l.at.z - t.pos.z }, n)) + half <= DOOR.half);
+}
+// The rooms it crosses, until the floor ends or changes its height.
+function crosses(L, t, d, a, way, broke) {
+  const floor = floorUnder(L.w, t.pos), out = []; for (let s = 0; s < way; s += STEP) { const q = { ...off(t.pos, d, a + s), y: floor + 0.1 }, room = L.w.roomAt(q), last = out.at(-1); if (!room || floorUnder(L.w, q) !== floor || last && last.room !== room && !fits(L, t, d, last.room, room, broke)) break; if (last?.room !== room) out.push({ room, from: s, to: s }); out.at(-1).to = Math.min(way, s + STEP); if (last && last.room !== room) last.to = s; } return out;
+}
+function coasts(L, t, p, d, v) {
+  const slow = Math.sqrt(2 * limit(t) / t.def.mass); if (v <= slow) return; const a = reach(box(t), d), from = off(t.pos, d, a), { way, legs, broke } = ahead(L, t, d, v, slow), rooms = crosses(L, t, d, a, way, broke), end = rooms.at(-1)?.to ?? 0;
+  const reaches = (_, q) => { const x = clamp(dot({ x: q.x - from.x, z: q.z - from.z }, d) - BODY, 0, end), leg = legs.findLast(l => l.x <= x); return Math.max(0.35, leg.s + reached(leg.v, x - leg.x, ROLLS.drag, leg.rub)); };
+  for (const { from, to } of rooms) sweeps(L, t, p, d, v, to, 0.35, { reaches }, from);
 }
 
 const NOSE = 1.4, TRACE = 2.98, HOOVES = 0.5;
@@ -213,7 +267,7 @@ function heats(L, t, p, armed) {
 }
 
 function swings(L, t, p) {
-  const { swing, rope } = t.def.hung, top = t.pos.y + t.half.y + rope, L0 = Math.hypot(swing, rope), y = floorUnder(L.w, t.pos), room = (top - 2 * t.half.y - y - HEAD) / L0; if (room >= 1) return; const quarter = 1.18 * Math.PI / 2 * Math.sqrt(L0 / G), v = 0.85 * Math.sqrt(2 * G * (L0 - rope)), wide = Math.min(Math.sqrt(1 - Math.max(room, 0) ** 2) * L0, swing) * 0.85, edge = wide + t.half.x * 0.6, X = { x: 1, z: 0 }, Z = { x: 0, z: 1 };
+  const { swing, rope } = t.def.hung, top = t.pos.y + t.half.y + rope, L0 = Math.hypot(swing, rope), y = floorUnder(L.w, t.pos), room = (top - 2 * t.half.y - y - HEAD) / L0; if (room >= 1) return; const quarter = 1.18 * Math.PI / 2 * Math.sqrt(L0 / G), v = 0.85 * Math.sqrt(2 * G * (L0 - rope)), wide = Math.min(Math.sqrt(1 - Math.max(room, 0) ** 2) * L0, swing) * 0.85, edge = wide + t.half.x * 0.6;
   const from = t.pos.x + swing - edge, to = Math.min(t.pos.x + swing + edge, ...L.in(t.room).filter(o => o !== t && o.def.size[1] > 0.4 && o.pos.y - o.half.y < y + 1.8 && Math.abs(o.pos.z - t.pos.z) < reach(box(o), Z) + t.half.z).map(o => o.pos.x - reach(box(o), X)).filter(x => x > from - 1)); if (to - from < 0.6) return;
   L.place(t, p, 'slides', area({ x: (from + to) / 2, y, z: t.pos.z }, X, (to - from) / 2, Z, t.half.z + 0.1), quarter - edge / v, { tips: true, rolls: { from: { x: t.pos.x + swing - v * quarter, z: t.pos.z }, d: { x: 1, z: 0 }, v } });
 }
@@ -234,7 +288,7 @@ const PARTS = {
   vent(L, t, p) { if (t.def.vents === 'steam') return steams(L, t, p); if (['monoxide', 'coolant'].includes(t.def.vents) && !t.room.outdoors) L.place(t, p, 'gas', round(off(t.pos, box(t).Z, t.half.z + 0.9), 1.4), 9); },
   jug(L, t, p) { const j = t.def.jugs[p.name], mate = FLUIDS[j.fluid].reacts?.with, other = Object.entries(t.def.jugs).find(([n, o]) => n !== p.name && (o.fluid === mate || FLUIDS[o.fluid].reacts?.with === j.fluid)); lets(L, t, p, j.fluid, j.litres, null, { x: t.pos.x + (Object.keys(t.def.jugs).indexOf(p.name) ? 0.3 : -0.3), z: t.pos.z + 0.2 }); if (other) L.place(t, p, 'gas', round(t.pos, size(j.litres) + 0.8), 16); },
   gasbag: (L, t, p) => lets(L, t, p, t.def.holds.fluid, t.litres, t.litres / 6),
-  brake(L, t, p) { if (t.def.drives && L.users.get(t)?.some(q => lodged(q).verb === 'ride')) rolls(L, t, p, along(t.yaw), 6, 5); else if (!t.def.carries && !t.def.jams) rolls(L, t, p, L.dir(t), Math.min(2.8, 600 / t.def.mass + 0.9)); },
+  brake(L, t, p) { if (t.def.drives && L.users.get(t)?.some(q => lodged(q).verb === 'ride')) rolls(L, t, p, along(t.yaw), 6, 5); else if (!t.def.carries && !t.def.jams) coasts(L, t, p, L.dir(t), Math.min(2.8, 600 / t.def.mass + 0.9)); },
   switch(L, t, p) {
     const d = t.def; if (d.grabs && !t.on && started(L.w, t)) snags(L, t, p); if (THERMOSTATS.has(p.name)) return heats(L, t, p); if (HURRIES.has(p.name) && d.drives) return rolls(L, t, p, along(t.yaw), 18, 6); if (d.flings && !t.flung && HURRIES.has(p.name)) L.place(t, p, 'blade', round(t.pos, Math.max(t.half.x, t.half.z) + 1.2), 1.4, { live: d.flings.filter(([, e, sharp]) => e >= (sharp ? PIERCES : CRUSHES)).length > 5 });
   },
@@ -344,16 +398,25 @@ function running(L, t) { if (t.def.arcs && t.on && broken(t, 'safety') && !(t.ch
 
 export function dangers(w, eye = EYE, only = null) {
   const L = new Look(w, eye); for (const t of only ? [only] : w.things.values()) { if (t.gone || t.carrier) continue; const dial = !(t.def.grabs && t.on) && Object.values(t.parts).find(p => p.role === 'switch'); for (const p of Object.values(t.parts)) if (!p.broken) { const from = L.out.length; PARTS[p.role]?.(L, t, p); if (p === dial) for (const d of L.out.slice(from)) d.remote = true; } handled(L, t); const n = L.out.length; running(L, t); for (const d of L.out.slice(n)) d.armed = true; } if (!only) { const n = L.out.length; already(L); for (const d of L.out.slice(n)) d.armed = true; }
+  const eagles = [...w.things.values()].filter(t => t.def.keeps && !t.flown && !t.gone); if (eagles.length) for (const d of L.out) if (d.thing && !d.verbs && !d.armed) d.eagles = eagles.filter(t => t !== d.thing);
   const kept = []; for (const d of L.out) { const i = kept.findIndex(k => same(k, d)); if (i < 0) { kept.push(d); continue; } const armed = d.armed || kept[i].armed; if (d.live && !kept[i].live || d.live === kept[i].live && d.wait < kept[i].wait) kept[i] = d; if (armed) kept[i].armed = true; } return kept;
 }
 
 const middle = ({ spot, span: { x, z } }, at) => { const n = x * x + z * z, k = n ? clamp(((at.x - spot.x) * x + (at.z - spot.z) * z) / n, -1, 1) : 0; return { x: spot.x + x * k, y: spot.y, z: spot.z + z * k }; };
-export const gap = (d, at) => (Math.abs(at.y - d.spot.y) > 1 ? Infinity : Math.max(0, flat(at, middle(d, at)) - d.r));
+const LEAVES = -0.15;
+// Whether the outline of what rolls passes over a place on its way: a line from there back to it meets it. A corner that stands out catches people beside it too. Whoever touches it already is only hit where it does not leave them.
+function passes({ r, rolls: { d, hull } }, { x, z }) {
+  const q = { x: x - hull.at.x, z: z - hull.at.z }, k = r / hull.r; if (dot(q, d) < hull.first) return false; let lo = 0, hi = hull.most, way = q; for (const [n, half] of [[hull.X, hull.x], [hull.Z, hull.z]]) { const far = (half + hull.brush) * k, on = dot(q, n), v = dot(d, n), side = clamp(on, -half, half); way = { x: way.x - side * n.x, z: way.z - side * n.z }; if (Math.abs(v) < 1e-6) { if (Math.abs(on) > far) return false; } else { const a = (on - far) / v, b = (on + far) / v; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); } } if (lo === 0) { const off = Math.hypot(way.x, way.z); if (off < 1e-6 || dot(way, d) < LEAVES * off) return false; } return lo <= hi;
+}
+export const gap = (d, at) => (Math.abs(at.y - d.spot.y) > 1 ? Infinity : d.rolls?.hull && passes(d, at) ? 0 : Math.max(0, flat(at, middle(d, at)) - d.r));
 export const toEdge = (d, at) => { const m = middle(d, at), k = d.r / Math.max(flat(at, m), d.r); return { x: m.x + (at.x - m.x) * k, y: d.spot.y, z: m.z + (at.z - m.z) * k }; };
 export const ready = d => d.live && !d.mild && d.kind !== 'fire' && (d.wait <= NOW || !!d.taken);
 export const elsewhere = d => !!d.thing?.room && !!d.room && !d.verbs && (d.room !== d.thing.room || d.thing.def.mount === 'roof' && d.thing.pos.y - d.spot.y > 5);
 export const covers = (d, at) => gap(d, at) === 0;
 export const shares = (d, room) => !d.room || !room || d.room === room || d.room.outdoors && room.outdoors;
+// Until they are up again they are hit from further off.
+const LYING = 0.35, UP = 1.9, TOO_LATE = 0.8, tooLate = (d, at) => (d.rolls ? dot({ x: at.x - d.rolls.from.x, z: at.z - d.rolls.from.z }, d.rolls.d) < TOO_LATE : d.wait < 0.2);
+const flees = (d, p, at) => !!d.eagles?.length && !tooLate(d, at) && d.eagles.some(t => { const to = driven(t.world, t, { kind: 'shot', at: d.thing.pos, room: d.thing.room }, p, at); return to && gap(d, to) > (arrives(d, p, to) < UP ? LYING : 0); });
 const within = (u, d) => u?.thing === d.use && d.verbs.includes(u.verb);
 const dips = (d, p, at) => p.path.length > 0 && d.wait > 0.2 && p.world.near({ x: at.x, y: at.y + 0.5, z: at.z }, 1.6, o => o.def.bathes && o.litres > 40).length > 0;
-export const catches = (d, p, at = p.pos) => (d.verbs ? (!d.allergy || p.traits.allergy === d.allergy) && (!d.wet || !!p.wet) && (within(lodged(p), d) && (!d.next || p.using?.t < (d.next === true ? 0.3 : d.next)) || !!d.next && p.goal?.use === d.use) : (!d.walks || p.path.length > 0) && (!d.rail || leansNext(d.rail.world, p, d.rail)) && !(d.floor && (feet(p) === null && !(d.kind === 'shock' && wired(p)) || dips(d, p, at))) && shares(d, p.room) && covers(d, at) && !d.nearest?.some(q => q !== p && !q.dead && q.room === p.room && flat(q.pos, d.spot) < flat(at, d.spot)));
+export const catches = (d, p, at = p.pos) => (d.verbs ? (!d.allergy || p.traits.allergy === d.allergy) && (!d.wet || !!p.wet) && (within(lodged(p), d) && (!d.next || p.using?.t < (d.next === true ? 0.3 : d.next)) || !!d.next && p.goal?.use === d.use) : (!d.walks || p.path.length > 0) && (!d.rail || leansNext(d.rail.world, p, d.rail)) && !(d.floor && (feet(p) === null && !(d.kind === 'shock' && wired(p)) || dips(d, p, at))) && shares(d, p.room) && covers(d, at) && !flees(d, p, at) && !d.nearest?.some(q => q !== p && !q.dead && q.room === p.room && flat(q.pos, d.spot) < flat(at, d.spot)));

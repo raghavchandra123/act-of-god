@@ -9,6 +9,7 @@ import { climb, flightAt } from './nav.js';
 import { soak } from './fields.js';
 import { takes } from './habits-public.js';
 import { storms } from './quarrel.js';
+import { WIDEST, bent, swung } from './swing.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const GRUDGE = -0.25, FOOD = new Set(['nuts', 'shellfish']);
@@ -66,17 +67,26 @@ function iceOver(w, t, cause) {
   }; wait();
 }
 
-const SHOVE = 4.5, FIRM = 60, WIDEST = 0.6, SPENT = 0.1, shove = t => SHOVE * Math.min(1, FIRM / t.def.mass);
-const long = t => t.half.y + 1.2, lean = t => Math.min(WIDEST, Math.max(0.02, shove(t) / Math.sqrt(9.81 * long(t)))), hung = t => !t.gone && ['ceiling', 'cable'].includes(t.def.mount) && (!!t.joint || t.fixed && t.supports().some(p => /chain|cable|rope|hook|hanger/.test(p.name)));
+const SHOVE = 4.5, FIRM = 60, SPENT = 0.1, shove = t => SHOVE * Math.min(1, FIRM / t.def.mass);
+const lean = (w, t) => Math.min(WIDEST, Math.max(0.02, shove(t) / Math.sqrt(9.81 * w.long(t)))), hung = t => !t.gone && ['ceiling', 'cable'].includes(t.def.mount) && (!!t.joint || t.fixed && t.supports().some(p => /chain|cable|rope|hook|hanger/.test(p.name)));
 const touched = (w, t) => w.people.filter(p => !p.dead && p.room && body(p).some(q => t.gap(q) < 0.25));
-const leaning = (t, d, a) => { const k = Math.sin(a / 2), c = Math.cos(a / 2), S = Math.sin(t.yaw / 2), C = Math.cos(t.yaw / 2), x = -d.z * k, z = d.x * k, p = t.pos; return Object.create(t, { turn: { value: { x: x * C - z * S, y: c * S, z: z * C + x * S, w: c * C } }, pos: { value: { x: p.x + d.x * a * t.half.y, y: p.y, z: p.z + d.z * a * t.half.y } } }); };
+const leaning = (w, t, d, a) => { const { pos, turn } = swung(t, { x: d.x * a, z: d.z * a }, w.swaying.get(t)?.home ?? t.pos, w.rope(t)); return Object.create(t, { turn: { value: turn }, pos: { value: pos } }); };
+// Which way an air shell sends it: hit in the middle along the shot, hit at an edge over to the other side, evenly in between, and away from a burst beside it.
+// Few things are as wide everywhere as at their widest, so what looks like the edge begins well inside.
+const EDGE = 0.6;
+export function swingsTo(t, { thing, at, dir }) {
+  if (!hung(t)) return null; const n = Math.hypot(dir.x, dir.z) || 1, f = { x: dir.x / n, z: dir.z / n }, q = t.turn ?? { x: 0, y: Math.sin(t.yaw / 2), z: 0, w: Math.cos(t.yaw / 2) }, r = { x: at.x - t.pos.x, y: at.y - t.pos.y, z: at.z - t.pos.z };
+  if (thing !== t) { const far = Math.hypot(r.x, r.z), k = Math.min(1, far / 0.3), x = f.x * (1 - k) - r.x / (far || 1) * k, z = f.z * (1 - k) - r.z / (far || 1) * k, m = Math.hypot(x, z) || 1; return { x: x / m, y: 0, z: z / m }; }
+  const up = { x: 2 * (q.x * q.y - q.w * q.z), y: 1 - 2 * (q.x * q.x + q.z * q.z), z: 2 * (q.y * q.z + q.w * q.x) }, along = r.x * up.x + r.y * up.y + r.z * up.z, side = -f.z * (r.x - up.x * along) + f.x * (r.z - up.z * along), C = Math.cos(t.yaw), S = Math.sin(t.yaw), wide = Math.abs(-f.z * C - f.x * S) * t.half.x + Math.abs(-f.z * S + f.x * C) * t.half.z, a = Math.max(-1, Math.min(1, side / (wide * EDGE))) * Math.PI / 2;
+  return { x: f.x * Math.cos(a) + f.z * Math.sin(a), y: 0, z: f.z * Math.cos(a) - f.x * Math.sin(a) };
+}
 // Whether what hangs there swings when an air shell goes off beside it, and whom it meets on the way.
-export function swings(w, t, dir) {
-  if (!t || !hung(t)) return null; const n = Math.hypot(dir?.x ?? 0, dir?.z ?? -1) || 1, d = { x: (dir?.x ?? 0) / n, y: 0, z: (dir?.z ?? -1) / n }, wide = lean(t), meets = new Set(); if (t.fixed && t.def.mount === 'ceiling' && wide > SPENT) for (let k = -0.6; k <= 0.8; k += 0.1) for (const p of touched(w, leaning(t, d, k * wide))) meets.add(p); return { d, wide, meets };
+export function swings(w, t, hit) {
+  const d = t && swingsTo(t, hit); if (!d) return null; const wide = lean(w, t), meets = new Set(); if (t.fixed && t.def.mount === 'ceiling' && wide > SPENT) for (let k = -0.6; k <= 0.8; k += 0.1) for (const p of touched(w, leaning(w, t, d, k * wide))) meets.add(p); return { d, wide, meets };
 }
 function swing(w, t, s, cause) {
-  const e = (t.cause = w.emit('swings', { thing: t, loud: 0.2, cause })); if (t.joint) return w.push(t, s.d, shove(t), e); w.jolt(t, s.d, s.wide, e); const m = w.swaying.get(t); if (!m || t.def.mount !== 'ceiling') return; m.far = s.wide; const met = new Set();
-  const sweep = () => { if (w.swaying.get(t) !== m || s.wide * Math.exp((m.from - w.time) / 2.5) < SPENT) return; for (const p of touched(w, t)) if (!met.has(p)) { met.add(p); p.trip(w.emit('swings_into', { thing: t, who: p, at: { ...p.pos }, loud: 0.5, cause: e }), { shoved: true }); } w.after(0, sweep); }; w.after(0, sweep);
+  const e = (t.cause = w.emit('swings', { thing: t, loud: 0.2, cause })); if (t.joint) return w.push(t, s.d, shove(t), e); w.jolt(t, s.d, shove(t), e, WIDEST); const m = w.swaying.get(t); if (!m || t.def.mount !== 'ceiling') return; m.by = e; const met = new Set();
+  const sweep = () => { if (w.swaying.get(t) !== m || m.by !== e || bent(m, w.time).left < SPENT) return; for (const p of touched(w, t)) if (!met.has(p)) { met.add(p); p.trip(w.emit('swings_into', { thing: t, who: p, at: { ...p.pos }, loud: 0.5, cause: e }), { shoved: true }); } w.after(0, sweep); }; w.after(0, sweep);
 }
 
 export function check(w, id, hit) {
@@ -131,7 +141,7 @@ const USE = {
   },
   gust(w, h) {
     const d = h.dir ?? { x: 0, y: 0, z: -1 }; w.emit('gust', { at: h.at, loud: 0.5, cause: h.event });
-    for (const t of w.near(h.at, 2.4)) { if (t.def.mount !== 'fixed') snuff(w, t, d, h.event); const s = swings(w, t, d); if (s) { swing(w, t, s, h.event); continue; } if (t.fixed) continue; if (t.def.mass > 25 && t.half.y > 0.6 && t.def.mass < 260) w.topple(t, d, h.event); else if (t.def.mass <= 60) w.push(t, d, 4.5, h.event, true); }
+    for (const t of w.near(h.at, 2.4)) { if (t.def.mount !== 'fixed') snuff(w, t, d, h.event); const s = swings(w, t, { thing: h.thing, at: h.at, dir: d }); if (s) { swing(w, t, s, h.event); continue; } if (t.fixed) continue; if (t.def.mass > 25 && t.half.y > 0.6 && t.def.mass < 260) w.topple(t, d, h.event); else if (t.def.mass <= 60) w.push(t, d, 4.5, h.event, true); }
     for (const p of w.people) { const c = chest(p, 1); if (p.dead || Math.hypot(c.x - h.at.x, c.y - h.at.y, c.z - h.at.z) >= 1.9) continue; const rail = w.near({ ...p.pos, y: p.pos.y + 0.5 }, 0.9, t => t.def.guards_drop && t.weak)[0]; if (hatOf(p)) hatOff(w, p, h.event); p.trip(w.emit('blown_over', { at: p.pos, who: p, loud: 0.3, cause: h.event })); if (rail) rail.cause = h.event; }
   },
   winch(w, h) { const m = moves(h); return PULL[m.how](w, m, h.event); }

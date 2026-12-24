@@ -24,6 +24,6 @@ export const pace = (p, dx, dz, dt) => {
 };
 
 export function haven(w, p, from) {
-  const shut = barred(w, p), rooms = w.links.filter(l => l.open && (l.a === p.room || l.b === p.room)).map(l => (l.a === p.room ? l.b : l.a)).filter(r => !w.puddles.some(q => q.burning && q.room === r) && !shut.has(r)), r = rooms.sort((a, b) => mid(b, from) - mid(a, from))[0] ?? p.room, away = Math.atan2(p.pos.x - from.x, p.pos.z - from.z);
+  const shut = barred(w, p), rooms = w.links.filter(l => l.open && (l.a === p.room || l.b === p.room) && !w.puddles.some(q => q.flight === l && p.minds.has(q))).map(l => (l.a === p.room ? l.b : l.a)).filter(r => !w.puddles.some(q => q.burning && q.room === r) && !shut.has(r)), r = rooms.sort((a, b) => mid(b, from) - mid(a, from))[0] ?? p.room, away = Math.atan2(p.pos.x - from.x, p.pos.z - from.z);
   return { room: r, at: r === p.room ? { x: clamp(p.pos.x + Math.sin(away) * 6, r.min.x + 0.5, r.max.x - 0.5), y: r.min.y, z: clamp(p.pos.z + Math.cos(away) * 6, r.min.z + 0.5, r.max.z - 0.5) } : { ...places(w, r).at(Math.max(0, w.people.indexOf(p)) % places(w, r).length) } };
 }

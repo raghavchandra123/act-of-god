@@ -49,7 +49,7 @@ function away(w, p, at) {
 const flame = t => Object.values(t.parts).find(p => p.role === 'flame');
 export function sneeze(w, p, at, cause) { if (!p.able || !p.step || p.tickled > w.time) return; p.tickled = w.time + SETTLES + 2; w.after(0.5 + p.id % 4 * 0.2, () => p.able && jump(w, p, { ...at }, w.emit('sneeze', { at: p.pos, who: p, loud: 0.8, cause }))); }
 function pepper(w, e) {
-  const t = e.thing, n = Object.values(t.parts).filter(q => q.broken).length, more = n > (t.shaken ?? 0); t.shaken = n; if (!more) return; const c = w.emit('dusts', { thing: t, part: t.def.sneezes, loud: 0.1, cause: e }), at = { ...t.pos }, until = w.time + SETTLES;
+  const t = e.thing; t.holed ||= e.kind === 'ping' && e.cause?.kind === 'shot' && LOOSE.has(t.parts[e.part]?.material); const n = t.holed ? 1 : Object.values(t.parts).filter(q => q.broken).length, more = n > (t.shaken ?? 0); t.shaken = n; if (!more) return; const c = w.emit('dusts', { thing: t, part: t.def.sneezes, r: CLOUD, lasts: SETTLES, loud: 0.1, cause: e }), at = { ...t.pos }, until = w.time + SETTLES;
   animate(w, () => { for (const p of w.people) if (p.room === c.room && flat(p.pos, at) < CLOUD && Math.abs(p.pos.y - at.y) < 2.5) sneeze(w, p, at, c); return w.time < until; });
 }
 function strew(w, e) {

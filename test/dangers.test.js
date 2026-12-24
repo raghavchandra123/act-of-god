@@ -166,7 +166,7 @@ test('what flies off before it bursts has its ring where it bursts: at every edg
 });
 const inRing = (build, part, kind) => {
   const missed = []; let stood = 0; const first = build(), d = live(first.w, first.t, kind).find(d => d.part === part); assert.ok(d, `${first.t.type} ${part}`); const n = Math.hypot(d.span.x, d.span.z), u = n ? { x: d.span.x / n, z: d.span.z / n } : { x: 1, z: 0 }; first.w.physics.free();
-  for (const a of [-1, -0.5, 0, 0.5, 1]) for (const b of [-0.85, 0, 0.85]) { const { w, t } = build(), q = { x: d.spot.x + u.x * a * (n + d.r * 0.5) - u.z * b * d.r, z: d.spot.z + u.z * a * (n + d.r * 0.5) + u.x * b * d.r }; if (gap(d, { ...q, y: 0 }) > 0 || t.gap({ ...q, y: 0.9 }) < 0.3) { w.physics.free(); continue; } const p = who(w, q.x, q.z); p.freeze = 99; w.shoot(t, part, aimAt(t)); w.run(d.wait + 2.5); stood++; if (!harmed(w, p)) missed.push(`${a} ${b}`); w.physics.free(); }
+  for (const a of [-1, -0.5, 0, 0.5, 1]) for (const b of [-0.85, 0, 0.85]) { const { w, t } = build(), q = { x: d.spot.x + u.x * a * (n + d.r * 0.5) - u.z * b * d.r, z: d.spot.z + u.z * a * (n + d.r * 0.5) + u.x * b * d.r }; if (gap(d, { ...q, y: 0 }) > 0 || t.gap({ ...q, y: 0.9 }) < 0.3) { w.physics.free(); continue; } const p = who(w, q.x, q.z); Object.assign(p, { freeze: 99, drunk: 0.6 }); w.shoot(t, part, aimAt(t)); w.run(Math.max(d.wait, (d.rolls || d.way) && d.reaches ? d.reaches(0, q) : 0) + 2.5); stood++; if (!harmed(w, p)) missed.push(`${a} ${b}`); w.physics.free(); }
   return { stood, missed };
 };
 const alone = (type, x, z, o = {}, room = {}) => () => { const w = lab(room), t = w.add(type, at(x, o.y ?? 0, z), o.yaw ? { room: 'lab', yaw: o.yaw } : undefined); w.run(0.3); return { w, t }; };

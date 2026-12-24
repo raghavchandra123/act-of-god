@@ -3,7 +3,7 @@ import { clauseMet, others, strictness } from './career.js';
 import { clauseThings, clauseWindow } from './clauses.js';
 import { SCOPE } from './view.js';
 import { inspect } from '../sim/inspector.js';
-import { dangers } from '../sim/dangers.js';
+import { dangers, soon } from '../sim/dangers.js';
 import { glyph } from './glyphs.js';
 import { portrait } from './portrait.js';
 import * as short from './short.js';
@@ -61,7 +61,7 @@ export class Hud {
     this.put('file', both(`<span><kbd>↵</kbd><b>File it</b>${count('found', odd)}${count('skull', dead)}</span>${left.length ? `<span class="live">${named ? `${pic(left[0].icon)}<em>${left[0].text}</em>` : ''}${more.map(([icon, n]) => (n > 1 ? count(icon, n) : pic(icon))).join('')}</span>` : ''}`, `Enter. ${filing(this.result)}.${dead ? ` ${dead === 1 ? 'Someone else is' : `${dead} others are`} dead.` : ''}${left.length ? ` Still dangerous: ${left.map(d => d.full).join(', ')}.` : ''}`));
   }
   perish(p) { this.late.push(first(p.name)); this.say(`${p.name} died too.`, 3400, `${this.late.slice(0, 3).join(' ')}${this.late.length > 3 ? ` +${this.late.length - 3}` : ''}`, 'skull'); }
-  risks() { const w = this.s.world; if (this.asked?.w !== w || Math.abs(w.time - this.asked.at) > 0.25) this.asked = { w, at: w.time, list: dangers(w) }; return this.asked.list; }
+  risks() { const w = this.s.world, still = this.s.mode === 'still'; if (this.asked?.w !== w || Math.abs(w.time - this.asked.at) > (still ? 0 : 0.25)) this.asked = { w, at: w.time, list: still ? dangers(w) : soon(dangers(w)) }; return this.asked.list; }
   danger(h) { return this.risks().find(d => d.thing === h.thing && d.part === h.part) ?? null; }
   steady(now) { const { hover } = this.s, h = LABELLED.has(hover?.kind) || this.s.tool && this.s.comes === null && BARE.has(hover?.kind) ? hover : null, was = this.kept.h, risky = q => !!q?.thing && !!this.danger(q); if (!was || same(h, was) || was.thing?.gone || now - this.kept.at > STEADY || risky(h)) this.kept = { h, at: now }; return this.kept.h; }
   label(h = this.s.hover) {

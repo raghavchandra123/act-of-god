@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { upright, why } from './uses.js';
+import { flightOf } from './nav.js';
 import { byPlayer } from './upsets.js';
 import { helpless } from './habits-backrooms.js';
 import { animate, dropIn } from './habits-public.js';
@@ -96,12 +97,12 @@ export function headfall(w, p, skip, high, ways = ROUND) {
   }
   return out;
 }
-const messes = w => [...w.puddles.map(q => ({ is: q, at: q.at, r: q.r, room: q.room, flight: q.flight })), ...[...w.things.values()].filter(t => t.scattered && !t.gone).map(t => ({ is: t.scattered, at: t.pos, r: t.scattered.r, room: t.room }))];
+const messes = w => [...w.puddles.map(q => ({ is: q, at: q.at, r: q.r, room: q.room, flight: q.flight })), ...[...w.things.values()].filter(t => t.scattered && !t.gone).map(t => ({ is: t.scattered, at: t.pos, r: t.scattered.r, room: t.room }))].flatMap(m => { const l = !m.flight && flightOf(w.links, m); return l ? [m, { ...m, flight: l }] : [m]; });
 const lightIn = r => r.lamps || r.outdoors || !r.darkBy;
 export const gawks = ({ then, why }) => why?.kind === 'slipped' && !then;
 export const minded = (w, p, at, { run, then, why }) => {
   const fresh = why?.kind === 'slipped' && why.who !== p; if (!fresh && !p.minds.size) return []; const all = messes(w); if (fresh) for (const m of all) if (m.room === why.room && flat(m.at, why.at) <= m.r) p.minds.add(m.is);
-  return run || p.drunk > 0.5 ? [] : all.filter(m => p.minds.has(m.is) && (flat(m.at, at) > m.r || gawks({ then, why })) && lightIn(m.room));
+  return p.drunk > 0.5 ? [] : all.filter(m => p.minds.has(m.is) && (!run || m.flight) && (flat(m.at, at) > m.r || gawks({ then, why })) && lightIn(m.room));
 };
 export const FIREMEN = new Set(['engineer', 'guard']);
 const bold = p => helpless(p) || p.job && FIREMEN.has(p.role), face = t => { const [a, b] = [t.half.x, t.half.y, t.half.z].sort((a, b) => b - a); return 4 * a * b; };
@@ -213,7 +214,7 @@ const tubsOf = w => [...w.things.values()].filter(t => !t.gone && deep(t));
 export const snatches = (w, t) => { const d = t.def, p = d.grabs && !d.bathes && w.powered(t) && Object.values(t.parts).find(q => q.role === 'grab'); return p && (t.runaway && p.broken || t.surprise && !d.trips && (!t.parts.guard || t.parts.guard.broken)) ? p : null; };
 export const RAIL_REACH = 1.1;
 const RAIL_WAIT = 0.3;
-export function giveWay(w, p, t) { const f = w.emit('gives_way', { thing: t, loud: 0.8, who: p, cause: why(w, t, 'weaken'), also: p.shoved && w.time - p.shoved.time < 1 ? [p.shoved] : [] }); w.release(t, f); p.fall(f); }
+export function giveWay(w, p, t) { const f = w.emit('gives_way', { thing: t, loud: 0.8, who: p, cause: why(w, t, 'weaken'), also: p.shoved && w.time - p.shoved.time < 2 ? [p.shoved] : [] }); w.release(t, f); p.fall(f); }
 export const leansNext = (w, p, t) => p.able && !p.job && !p.path.length && (p.using ? p.using.thing === t && p.using.verb !== 'repair' : !p.goal && (p.freeze <= 0 || p.lure?.phase === 'look')) && t.gap({ ...p.pos, y: t.pos.y }) < RAIL_REACH && !drawn(w, p, why(w, t, 'weaken'));
 // Whoever stands about near a loose railing steps up and leans on it.
 function leansOn(w, t, dt) {

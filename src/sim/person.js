@@ -1,5 +1,5 @@
 import { FLUIDS } from './materials.js';
-import { STEPS, climb, closed, flightAt, inDoor, mouth, route, steps, vacant } from './nav.js';
+import { climb, closed, flightAt, flightOf, inDoor, mouth, route, steps, stretch, vacant } from './nav.js';
 import { detour, pass, queued, stepDoors } from './doors.js';
 import { Animal } from './animals.js';
 import { rules } from './hazards.js';
@@ -10,15 +10,16 @@ import { HOLD, ONLY, INSIDE, WORK, doorOf, places, rim, spent, cloth, enfold, du
 import { duel, pinned, remedy, underfoot } from './habits-public.js';
 import { coveredBy, heed, keen, may, mayEat, stepBackrooms } from './habits-backrooms.js';
 import { stepOutside, postAt } from './habits-outside.js';
-import { answered, looker, lure, rattle, settle, stepLure, vantage } from './lure.js';
+import { answered, callable, looker, lure, rattle, settle, stepLure, vantage } from './lure.js';
 import { feet, getUp, seatOf, spotOn, wired } from './seats.js';
 import { mendLeg, pullUp } from './stools.js';
 import { DANGER, haven, notices, pace, scares, spooky, sudden } from './flight.js';
+import { fright, learn, letGo, lies, takes, visible } from './mess.js';
 import { defies, quarrels, rage, stepQuarrels } from './quarrel.js';
 import { alarms, stepNerves } from './panic.js';
 import { comeDown, overEdge } from './plunge.js';
 
-export const WALK = 1.35; const RUN = 3.8;
+export const WALK = 1.35; const RUN = 3.8, HURRIES = 2.4;
 const reeks = r => (r.air.gas + r.air.flour * 0.2) / r.volume > 0.04, smoky = r => r.air.smoke / r.volume > 0.02, choking = r => reeks(r) || smoky(r);
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const JOBS = {
@@ -34,14 +35,14 @@ export class Person {
   constructor(world, { name, role = 'guest', traits = {}, at, target = false, allowed = null }) {
     this.world = world; this.id = world.nextId++; this.name = name; this.role = role; this.traits = traits; this.target = target; this.allowed = allowed;
     this.pos = { x: at.x, y: at.y ?? 0, z: at.z }; this.room = world.roomAt(this.pos); this.yaw = 0; this.path = []; this.goal = null; this.speed = 0; this.state = 'idle'; this.idle = world.random() * 3; this.wander = true;
-    this.dead = null; this.freeze = 0; this.down = 0; this.fleeing = null; this.wet = null; this.doused = null; this.drunk = 0; this.alert = 0; this.panic = 0; this.exposure = 0; this.feelings = new Map(); this.seen = new Set(); this.recent = []; this.reaction = null; this.glance = null; this.heldBy = null; this.plunge = null; this.wields = null; this.using = null; this.moves = []; this.sent = []; this.minds = new Set();
+    this.dead = null; this.freeze = 0; this.down = 0; this.fleeing = null; this.wet = null; this.doused = null; this.drunk = 0; this.alert = 0; this.panic = 0; this.exposure = 0; this.feelings = new Map(); this.seen = new Set(); this.recent = []; this.reaction = null; this.glance = null; this.heldBy = null; this.plunge = null; this.wields = null; this.reels = null; this.using = null; this.moves = []; this.sent = []; this.minds = new Set();
   }
 
   get able() { return !this.dead && this.down <= 0 && !this.trapped && !this.falling; }
 
   goTo(at, { run = false, then = null, why = null } = {}) {
     if (pinned(this) || this.aboard) return false;
-    const room = this.world.roomAt(at) ?? this.room; if (!run && barred(this.world, this).has(room)) return false; const way = spots => this.wayTo(at, room, spots), wet = minded(this.world, this, at, { run, then, why }), looks = wet.length && gawks({ then, why }); if (looks && wet.some(m => m.room === this.room && flat(m.at, this.pos) <= m.r)) return false; const path = way(wet) ?? (wet.length && !looks ? way([]) : null); if (looks && !path) return false;
+    const room = this.world.roomAt(at) ?? this.room; if (!run && barred(this.world, this).has(room)) return false; const way = spots => this.wayTo(at, room, spots), wet = minded(this.world, this, at, { run, then, why }), looks = wet.length && gawks({ then, why }); if (looks && wet.some(m => m.room === this.room && flat(m.at, this.pos) <= m.r)) return false; const path = way(wet) ?? (wet.length && !looks ? way(run ? [] : wet.filter(m => m.flight)) : null); if (looks && !path) return false;
     if (!path) this.world.lost = (this.world.lost ?? 0) + 1; else this.world.routes = (this.world.routes ?? 0) + 1;
     this.leave(); if (!why) this.sent = []; this.path = path ?? []; this.goal = { at, room, run, then, why }; this.state = path ? (run ? 'run' : 'walk') : 'idle'; if (!path) this.goal = null; return !!path;
   }
@@ -67,7 +68,7 @@ export class Person {
 
   bring(event, room) { this.moves = [...this.moves.slice(-3), { event, room: room ?? this.room }]; this.sent = [...this.sent.slice(-3), event]; }
   brought(cause) { const w = this.world, age = e => w.time - e.time, root = e => e && w.chain(e)[0]; return this.sent.findLast(e => age(e) < 90 && root(e) !== root(cause)) ?? this.moves.findLast(m => m.room === this.room && age(m.event) > 2 && age(m.event) < 90)?.event; }
-  leave() { const door = this.using?.door; if (door && vacant(this.world, this.room, door)) this.beside = { ...door, from: this.pos }; this.held = 0; this.slot = null; this.using = null; this.goal = null; this.path = []; if (this.state !== 'down') this.state = 'idle'; }
+  leave() { const door = this.using?.door; if (door && vacant(this.world, this.room, door)) this.beside = { ...door, from: this.pos }; this.reels = null; this.held = 0; this.slot = null; this.using = null; this.goal = null; this.path = []; if (this.state !== 'down') this.state = 'idle'; }
 
   use(thing, verb) {
     const w = this.world; if (thing.gone) return; const e = w.emit('uses', { thing, at: this.pos, who: this, verb, cause: thing.cause });
@@ -151,11 +152,13 @@ export class Person {
   flee(from, cause) {
     if (tucked(this)) return;
     const w = this.world; if (this.fleeing || this.dead || defies(this, from)) return; const { room, at } = haven(w, this, from);
-    this.fleeing = { cause, left: 14, from: { ...from } }; this.panic = 1;
+    this.fleeing = { cause, left: fright(w, this, cause), from: { ...from } }; this.panic = 1;
     this.fleeing.to = at; this.goTo(at, { run: true, why: cause }); this.beside = null; this.bring(w.emit('flees', { at: this.pos, who: this, loud: 0.5, cause }), room);
   }
 
-  sees(at) { if (this.world.roomAt(at) !== this.room) return false; const a = Math.atan2(at.x - this.pos.x, at.z - this.pos.z), d = Math.abs(((a - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI), far = (this.room.lamps || this.room.outdoors ? 14 : 6) * (this.room.sight ?? 1); return flat(at, this.pos) < 2.5 || (d < 1.25 && flat(at, this.pos) < far); }
+  get sight() { return visible(this.room); }
+  faces(at) { return Math.abs(((Math.atan2(at.x - this.pos.x, at.z - this.pos.z) - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 1.25; }
+  sees(at) { return this.world.roomAt(at) === this.room && (flat(at, this.pos) < 2.5 || this.faces(at) && flat(at, this.pos) < this.sight); }
 
   step(dt) {
     if (this.dead || this.falling) return; const w = this.world; stepLure(w, this, dt); if (this.trapped) return stepTrapped(w, this, dt); if (this.glance && (this.glance.left -= dt) <= 0) this.glance = null; this.reaction && (this.reaction.left -= dt) <= 0 && (this.reaction = null); this.panic = Math.max(0, this.panic - dt * 0.05); this.exposure = Math.max(0, this.exposure - dt * 0.3); if (this.fleeing && (this.fleeing.left -= dt) <= 0) { rattle(w, this); this.fleeing = null; }
@@ -179,7 +182,7 @@ export class Person {
       if (!steps(q, on === this.pos ? this : { pos: on ?? this.pos, room: this.room })) continue; if (q.live && !q.frozen) return this.electrocute(q.shock ?? q.live.cause); if (q.burning) { this.scorch({ at: q.at, cause: q.burning.cause }, dt * 3); if (this.dead) return; } if (moves && this.down <= 0 && !this.trapped && !(q.frozen && this.using?.verb === 'skate')) this.slip((q.frozen ? 0.9 : FLUIDS[q.fluid].slip) * (q.cause && w.time - q.cause.time < 3 ? 2.2 : 1), q.cause, dt, q.frozen ? 'ice' : q.fluid);
     }
     if (underfoot(w, this) || !moves || this.down > 0 || this.trapped) return; if (walks) for (const q of w.wires) { if (q.left <= 0 || (this.wired ?? -9) > w.time - 2) continue; const dx = q.b.x - q.a.x, dz = q.b.z - q.a.z, k = Math.min(1, Math.max(0, ((this.pos.x - q.a.x) * dx + (this.pos.z - q.a.z) * dz) / (dx * dx + dz * dz || 1))), y = q.a.y + (q.b.y - q.a.y) * k - this.pos.y; if (y < 0 || y > 1.7 || Math.hypot(q.a.x + dx * k - this.pos.x, q.a.z + dz * k - this.pos.z) > 0.25) continue; q.left--; this.wired = w.time; return this.trip(w.emit('trips', { at: this.pos, who: this, loud: 0.5, cause: q.cause })); }
-    for (const t of w.things.values()) { if (t.gone || t.room !== this.room) continue; if (t.scattered && flat(t.pos, this.pos) < t.scattered.r) this.slip(t.scattered.slip, t.scattered.cause, dt, t.def.scatters); if (t.cause && t.def.trips && t.half.y < 0.5 && t.gap({ ...this.pos, y: t.pos.y }) < 0.25) this.slip(0.6, t.cause, dt, t.type); if (this.dead || this.down > 0) return; }
+    for (const t of w.things.values()) { if (t.gone || t.room !== this.room) continue; if (t.scattered && flat(t.pos, this.pos) < t.scattered.r) this.slip(t.scattered.slip, t.scattered.cause, dt, t.def.scatters); if (t.cause && t.def.trips && t.half.y < 0.5 && !(t.def.size[1] < 0.12 && t.cause.kind === 'crash') && t.gap({ ...this.pos, y: t.pos.y }) < 0.25) this.slip(0.6, t.cause, dt, t.type); if (this.dead || this.down > 0) return; }
   }
 
   dodge(e) {
@@ -204,22 +207,21 @@ function mend(w, thing, who, cause) {
   remedy(thing); if (thing.type === 'fuse_box') for (const c of w.circuits.values()) Object.assign(c, { on: true, fused: true, trip: null }); w.emit('repaired', { thing, who, cause });
 }
 const endOf = (w, p, at) => { const l = flightAt(w.links, at); return l && (p.room.min.y > l.at.y + 1 ? { x: l.end.x, y: l.end.y, z: l.end.z } : { ...l.at }); };
-const REACH = 1.8, WIPING = 5, SHORT = 0.35, messOn = (w, at) => { const l = flightAt(w.links, at); return l && at.y < climb(l, at.z) + 1 ? l : null; };
-// How far up and down its flight a puddle reaches.
-const stretch = ({ at, end }, q) => { const way = Math.sign(at.z - end.z), step = Math.abs(end.top - at.z) / STEPS; return { way, up: q.at.z - way * q.r, down: q.at.z + way * (q.r + step * q.run) }; };
+const REACH = 1.8, WIPING = 5, SHORT = 0.35, messOn = (w, at) => { const l = flightAt(w.links, at); return l && at.y < climb(l, at.z) + 1 ? l : null; }, wetOn = (w, l, at) => w.puddles.find(q => flightOf(w.links, q) === l && flat(q.at, at) < q.r + 0.2);
+const fromAbove = (w, who, l) => { const step = who.onStairs && who.stair, at = step || who.pos, room = step ? landing(step) : who.room, over = room.min.y > l.at.y + 1, crosses = (over ? route(w, at, room, { ...l.end }, l.b) : route(w, at, room, { ...l.at }, l.a))?.some(n => n.link === l); return over !== !!crosses; };
 const inReach = (q, { x, y, z }) => { if (!q.flight) return Math.hypot(q.at.x - x, q.at.z - z) < q.r + REACH && Math.abs(q.at.y - y) < 1; const { way, up, down } = stretch(q.flight, q); return Math.abs(x - q.flight.at.x) < REACH && (z - up) * way > -REACH && (z - down) * way < REACH && Math.abs(y - climb(q.flight, z)) < 0.6; };
 // Nobody wipes what is out of reach: a mess on the stairs is walked up to from the end they come to, as far as its edge.
 function climbTo(w, who, l, j) {
-  const at = j.thing && !j.thing.gone ? { ...j.thing.pos } : j.at, q = w.puddles.find(o => o.flight === l && flat(o.at, at) < o.r + 0.2) ?? { at, r: 0.3, run: 0 }, high = who.room.min.y > l.at.y + 1, end = high ? l.end : l.at, r = high ? l.b : l.a, { way, up, down } = stretch(l, { ...q, run: q.flight && !q.frozen ? 6 : 0 });
+  const at = j.thing && !j.thing.gone ? { ...j.thing.pos } : j.at, q = wetOn(w, l, at) ?? { at, r: 0.3, run: 0 }, high = fromAbove(w, who, l), end = high ? l.end : l.at, r = high ? l.b : l.a, { way, up, down } = stretch(l, { ...q, run: q.flight && !q.frozen ? 6 : 0 });
   const z = high ? Math.max(way * l.end.top, way * up - SHORT) * way : Math.min(way * l.at.z, way * down + SHORT) * way, back = { x: end.x, y: end.y, z: end.z, stairs: true, link: l }, off = { x: Math.min(r.max.x - 0.3, Math.max(r.min.x + 0.3, end.x)), y: r.min.y, z: Math.min(r.max.z - 0.3, Math.max(r.min.z + 0.3, end.z)) };
-  if (!who.goTo(off, { why: j.cause, then: () => wipe(w, who, j, at, off) })) return; if (high && (up - end.z) * way < SHORT) return; if (flat(off, end) > 0.1) who.path.push({ x: end.x, y: end.y, z: end.z }); if (Math.abs(z - end.z) > 0.1 && (high ? z !== l.end.top : true)) who.path.push({ x: l.at.x, y: climb(l, z), z, stairs: true, link: l, back });
+  if (!who.goTo(off, { why: j.cause, then: () => wipe(w, who, j, at, off) })) return false; if (high && (up - end.z) * way < SHORT) return true; if (flat(off, end) > 0.1) who.path.push({ x: end.x, y: end.y, z: end.z }); if (Math.abs(z - end.z) > 0.1 && (high ? z !== l.end.top : true)) who.path.push({ x: l.at.x, y: climb(l, z), z, stairs: true, link: l, back }); return true;
 }
 // On the floor the way there ends where the wet begins.
-function stopAt(who, q) {
-  const r = q.r + SHORT; let from = who.pos; for (let i = 0; i < who.path.length; i++) {
-    const n = who.path[i], x = n.x - from.x, z = n.z - from.z, a = x * x + z * z, px = from.x - q.at.x, pz = from.z - q.at.z, b = px * x + pz * z, c = px * px + pz * pz - r * r; if (n.stairs || n.through || Math.abs(n.y - q.at.y) > 0.5) { from = n; continue; }
-    if (c <= 0) { who.path.length = i; return; } const d = b * b - a * c, k = d > 0 && a > 0 ? (-b - Math.sqrt(d)) / a : -1; if (k >= 0 && k <= 1) { who.path.length = i; who.path.push({ x: from.x + x * k, y: n.y, z: from.z + z * k }); return; } from = n;
-  }
+export function stopAt(from, path, q) {
+  const r = q.r + SHORT; for (let i = 0; i < path.length; i++) {
+    const n = path[i], x = n.x - from.x, z = n.z - from.z, a = x * x + z * z, px = from.x - q.at.x, pz = from.z - q.at.z, b = px * x + pz * z, c = px * px + pz * pz - r * r; if (n.stairs || n.through || Math.abs(n.y - q.at.y) > 0.5) { from = n; continue; }
+    if (c <= 0) return path.slice(0, i); const d = b * b - a * c, k = d > 0 && a > 0 ? (-b - Math.sqrt(d)) / a : -1; if (k >= 0 && k <= 1) return [...path.slice(0, i), { x: from.x + x * k, y: n.y, z: from.z + z * k }]; from = n;
+  } return path;
 }
 function wipe(w, who, j, at, off = null) {
   who.using = null; const q = w.puddles.find(q => q.live && !q.frozen && flat(q.at, at) <= q.r + 1.2 && inReach(q, who.pos)); if (q) return who.electrocute(q.shock ?? q.live.cause); j.busy = w.time + WIPING + 0.1; who.idle = WIPING + 0.2;
@@ -228,10 +230,10 @@ function wipe(w, who, j, at, off = null) {
 function tidy(w, at, who, cause) { w.puddles = w.puddles.filter(q => flat(q.at, at) > q.r + 1.2 || q.burning || !inReach(q, who.pos)); for (const t of w.near(at, 1.5)) { t.shards = null; t.scattered = null; t.askew = false; } w.emit('cleaned', { at, who, cause }); }
 
 export class Crowd {
-  constructor(world) { this.world = world; this.jobs = []; this.tick = 0; setup(world); }
+  constructor(world) { this.world = world; this.jobs = []; this.fallen = []; this.tick = 0; setup(world); }
 
   hear(e) {
-    const w = this.world; upsets(w, e); quarrels(w, e); alarms(w, e); if (e.kind === 'fall' && e.thing?.def.drapes && e.thing.def.mount === 'ceiling') enfold(w, e); rules(w, e); mishaps(w, e); heed(w, e); if (e.kind === 'shot' || e.kind === 'whistle' || e.kind === 'switched_on' && e.thing.type === 'telephone' && e.cause?.kind === 'gadget') lure(w, e); if (e.kind === 'animal_loose') return void w.animals.push(new Animal(w, e.animal, e.thing.pos, e)); if (['uses', 'flees', 'shot', 'startled', 'investigates', 'answers', 'dozes_off', 'freed', 'gadget', 'paged', 'seasoned', 'strung', 'lured', 'alarmed'].includes(e.kind) || FLUIDS[e.fluid]?.unnoticed || !e.at && !e.room) return;
+    const w = this.world; if (['slipped', 'trips'].includes(e.kind) && e.who) this.fallen.push(e); upsets(w, e); quarrels(w, e); alarms(w, e); if (e.kind === 'fall' && e.thing?.def.drapes && e.thing.def.mount === 'ceiling') enfold(w, e); rules(w, e); mishaps(w, e); heed(w, e); if (e.kind === 'shot' || e.kind === 'whistle' || e.kind === 'switched_on' && e.thing.type === 'telephone' && e.cause?.kind === 'gadget') lure(w, e); if (e.kind === 'animal_loose') return void w.animals.push(new Animal(w, e.animal, e.thing.pos, e)); if (['uses', 'flees', 'shot', 'startled', 'investigates', 'answers', 'dozes_off', 'freed', 'gadget', 'paged', 'seasoned', 'strung', 'lured', 'alarmed', 'tells', 'shouts'].includes(e.kind) || FLUIDS[e.fluid]?.unnoticed || !e.at && !e.room) return;
     if (e.kind === 'alarm') return void w.after(1, () => { for (const p of w.people) if (p.able) { p.goTo({ ...(w.exit ?? { x: 0, y: 0, z: 0 }), x: (w.exit?.x ?? 0) + (w.random() - 0.5) * 4 }, { run: p.traits.nervous > 0.5, why: e }); p.idle = 30; p.bring(e, w.roomAt(p.goal?.at ?? p.pos)); } });
     const at = e.at ?? { x: (e.room.min.x + e.room.max.x) / 2, y: e.room.min.y, z: (e.room.min.z + e.room.max.z) / 2 };
     const aware = w.people.filter(p => p.able && p !== e.who && notices(w, p, e, at));
@@ -245,8 +247,8 @@ export class Crowd {
       if (scares(p, e, at)) { p.flee(at, e); continue; } if (e.kind === 'death' || e.kind === 'body_found') { p.panic = 1; if (p.role !== 'guard') p.flee(at, e); }
     }
     const told = reveal(w, e, aware); if (e.kind === 'arrives') { const who = aware.filter(p => p.able && !p.fleeing && !p.job).sort((a, b) => flat(a.pos, at) - flat(b.pos, at))[0]; if (who) { e.thing.claimed = w.time + 15; who.goUse(e.thing, 'open', { why: e }); } return; }
-    const role = Object.keys(JOBS).find(r => JOBS[r].has(e.kind) && w.people.some(p => p.role === r && !p.dead)); if (role && !this.jobs.some(j => j.role === role && flat(j.at, at) < 1.5 && Math.abs(j.at.y - at.y) < 2)) this.jobs.push({ role, at, thing: e.thing, room: e.room, cause: e, since: w.time });
-    if (e.kind === 'ping' && e.thing?.type === 'telephone' || e.thing?.type === 'telephone' && e.kind === 'switched_on') { const due = w.chain(e)[0].answer, who = [due?.who, e.thing.owner, ...aware.sort((a, b) => flat(a.pos, at) - flat(b.pos, at))].find(p => p?.able && !barred(w, p).has(e.thing.room)); if (who) { e.thing.claimed = w.time + 15; if (who === due?.who && who.goTo(due.walk, { why: e, then: () => who.use(e.thing, 'answer') })) Object.assign(who.goal, { use: e.thing, verb: 'answer' }); else who.goUse(e.thing, 'answer', { why: e }); who.bring(w.emit('answers', { at: who.pos, who, cause: e }), e.thing.room); } return; }
+    const role = Object.keys(JOBS).find(r => JOBS[r].has(e.kind) && (r === 'cleaner' || w.people.some(p => p.role === r && !p.dead))); if (role && !this.jobs.some(j => j.role === role && flat(j.at, at) < 1.5 && Math.abs(j.at.y - at.y) < 2)) this.jobs.push({ role, at, thing: e.thing, room: e.room, cause: e, since: w.time, knows: new Set(), tried: new Set(), fell: new Map(), scared: new Map() });
+    if (e.kind === 'ping' && e.thing?.type === 'telephone' || e.thing?.type === 'telephone' && e.kind === 'switched_on') { const due = w.chain(e)[0].answer, who = [due?.who, e.thing.owner, ...aware.sort((a, b) => flat(a.pos, at) - flat(b.pos, at))].find(p => p && callable(w, p, e.thing)); if (who) { e.thing.claimed = w.time + 15; if (who === due?.who && who.goTo(due.walk, { why: e, then: () => who.use(e.thing, 'answer') })) Object.assign(who.goal, { use: e.thing, verb: 'answer' }); else who.goUse(e.thing, 'answer', { why: e }); if (who === e.thing.owner && who.goal?.use === e.thing) who.goal.pace = HURRIES; who.bring(w.emit('answers', { at: who.pos, who, cause: e }), e.thing.room); } return; }
     const led = byPlayer(w, e), root = e.thing && led && answered(w, e) && w.chain(e)[0]; if (root?.drew) looks(w, root.drew, e.thing); if (!told && e.loud >= 0.3 && !DANGER.has(e.kind) && e.kind !== 'death' && !(e.thing?.claimed > w.time) && !(led && answered(w, e))) { const c = looker(w, e, at, aware, led); if (c && !(this.lastLook > w.time - 1.5)) { this.lastLook = w.time; if (e.thing) { e.thing.claimed = w.time + 4; looks(w, c, e.thing); } const { rail, to } = vantage(w, c, e, at); c.bring(w.emit('investigates', { at: c.pos, who: c, cause: e }), e.room); if (rail) c.goUse(rail, 'lean', { why: e }); else c.goTo(to, { why: e }); c.wasIdle = c.idle = 5; } }
   }
 
@@ -256,7 +258,8 @@ export class Crowd {
     const w = this.world; stepRides(w, dt); stepDoors(w, dt); stepHoists(w, dt); stepBackrooms(w, dt); stepOutside(w, dt); stepQuarrels(w); stepNerves(w); if (this.tick % 6 === 0) thinIce(w); for (const p of w.people) p.step?.(dt); for (const a of w.animals) a.step(dt); if (++this.tick % 12) return;
     const fires = blazes(w); for (const p of w.people) { if (p.dead || !p.sees) continue; const r = p.room; if (r.air.smoke / r.volume > 0.12) { p.exposure += 0.25; if (p.exposure > 8) p.die('smoke', r.smokeBy); } p.stifled = r.air.gas / r.volume > 0.12 ? (p.stifled ?? 0) + (p.able ? 0.05 : 0.2) : 0; if (p.stifled > 12) p.die('poisoned', w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas')); if (!p.able) continue; if (reeks(r) && !p.traits.noNose && !p.fleeing) { const e = w.emit('smells_gas', { at: p.pos, who: p, cause: w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas') }); p.flee(p.pos, e); } if (smoky(r) && !p.fleeing) p.flee(p.pos, r.smokeBy); const f = !p.fleeing && dreads(w, p, fires); if (f) p.flee(f.at, f.cause);
       for (const d of w.people) if (d.dead && !d.dead.found && !d.dead.hidden && d !== p && p.sees(d.pos)) { d.dead.found = true; d.dead.foundBy = p; w.emit('body_found', { at: d.pos, who: p, body: d, loud: 1, cause: d.dead.event }); } }
-    for (const j of this.jobs) { if (j.done) continue; if (j.who?.able && j.who.job === j) { if (!j.who.goal && !j.who.using && !(j.busy > w.time)) { j.done = true; j.who.job = null; } continue; } const who = w.people.filter(p => p.role === j.role && p.able && (FIREMEN.has(j.role) || !barred(w, p).has(j.room)) && !p.job && !p.fleeing && !p.carrying).sort((a, b) => flat(a.pos, j.at) - flat(b.pos, j.at))[0]; if (!who) continue; j.who = who; who.job = j; const verb = j.role === 'engineer' ? 'repair' : j.role === 'guard' ? 'look' : RELIGHT.has(j.cause.kind) ? 'light' : 'clean'; const box = j.cause.kind === 'fuse_trips' && [...w.things.values()].find(t => t.type === 'fuse_box' && !t.gone), thing = box || j.thing, on = !!thing && !thing.gone, flight = verb === 'clean' && messOn(w, on ? thing.pos : j.at); if (flight) climbTo(w, who, flight, j); else if (on) who.goUse(thing, verb, { why: j.cause }); else if (who.goTo(endOf(w, who, j.at) ?? { ...j.at, y: j.room?.min.y ?? j.at.y }, { why: j.cause, then: () => (verb === 'clean' ? wipe(w, who, j, j.at) : who.using = null) }) && verb === 'clean' && w.puddles.includes(j.cause.puddle)) stopAt(who, j.cause.puddle); }
-    this.jobs = this.jobs.filter(j => !j.done && w.time - j.since < 90);
+    learn(w, this);
+    for (const j of this.jobs) { if (j.done) continue; if (j.who?.job === j && (j.who.able || j.role === 'cleaner')) { if (j.who.using?.verb === 'clean') j.begun = true; if (j.who.able && (j.who.goal || j.who.using || j.busy > w.time)) continue; if (j.role === 'cleaner' && !(j.begun && j.who.able && !j.who.fleeing)) letGo(j); else { j.who.job = null; j.done = true; } continue; } const who = w.people.filter(p => p.role === j.role && takes(w, j, p) && p.able && (FIREMEN.has(j.role) || !barred(w, p).has(j.room)) && !p.job && !p.fleeing && !p.carrying).sort((a, b) => flat(a.pos, j.at) - flat(b.pos, j.at))[0]; if (!who) continue; if (j.who?.job === j) j.who.job = null; j.who = who; who.job = j; const verb = j.role === 'engineer' ? 'repair' : j.role === 'guard' ? 'look' : RELIGHT.has(j.cause.kind) ? 'light' : 'clean'; const box = j.cause.kind === 'fuse_trips' && [...w.things.values()].find(t => t.type === 'fuse_box' && !t.gone), thing = box || j.thing, on = !!thing && !thing.gone, where = on ? thing.pos : j.at, stairs = verb === 'clean' && (messOn(w, where) ?? (w.puddles.includes(j.cause.puddle) && flightOf(w.links, j.cause.puddle))), wet = stairs && wetOn(w, stairs, where), flight = !!stairs && !(wet && !wet.flight && fromAbove(w, who, stairs)) && stairs, went = flight ? climbTo(w, who, flight, j) : on ? who.goUse(thing, verb, { why: j.cause }) : who.goTo(endOf(w, who, j.at) ?? { ...j.at, y: j.room?.min.y ?? j.at.y }, { why: j.cause, then: () => (verb === 'clean' ? wipe(w, who, j, j.at) : who.using = null) }); if (!went) j.tried.add(who); else if (!flight && !on && verb === 'clean' && w.puddles.includes(j.cause.puddle)) who.path = stopAt(who.pos, who.path, j.cause.puddle); }
+    this.jobs = this.jobs.filter(j => !j.done && lies(w, j) && (j.role === 'cleaner' || w.time - j.since < 90));
   }
 }

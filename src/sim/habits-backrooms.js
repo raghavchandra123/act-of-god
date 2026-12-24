@@ -21,7 +21,7 @@ const BEDS = { four_poster_bed: 0.66, wall_bed: 0.5 }, HANDS_OFF = new Set(['loo
 export const BACKROOM_ROLES = {
   clog(w, t, p, c) { p.broken = true; t.blocked = w.emit('blocked', { thing: t, part: p.name, loud: 0.2, cause: c.cause }); if (t.def.pressurised?.squeezed) t.fault = t.blocked; return t.blocked; },
   dust(w, t, p, c) {
-    p.broken = true; const { does, r } = t.def.dusts, e = w.emit('dusts', { thing: t, part: p.name, loud: 0.2, cause: c.cause });
+    p.broken = true; const { does, r } = t.def.dusts, e = w.emit('dusts', { thing: t, part: p.name, r, lasts: 2, loud: 0.2, cause: c.cause });
     for (const o of w.near(t.pos, r, o => o.room === t.room && food(o) && !o[does])) o[does] = w.emit('dusted', { thing: o, by: t, cause: e }); return e;
   },
   fault(w, t, p, c) { p.broken = true; return (t.fault = w.emit('cracked', { thing: t, part: p.name, loud: 0.15, cause: c.cause })); },
@@ -106,11 +106,13 @@ export function flex(t) {
   const way = [on(COVER.x + 0.75, 0.70, COVER.z - 0.62), on(0.96, 0.64, -0.42), on(1.0, 0.03, -0.55), { x, y: r.min.y + 0.03, z: wall + 0.04 }, { x, y: r.min.y + 0.3, z: wall + 0.02 }]; return way.slice(1).map((p, i) => [way[i], p]);
 }
 export function flexes(w) { const out = []; for (const t of w.things.values()) { const way = t.def.covers && flex(t); if (!way) continue; const p = way.at(-1)[1]; out.push(...way, [{ ...p, z: p.z - 0.01 }, { ...p, z: t.room.min.z }, null, 4]); } return out; }
+// Whatever has a cable comes out of the wall when somebody carries it off.
+export function pickUp(t, p) { if (t.def.power && !t.def.power.source) t.cut = true; ghost(t); t.carrier = p; }
 export function ghost(t) { t.ghost = true; t.collider.setSensor(true); t.body.setBodyType(RAPIER.RigidBodyType.Fixed, true); }
 
 function lift(w, p, t) {
   p.leave(); const ids = t.def.delivers.filter(id => w.rooms.has(id) && id !== t.room.id), to = w.rooms.get(ids.includes(t.wanted) ? t.wanted : ids[Math.floor(w.random() * ids.length)]); t.wanted = null; if (!to) return true;
-  ghost(t); t.carrier = p; p.carrying = t; t.bound = { room: to, spot: berth(w, t, to), tries: 0 }; return true;
+  pickUp(t, p); p.carrying = t; t.bound = { room: to, spot: berth(w, t, to), tries: 0 }; return true;
 }
 const clear = (t, here, by, at) => !here.some(q => q !== by && Math.abs(q.pos.x - at.x) < q.half.x + t.half.x + 0.03 && Math.abs(q.pos.z - at.z) < q.half.z + t.half.z + 0.03 && Math.abs(q.pos.y - at.y) < q.half.y + t.half.y || q.lit && flat(q.pos, at) < q.half.x + 1);
 function berth(w, t, room) {

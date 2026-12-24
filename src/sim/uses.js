@@ -182,7 +182,8 @@ export function thinIce(w) {
 
 const HANDFUL = { smoke: 'cigar', drink: 'glass', eat: 'plate', read: 'book', carry: 'load' }, SMOULDERS = new Set(['cigar', 'cigarette', 'lighter']), BREAKS = new Set(['glass', 'plate', 'bauble']), QUIET = new Set(['cloth', 'canape', 'cigar', 'cigarette', 'lighter', 'book']);
 const flying = t => { const v = t.body.linvel(); return Math.hypot(v.x, v.y, v.z) > 2; };
-export const holding = p => (p.carrying ? { thing: p.carrying, what: 'load' } : p.using && HANDFUL[p.using.verb] ? { thing: p.using.thing, what: HANDFUL[p.using.verb] } : null);
+const PIECE = { knife: 'knife', knives: 'knife', blades: 'sword', razor: 'razor', bottles: 'bottle' };
+export const holding = p => (p.wields?.held ? { thing: p.wields.thing, what: PIECE[p.wields.part] ?? 'load' } : p.carrying ? { thing: p.carrying, what: 'load' } : p.using && HANDFUL[p.using.verb] ? { thing: p.using.thing, what: HANDFUL[p.using.verb] } : null);
 
 // `shown` is what the picture has put in the hand that was hit; it wins over what the rules know.
 export function spillHand(w, p, cause, shown = null) {

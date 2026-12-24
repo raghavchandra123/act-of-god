@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeContract, buildWorld } from '../src/sim/contract.js';
 import { fire } from '../src/sim/gadgets.js';
-import { at, who } from './bench.js';
+import { at, lab, who } from './bench.js';
 
 const FLIGHTS = { west: { x: -3.2, foot: -4.9, top: -10.35, up: at(-8, 5, -11.3), high: 5 }, east: { x: 10.2, foot: -4.9, top: -10.35, up: at(14, 5, -11.3), high: 5 }, kitchen: { x: -29.2, foot: -4.4, top: -10.3, up: at(-26, 5, -10.8), high: 5 } };
 const hotel = seed => { const c = makeContract(seed * 31), { world: w } = buildWorld({ ...c, placements: [], guests: [], staff: [], grudges: [], evening: { ...c.evening, owners: [] } }); w.people = []; w.timers = []; return w; };
@@ -31,11 +31,11 @@ test('water on the stairs does not wet what stands under them, and a small fire 
   const w = hotel(1), z = -9.4, l = w.add('desk_lamp', at(-3.2, 0, z), { room: 'hall' }), q = w.pour('water', 3, at(-3.2, step(FLIGHTS.west, z), z), 15, null); w.run(3); assert.ok(!(l.wet > 0), `${l.wet}`); w.puddles = [];
   const o = w.pour('oil', 3, at(-3.2, step(FLIGHTS.west, z), z), 15, null); w.ignite(l, w.emit('test')); w.run(5); assert.ok(o.at.y - l.pos.y > 2.6); assert.ok(!o.burning); assert.ok(o.temp < 40, `${o.temp}`); w.physics.free();
 });
-test('whoever has seen somebody slip on the stairs takes the other way, and takes the stairs if there is none', () => {
+test('whoever has seen somebody slip on the stairs takes the other way, and turns back if there is none', () => {
   const w = hotel(1), q = w.pour('oil', 3, at(-3.2, step(FLIGHTS.west, -8), -8), 15, null), p = who(w, 0, -3); p.minds.add(q); assert.ok(p.goTo(at(-10, 5, -6))); const over = p.path.filter(n => n.stairs).map(n => n.link.a.id); assert.deepEqual(over, ['kitchen']);
-  const e = w.pour('oil', 3, at(10.2, step(FLIGHTS.east, -8), -8), 15, null); p.minds.add(e); assert.ok(p.goTo(at(16, 5, -6))); assert.deepEqual(p.path.filter(n => n.stairs).map(n => n.link.a.id), ['hall']); w.physics.free();
+  const e = w.pour('oil', 3, at(10.2, step(FLIGHTS.east, -8), -8), 15, null); p.minds.add(e); assert.ok(!p.goTo(at(16, 5, -6))); assert.equal(p.path.length, 0); assert.ok(p.goTo(at(16, 5, -6), { run: true }), 'running for their life they still would'); w.physics.free();
 });
-test('a cleaner mops the stairs from one end of them', () => { const w = hotel(1), c = who(w, 0, -3, { role: 'cleaner' }); w.pour('wine', 3, at(-3.2, step(FLIGHTS.west, -8), -8), 15, w.emit('test')); let under = 0; for (let i = 0; i < 1800 && w.puddles.length; i++) { w.step(); if (!c.onStairs && c.pos.x < -2.5 && c.pos.z < -5.2 && c.pos.y < 1) under++; } assert.equal(w.puddles.length, 0, 'never mopped'); assert.equal(under, 0, 'mopped from under the stairs'); w.physics.free(); });
+test('a cleaner mops the stairs from one end of them', () => { const w = hotel(1), c = who(w, 0, -3, { role: 'cleaner' }); w.pour('wine', 3, at(-3.2, step(FLIGHTS.west, -8), -8), 15, w.emit('test')); w.run(0.5); for (const j of w.crowd.jobs) j.knows.add(c); let under = 0; for (let i = 0; i < 1800 && w.puddles.length; i++) { w.step(); if (!c.onStairs && c.pos.x < -2.5 && c.pos.z < -5.2 && c.pos.y < 1) under++; } assert.equal(w.puddles.length, 0, 'never mopped'); assert.equal(under, 0, 'mopped from under the stairs'); w.physics.free(); });
 test('a puddle on the stairs is drawn as one flat piece on every step, and nothing hangs over an edge', async () => {
   const { treads } = await import('../src/world/effects/puddles.js'), w = hotel(1), DRAWN = { west: [-3.95, -2.45], east: [9.45, 10.95], kitchen: [-29.95, -28.5] };
   for (const [name, f] of Object.entries(FLIGHTS)) { const l = w.links.find(l => l.end?.top && l.at.x === f.x), all = treads(l), dz = (f.top - f.foot) / 28; assert.equal(all.length, 29);
@@ -84,4 +84,10 @@ test('the run is drawn on the front of the steps, as far down as the rule says',
     for (const [i, p] of all.entries()) { const face = f.foot + dz * i + 0.02; assert.ok(p.z - face > 0.008 && p.z - face < 0.02, `${name} step ${i}: ${(p.z - face).toFixed(3)} m in front of the step`); assert.ok(Math.abs(p.y0 - dy * i) < 0.02 && Math.abs(p.y1 - dy * (i + 1)) < 0.02, 'from one tread to the next'); assert.ok(p.x0 >= f.x - 0.75 && p.x1 <= f.x + 0.75); }
     for (const litres of [1.5, 3]) { const q = spill(w, f, 'oil', litres, 0.8); w.run(2); const v = { flight: l, r: q.r, floor: 0, mesh: { position: new THREE.Vector3() }, u: { uCut: { value: new THREE.Vector3() }, uRun: { value: new THREE.Vector4() } } }; place(v, q); const { x: mid, y: r, z: run } = v.u.uRun.value, on = await stood(w, f, q); assert.equal(Math.max(0, Math.floor(mid - r - run)), on[0], `${name}: drawn down to ${(mid - r - run).toFixed(2)}, slippery down to ${on[0]}`); w.puddles.length = 0; }
     w.physics.free(); }
+});
+const paces = (w, p, a, b, s) => { for (let i = 0; i < s * 2; i++) { if (!p.path.length && p.able) p.goTo(Math.hypot(p.pos.x - a.x, p.pos.z - a.z) > 1 ? a : b); w.run(0.5); } return w.events.filter(e => e.kind === 'slipped' && e.who === p).length; };
+test('a carpet that something has fallen on is still a carpet: nobody trips over it, only once its rail is gone', () => {
+  const lay = () => { const w = lab(), c = w.add('red_carpet', at(0, 0, 0)), p = who(w, 0, 6); w.run(0.3); return { w, c, p }; };
+  { const { w, c, p } = lay(), t = w.add('curling_stone', at(0.9, 2.5, 1)); w.release(t, w.emit('test')); w.run(2); assert.ok(c.cause, 'nothing touched it'); assert.equal(paces(w, p, at(0, 0, 6), at(0, 0, -6), 60), 0); w.physics.free(); }
+  { const { w, c, p } = lay(); w.shoot(c, 'rail', at(0, -0.1, -1)); assert.ok(paces(w, p, at(0, 0, 6), at(0, 0, -6), 60) > 0); w.physics.free(); }
 });

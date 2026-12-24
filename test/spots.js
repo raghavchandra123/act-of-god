@@ -8,11 +8,11 @@ import { who } from './bench.js';
 export const aimAt = t => ({ x: t.pos.x - EYE.x || 0.01, y: t.pos.y - EYE.y, z: t.pos.z - EYE.z });
 export const of = (w, t, kind = null) => dangers(w).filter(d => (d.thing === t || d.use === t) && (!kind || d.kind === kind));
 export const live = (w, t, kind = null) => of(w, t, kind).filter(d => d.live);
-export const plant = (w, d, dx = 0, dz = 0) => { const p = who(w, d.spot.x + dx, d.spot.z + dz, { y: d.spot.y }); p.freeze = 99; return p; };
+export const plant = (w, d, dx = 0, dz = 0) => { const p = who(w, d.spot.x + dx, d.spot.z + dz, { y: d.spot.y }); Object.assign(p, { freeze: 99, drunk: 0.6 }); return p; };
 
-export function away(d, k = 2) { const n = Math.hypot(d.span.x, d.span.z), a = n ? { x: -d.span.z / n, z: d.span.x / n } : { x: 1, z: 0 }; return [1, -1].map(s => ({ x: a.x * s * d.r * k, z: a.z * s * d.r * k })); }
+export function away(d, k = 2) { const i = d.way && Math.max(1, d.way.length >> 1), s = i ? { x: d.way[i].x - d.way[i - 1].x, z: d.way[i].z - d.way[i - 1].z } : d.span, n = Math.hypot(s.x, s.z), a = n ? { x: -s.z / n, z: s.x / n } : { x: 1, z: 0 }; return [1, -1].map(s => ({ x: a.x * s * d.r * k, z: a.z * s * d.r * k })); }
 
-export function trigger(w, d, more = 1.5) { w.shoot(d.thing, d.part, aimAt(d.thing), null, d.aim ?? null); w.run(d.wait + more); }
+export function trigger(w, d, more = 1.5) { w.shoot(d.thing, d.part, aimAt(d.thing), null, d.aim ?? null); w.run(Math.max(d.wait, (d.rolls || d.way) && d.reaches ? d.reaches(0, d.spot) : 0) + more); }
 export const harmed = (w, p) => !!p.dead || p.down > 0 || p.exposure > 0.3 || w.events.some(e => e.who === p && ['hurt', 'thrown', 'staggers'].includes(e.kind));
 export { dangers, catches, EYE };
 

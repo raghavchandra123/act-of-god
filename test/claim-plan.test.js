@@ -30,7 +30,7 @@ test('a shot nobody cared about stays a hole and nothing more', () => {
 });
 test('somebody who has long been on their own way again was not brought there by the old shot', () => {
   const w = hotel(), h = w.rooms.get('hall'), p = who(w, h.max.x - 3, h.min.z + 5, { y: h.min.y, traits: { curious: 0.6, nervous: 0.3 } }); w.run(0.2); wall(w, at(h.max.x - 7, 0, h.min.z + 5)); assert.ok(until(w, 3, () => p.lure?.phase === 'go')); assert.ok(until(w, 20, () => !p.lure)); const b = w.rooms.get('bar'), to = at((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2);
-  assert.ok(p.goTo(to)); assert.ok(until(w, 30, () => p.room === b)); w.run(0.2); const r = drop(w, p); assert.equal(r.links, 1); assert.doesNotMatch(told(r), /went to see/);
+  assert.ok(p.goTo(to)); assert.ok(until(w, 30, () => p.room === b && p.pos.x > b.min.x + 1.5)); w.run(0.2); const r = drop(w, p); assert.equal(r.links, 1); assert.doesNotMatch(told(r), /went to see/);
 });
 test('the shot that drops the lamp is not counted twice because it also made them jump', () => {
   const w = lab(), p = who(w, 0, 0, { traits: jumpy }), c = above(w, p); w.run(0.2); w.shoot(c, 'chain'); w.run(3); assert.equal(p.dead?.how, 'crushed'); assert.equal(inspect(w, p, []).links, 1);

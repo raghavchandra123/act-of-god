@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { MATERIALS, FLUIDS } from './materials.js';
+import { MATERIALS, FLUIDS, ROLLS } from './materials.js';
 import { THINGS } from './things.js';
 import { ROLES } from './roles.js';
 import { stepFields } from './fields.js';
@@ -10,6 +10,7 @@ import GRIPS from './grips.json' with { type: 'json' };
 import { patch } from './falls.js';
 import { dodge, roams, singe } from './habits-outside.js';
 import { answer } from './held.js';
+import { WIDEST, bent, restart, swung } from './swing.js';
 import { STEPS, climb, flightAt } from './nav.js';
 import { aboard, along, body, chest, head, seated } from './seats.js';
 
@@ -18,7 +19,8 @@ await RAPIER.init();
 export const DT = 1 / 60;
 const ALL = 0xffffffff, CEILING = 0x0002ffff, HANGING = 0xfffffffd; // A thing on its last hook does not grind against the ceiling it hangs from.
 const FIXED = new Set(['ceiling', 'wall', 'roof', 'cable', 'fixed', 'bolted']), FEET = new Set(['floor', 'table', 'held', 'bolted']);
-const DOOR = { half: 0.75, high: 2.45 }, G = 9.81, BODY = 0.25, PANE_BREAKS = 60, PANE_COSTS = 40, PIERCES = 100, CANOPY_BEARS = 10, OUTWEIGHS = 3, SWINGS = 2, DRUMS = { revolving_door: { r: 1.17, post: 0.1, ring: 0.35 } }, CROOKED = new Set(['hook', 'wire', 'strap']), SWAYS = /chain|cable|rope|hook|hanger/;
+export const DOOR = { half: 0.75, high: 2.45 };
+const G = 9.81, BODY = 0.25, PANE_BREAKS = 60, PANE_COSTS = 40, PIERCES = 100, CANOPY_BEARS = 10, OUTWEIGHS = 3, SWINGS = 2, DRUMS = { revolving_door: { r: 1.17, post: 0.1, ring: 0.35 } }, CROOKED = new Set(['hook', 'wire', 'strap']), SWAYS = /chain|cable|rope|hook|hanger/;
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const times = (v, k) => ({ x: v.x * k, y: v.y * k, z: v.z * k }), dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z, cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }), plus = (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }), minus = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
@@ -61,6 +63,13 @@ export class Thing {
 }
 
 // Something light gives way to whatever falls or tips onto it: pushed aside, or else crushed.
+// Rooms in groups whose flat floors touch at the same height.
+function level(rooms) {
+  const beside = (a, b) => { const x = Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x), z = Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z); return !a.slope && !b.slope && Math.abs(a.min.y - b.min.y) < 0.001 && Math.min(x, z) > -0.001 && Math.max(x, z) > 0.01; };
+  const groups = []; for (const r of rooms) { const met = groups.filter(g => g.some(o => beside(o, r))); for (const g of met) groups.splice(groups.indexOf(g), 1); groups.push([...met.flat(), r]); } return groups;
+}
+// The share of its speed that a thing keeps when it breaks n panes at once.
+export const keeps = (mass, v, n) => Math.sqrt(Math.max(0.2, 1 - PANE_COSTS * n / (0.5 * mass * v ** 2)));
 export const yields = (o, t) => !o.fixed && o.def.mass * OUTWEIGHS < t.def.mass && !o.def.frees && !o.def.animals && !o.def.beast && !roams(o);
 
 export class World {
@@ -88,9 +97,10 @@ export class World {
   raise() {
     this.unbuilt = false; for (const c of this.shell) this.physics.removeCollider(c, false); this.shell = []; this.built = { boxes: [], panes: [] }; this.walls.clear(); this.byPane.clear(); const rooms = [...this.rooms.values()];
     const met = (r, [x0, x1, y0, y1, z0, z1]) => rooms.filter(o => o !== r && o.min.x < x1 - 0.05 && o.max.x > x0 + 0.05 && o.min.y < y1 - 0.05 && o.max.y > y0 + 0.05 && o.min.z < z1 - 0.05 && o.max.z > z0 + 0.05);
+    const over = r => met(r, [r.min.x, r.max.x, r.min.y - 1, r.min.y, r.min.z, r.max.z]).length > 0, slab = ({ min: a, max: b }, over) => [a.x, b.x, a.y - (over ? 0.2 : 0.8), a.y, a.z, b.z]; for (const g of level(rooms)) g.length > 1 ? this.floor(g.map(r => slab(r, over(r)))) : this.block(slab(g[0], over(g[0])), g[0].slope);
     for (const r of rooms) {
-      const { min: a, max: b } = r, over = met(r, [a.x, b.x, a.y - 1, a.y, a.z, b.z]).length > 0; this.block([a.x, b.x, a.y - (over ? 0.2 : 0.8), a.y, a.z, b.z], r.slope); for (const s of r.solids) this.block(s);
-      if (r.outdoors) { if (!over) for (const [axis, at, out] of [['x', a.x, -1], ['x', b.x, 1], ['z', a.z, -1], ['z', b.z, 1]]) this.bank(r, axis, at, out, met); continue; }
+      const { min: a, max: b } = r; for (const s of r.solids) this.block(s);
+      if (r.outdoors) { if (!over(r)) for (const [axis, at, out] of [['x', a.x, -1], ['x', b.x, 1], ['z', a.z, -1], ['z', b.z, 1]]) this.bank(r, axis, at, out, met); continue; }
       this.block([a.x, b.x, b.y, b.y + 0.15, a.z, b.z]).setCollisionGroups(CEILING); const front = PANES.map((p, i) => [p, i]).filter(([p]) => Math.abs(b.z) < 0.01 && p[0] > a.x - 0.2 && p[1] < b.x + 0.2 && p[2] > a.y - 0.2 && p[3] < b.y + 0.2);
       this.wall(r, 'x', a.x, -1, met); this.wall(r, 'x', b.x, 1, met); this.wall(r, 'z', a.z, -1, met); if (front.length) for (const [p, i] of front) this.glaze(r, p, i); else this.wall(r, 'z', b.z, 1, met);
     }
@@ -98,6 +108,17 @@ export class World {
   }
 
   collider([x0, x1, y0, y1, z0, z1], slope = 0) { return this.physics.createCollider(RAPIER.ColliderDesc.cuboid((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2).setTranslation((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).setRotation({ x: 0, y: 0, z: Math.sin(-slope / 2), w: Math.cos(slope / 2) }).setFriction(0.8)); }
+  // Floors that lie level side by side are one body, so nothing that slides catches on the cut between them.
+  floor(slabs) {
+    const cuts = (i, j) => [...new Set(slabs.flatMap(b => [b[i], b[j]]))].sort((p, q) => p - q), xs = cuts(0, 1), zs = cuts(4, 5), top = slabs[0][3], low = Math.max(...slabs.map(b => b[2])), V = [], I = [], known = new Map();
+    const inside = (i, j) => { const x = (xs[i] + xs[i + 1]) / 2, z = (zs[j] + zs[j + 1]) / 2; return slabs.some(b => x > b[0] && x < b[1] && z > b[4] && z < b[5]); };
+    const at = (i, j, y) => { const k = `${i} ${j} ${y}`; if (!known.has(k)) { known.set(k, V.length / 3); V.push(xs[i], y, zs[j]); } return known.get(k); }, quad = (a, b, c, d) => I.push(a, b, c, a, c, d);
+    for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < zs.length - 1; j++) {
+      if (!inside(i, j)) continue; quad(at(i, j, top), at(i, j + 1, top), at(i + 1, j + 1, top), at(i + 1, j, top)); quad(at(i, j, low), at(i + 1, j, low), at(i + 1, j + 1, low), at(i, j + 1, low));
+      for (const [di, dj, a, b] of [[-1, 0, [i, j], [i, j + 1]], [1, 0, [i + 1, j + 1], [i + 1, j]], [0, -1, [i + 1, j], [i, j]], [0, 1, [i, j + 1], [i + 1, j + 1]]]) if (!inside(i + di, j + dj)) quad(at(...a, low), at(...b, low), at(...b, top), at(...a, top));
+    }
+    const c = this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(V), new Uint32Array(I), RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(0.8)); this.shell.push(c); this.boxes.push(...slabs); this.walls.add(c.handle);
+  }
   block(box, slope) { const c = this.collider(box, slope); this.shell.push(c); this.boxes.push(box); this.walls.add(c.handle); return c; }
 
   wall(r, axis, at, out, met) {
@@ -178,19 +199,35 @@ export class World {
     thing.cause = cause; thing.body.applyImpulseAtPoint({ x: d.x * m, y: d.y * m, z: d.z * m }, at, true); return true;
   }
 
+  // How far above its top edge the hook is that a thing swings from. A curtain, a lift, and what hangs under the open sky turn about their own top edge.
+  rope(t) { return t.def.mount !== 'ceiling' || t.def.drapes || t.def.sways || t.room.outdoors ? 0 : Math.max(0, t.room.max.y - (this.swaying.get(t)?.home ?? t.pos).y - t.half.y); }
+  long(t) { return t.half.y + (this.rope(t) || 1.2); }
+
   // What hangs flat on one hook is left crooked; what hangs on a chain or a cable sways and comes to rest upright.
-  jolt(thing, dir, speed, cause) {
+  jolt(thing, dir, speed, cause, most = 0.2) {
     const { mount, mass } = thing.def, hooks = thing.supports().map(p => p.name), n = Math.hypot(dir.x, dir.z);
     if (mount === 'wall' && hooks.length === 1 && CROOKED.has(hooks[0]) && mass < 30 && !thing.askew) { thing.askew = true; this.emit('askew', { thing, loud: 0.15, cause }); }
-    if ((mount === 'ceiling' || mount === 'cable') && n && hooks.some(h => SWAYS.test(h))) this.swaying.set(thing, { home: this.swaying.get(thing)?.home ?? { ...thing.pos }, from: this.time, far: clamp(speed, 0.015, 0.2), x: dir.x / n, z: dir.z / n });
+    if ((mount === 'ceiling' || mount === 'cable') && n && hooks.some(h => SWAYS.test(h))) this.swing(thing, dir.x / n, dir.z / n, clamp(speed / Math.sqrt(G * this.long(thing)), 0.015, most));
+  }
+
+  // A push in the middle of a swing adds to it.
+  swing(t, x, z, by) {
+    const s = this.swaying.get(t) ?? { home: { ...t.pos }, rope: this.rope(t), hooks: t.supports().length > 1 ? t.supports().map(p => ({ part: p.name, at: { ...t.grip(p.name), y: t.room.max.y } })) : [], rate: Math.sqrt(G / this.long(t)), a: { x: 0, z: 0 }, b: { x: 0, z: 0 }, from: this.time };
+    restart(s, this.time, bent(s, this.time)); s.b.x += x * by; s.b.z += z * by; const room = Math.sqrt(Math.max(0, WIDEST ** 2 - s.a.x ** 2 - s.a.z ** 2)), k = Math.min(1, room / (Math.hypot(s.b.x, s.b.z) || 1)); s.b.x *= k; s.b.z *= k; this.swaying.set(t, s);
   }
 
   sway() {
     for (const [t, s] of this.swaying) {
-      if (t.gone || !t.fixed) { this.swaying.delete(t); continue; } const age = this.time - s.from, far = s.far * Math.exp(-age / 2.5); if (far < 0.002) { this.calm(t); continue; }
-      const a = far * Math.sin(age * Math.sqrt(G / (t.half.y + 1.2))), k = Math.sin(a / 2), c = Math.cos(a / 2), S = Math.sin(t.yaw / 2), C = Math.cos(t.yaw / 2), x = -s.z * k, z = s.x * k; t.turn = { x: x * C - z * S, y: c * S, z: z * C + x * S, w: c * C }; t.body.setRotation(t.turn, false);
-      if (t.def.mount === 'ceiling') t.body.setTranslation({ x: s.home.x + s.x * a * t.half.y, y: s.home.y, z: s.home.z + s.z * a * t.half.y }, false);
+      if (t.gone || !t.fixed) { this.swaying.delete(t); continue; } const m = bent(s, this.time); if (m.left < 0.002) { this.calm(t); continue; } const q = swung(t, m.a, s.home, s.rope);
+      if (s.rope) { const { min, max } = t.room; let hit = false; for (const k of ['x', 'z']) { const wide = Math.abs(turned(q.turn, { x: t.half.x, y: 0, z: 0 })[k]) + Math.abs(turned(q.turn, { x: 0, y: t.half.y, z: 0 })[k]) + Math.abs(turned(q.turn, { x: 0, y: 0, z: t.half.z })[k]); if (q.pos[k] + wide > max[k] && m.v[k] > 0 || q.pos[k] - wide < min[k] && m.v[k] < 0) { m.v[k] *= -0.3; hit = true; } } if (hit) restart(s, this.time, m); }
+      t.turn = q.turn; t.body.setRotation(q.turn, false); if (t.def.mount === 'ceiling') t.body.setTranslation(q.pos, false);
     }
+  }
+
+  // Where a hanging thing is on its swing a moment from now, and how fast: it takes that along when the rope goes.
+  motion(t, ahead = 0) {
+    const s = this.swaying.get(t); if (s?.rope) { const m = bent(s, this.time + ahead), { pos } = swung(t, m.a, s.home, s.rope), w = { x: -m.v.z, y: 0, z: m.v.x }; return { pos, w, v: cross(w, minus(pos, { ...s.home, y: s.home.y + t.half.y + s.rope })) }; }
+    if (!t.joint) return null; const v = t.body.linvel(), pin = t.joint.body2().translation(), r = minus(t.pos, pin), k = r.y < -0.1 ? G / r.y : 0; if (Math.hypot(v.x, v.y, v.z, r.x, r.z) < 0.1) return null; return { pos: plus(t.pos, times(v, ahead)), w: t.body.angvel(), v: plus(v, { x: r.x * k * ahead, y: 0, z: r.z * k * ahead }) };
   }
 
   calm(thing) { const s = this.swaying.get(thing); if (!s) return; this.swaying.delete(thing); thing.turn = thing.yaw ? upright(thing.yaw) : null; thing.body.setRotation(upright(thing.yaw), false); if (thing.def.mount === 'ceiling') thing.body.setTranslation(s.home, false); }
@@ -198,8 +235,8 @@ export class World {
   // Rapier keeps the old friction on contacts that already exist, so the collider has to be replaced.
   roll(thing) {
     if (thing.gone) return; const h = thing.half; thing.rolling = true; this.byCollider.delete(thing.collider.handle); this.physics.removeCollider(thing.collider, true);
-    thing.collider = this.physics.createCollider(RAPIER.ColliderDesc.cuboid(h.x, h.y, h.z).setMass(thing.def.mass).setFriction(0.004).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setRestitution(0.2), thing.body);
-    this.byCollider.set(thing.collider.handle, thing); thing.body.recomputeMassPropertiesFromColliders(); thing.body.setLinearDamping(0.05);
+    thing.collider = this.physics.createCollider(RAPIER.ColliderDesc.cuboid(h.x, h.y, h.z).setMass(thing.def.mass).setFriction(ROLLS.grip).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min).setRestitution(0.2), thing.body);
+    this.byCollider.set(thing.collider.handle, thing); thing.body.recomputeMassPropertiesFromColliders(); thing.body.setLinearDamping(ROLLS.drag);
   }
 
   // Lying on its side it no longer rolls.
@@ -218,13 +255,16 @@ export class World {
   }
 
   release(thing, cause, kind = 'fall') {
-    if (thing.gone) return cause; if (roams(thing)) return dodge(this, thing, { x: 0, z: 1 }, cause); this.calm(thing); const hung = (thing.fixed || thing.joint) && thing.def.mount, still = thing.fixed; thing.cause = cause;
+    if (thing.gone) return cause; if (roams(thing)) return dodge(this, thing, { x: 0, z: 1 }, cause); const go = this.leave(thing), hung = (thing.fixed || thing.joint) && thing.def.mount, still = thing.fixed; thing.cause = cause;
     if (thing.joint) { this.physics.removeImpulseJoint(thing.joint, true); thing.joint = null; this.after(0.3, () => { if (!thing.gone) thing.collider.setCollisionGroups(ALL); }); }
-    if (thing.fixed) thing.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    if (thing.fixed) thing.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); if (go?.v) this.keepGoing(thing, go);
     if (hung === 'cable' && still && !thing.room.outdoors) { thing.body.lockRotations(true, true); thing.body.setEnabledTranslations(false, true, false, true); }
     if (kind === 'slide' && hung === 'roof') this.shed(thing); else if (hung === 'wall') this.tip(thing); else if (thing.def.guards_drop && still) this.swingOut(thing); else if (hung === 'ceiling' && still) this.tilt(thing);
-    return (thing.cause = this.emit(kind, { thing, loud: 0.2, cause }));
+    return (thing.cause = this.emit(kind, { thing, loud: 0.2, cause, ...(go?.by ? { also: [go.by] } : {}) }));
   }
+
+  leave(t) { const s = this.swaying.get(t), go = s?.rope ? { ...this.motion(t), by: s.by } : t.joint ? { by: this.web(t.cause).find(e => e.kind === 'swings') } : null; if (s?.rope) this.swaying.delete(t); else this.calm(t); return go; }
+  keepGoing(t, { v, w }) { t.body.setLinvel(v, true); t.body.setAngvel(w, true); }
 
   // Snow leaves the roof without friction and grips again when it lands.
   shed(thing) {
@@ -244,16 +284,16 @@ export class World {
   }
 
   tilt(thing) {
-    const h = thing.half, w = (Math.min(h.x, h.z) < h.y * 0.35 ? 0.7 : 0.25) * (thing.id % 2 ? 1 : -1), s = Math.sin(thing.yaw), c = Math.cos(thing.yaw); thing.body.setAngvel(h.x > h.z ? { x: w * c, y: 0, z: -w * s } : { x: w * s, y: 0, z: w * c }, true);
+    const h = thing.half, w = (Math.min(h.x, h.z) < h.y * 0.35 ? 0.7 : 0.25) * (thing.id % 2 ? 1 : -1), s = Math.sin(thing.yaw), c = Math.cos(thing.yaw); thing.body.setAngvel(plus(thing.body.angvel(), h.x > h.z ? { x: w * c, y: 0, z: -w * s } : { x: w * s, y: 0, z: w * c }), true);
   }
 
   // What lies on the roof cannot swing down through it: it stays where it is, held by what is left.
   hangFrom(thing, name, cause) {
-    if (thing.gone) return cause; this.calm(thing); if (thing.def.mount === 'roof') return (thing.cause = this.emit('weaken', { thing, loud: 0.2, cause })); thing.blow = null; thing.collider.setCollisionGroups(HANGING);
-    const { x, y, z } = thing.grip(name), local = unturned(thing.turn ?? upright(thing.yaw), minus({ x, y, z }, thing.pos)); thing.cause = cause; thing.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    if (thing.gone) return cause; const go = this.leave(thing); if (thing.def.mount === 'roof') return (thing.cause = this.emit('weaken', { thing, loud: 0.2, cause })); thing.blow = null; thing.collider.setCollisionGroups(HANGING);
+    const { x, y, z } = thing.grip(name), local = unturned(thing.turn ?? upright(thing.yaw), minus({ x, y, z }, thing.pos)); thing.cause = cause; thing.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); if (go?.v) this.keepGoing(thing, go);
     const anchor = this.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x, y, z));
     thing.joint = this.physics.createImpulseJoint(RAPIER.JointData.spherical(local, { x: 0, y: 0, z: 0 }), thing.body, anchor, true);
-    return (thing.cause = this.emit('swing', { thing, loud: 0.6, cause }));
+    return (thing.cause = this.emit('swing', { thing, loud: 0.6, cause, ...(go?.by ? { also: [go.by] } : {}) }));
   }
 
   // On its last hook a thing rubs and rattles, and fallen snow settles bit by bit: the first blow counts, and after that only a real new one.
@@ -441,7 +481,7 @@ export class World {
       const pane = this.byPane.get(c.handle); if (!pane) continue; const r = minus(at, p), v = m.v.z + m.w.x * r.y - m.w.y * r.x, side = Math.sign(p.z - pane.z) || -Math.sign(v); if (v * side >= 0) continue;
       const arm = { x: r.y, y: -r.x, z: 0 }, a = t.turn ? unturned(t.turn, arm) : arm, light = (1 + 3 * (a.x ** 2 / (h.y ** 2 + h.z ** 2) + a.y ** 2 / (h.x ** 2 + h.z ** 2) + a.z ** 2 / (h.x ** 2 + h.y ** 2))) / t.def.mass; if (v * v / (2 * light) > PANE_BREAKS) broke.push([pane, -side, at, Math.abs(v)]);
     }
-    if (!broke.length) return false; const keep = Math.sqrt(Math.max(0.2, 1 - PANE_COSTS * broke.length / (0.5 * t.def.mass * m.was ** 2))); let e = null; for (const [pane, dir, at, v] of broke) e = this.breakPane(pane, t, dir, t.cause, at, v); if (t.gone) return true;
+    if (!broke.length) return false; const keep = keeps(t.def.mass, m.was, broke.length); let e = null; for (const [pane, dir, at, v] of broke) e = this.breakPane(pane, t, dir, t.cause, at, v); if (t.gone) return true;
     t.body.setLinvel(times(m.v, keep), true); t.body.setAngvel(times(m.w, keep), true); this.impact(t, PANE_COSTS, e); return true;
   }
 
