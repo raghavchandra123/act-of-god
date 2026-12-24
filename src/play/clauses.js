@@ -42,6 +42,6 @@ export const open = (k, rank, used) => CLAUSES.filter(x => !used.has(x.id) && x.
 export function clauseFor(r, k, { rank = 0, used = new Set() } = {}) { const x = pick(r, open(k, rank, used)), made = { arg: null, text: x.text, hint: x.hint, ...x.make?.(r, k, rank) }; used.add(x.id); return { id: x.id, pays: x.pays, ...made }; }
 const rings = (w, t) => !t.gone && Object.values(t.parts).some(q => q.role === 'summons' && !q.broken) && !(t.called > w.time - 90);
 const BRINGS = { gathering: rings, dark: (w, t) => t.type === 'fuse_box' && !t.gone && t.on };
-export const clauseThings = (offer, w) => { const brings = BRINGS[offer.clause.id]; return brings ? [...w.things.values()].filter(t => brings(w, t)) : []; };
-export function clauseWindow(offer, w, target) { if (offer.clause.id !== 'gathering' || target.dead) return null; const { gathering, since, next, until } = w.evening, open = !!gathering; return open ? { open, left: until - w.time, of: 42 } : { open, left: next - w.time, of: next - since }; }
-export const clauseMet = (offer, context) => CLAUSES.find(x => x.id === offer.clause.id).met(context, offer.clause.arg);
+export const clauseThings = (offer, w) => { const brings = BRINGS[offer.clause?.id]; return brings ? [...w.things.values()].filter(t => brings(w, t)) : []; };
+export function clauseWindow(offer, w, target) { if (offer.clause?.id !== 'gathering' || target.dead) return null; const { gathering, since, next, until } = w.evening, open = !!gathering; return open ? { open, left: until - w.time, of: 42 } : { open, left: next - w.time, of: next - since }; }
+export const clauseMet = (offer, context) => !!offer.clause && CLAUSES.find(x => x.id === offer.clause.id).met(context, offer.clause.arg);

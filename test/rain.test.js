@@ -47,13 +47,13 @@ test('the mark shows the shock where the water will land, and right up to its ed
   }
 });
 
-test('rain-live: gold only where the water is there before people leave, whatever the outlet', () => {
+test('rain-live: deadly only where the water is there before people leave, whatever the outlet', () => {
   const count = (type, part, burns, x, z) => {
-    let gold = 0, dead = 0, all = 0; for (let i = 0; i < 6; i++) for (const k of [0.3, 0.8]) {
+    let deadly = 0, dead = 0, all = 0; for (let i = 0; i < 6; i++) for (const k of [0.3, 0.8]) {
       const w = lab(), t = put(w, type), c = THINGS[type].mount === 'ceiling', l = w.add('speaker_stack', at(x + (c ? 0 : t.half.x), 0, z + (c ? 0 : t.half.z))); w.run(0.3); if (burns) w.shoot(l, 'cable', DIR); else { l.live = { cause: w.emit('live_end', { thing: l }) }; l.cut = true; } w.run(burns ? 6 : 0.5); assert.ok(!!l.burning === burns);
       const mark = () => dangers(w).filter(d => d.thing === t && d.part === part && d.kind === 'shock'), [d] = mark(); if (!d) { w.physics.free(); continue; } const p = who(w, d.spot.x + Math.sin(i) * d.r * k, d.spot.z + Math.cos(i) * d.r * k, { traits: { curious: 0.4, nervous: 0.3 } }); p.yaw = i * 1.1; w.run(0.05); if (p.dead || w.near({ ...p.pos, y: 0.9 }, 0.2).length) { w.physics.free(); continue; }
-      all++; const hot = lit(mark(), p).length > 0; w.shoot(t, part, DIR); w.run(3); if (hot) { gold++; dead += !!p.dead; } w.physics.free();
-    } return { gold, dead, all, of: `${type}, ${burns ? 'burning' : 'bare'}: ${gold} gold of ${all}, ${dead} dead` };
+      all++; const hot = lit(mark(), p).length > 0; w.shoot(t, part, DIR); w.run(3); if (hot) { deadly++; dead += !!p.dead; } w.physics.free();
+    } return { deadly, dead, all, of: `${type}, ${burns ? 'burning' : 'bare'}: ${deadly} deadly of ${all}, ${dead} dead` };
   };
-  for (const [type, part, x, z] of [['water_heater', 'relief valve', 0.9, 2], ['bathtub', 'tap', 1.6, 0.8], ['sprinkler', 'head', 1.6, 0.8]]) for (const burns of [true, false]) { const n = count(type, part, burns, x, z); assert.ok(n.all > 3 && n.dead >= n.gold * 0.9, n.of); if (!burns || type === 'sprinkler') assert.ok(n.gold >= n.all * 0.7, n.of); else assert.ok(n.gold <= n.all * 0.3, n.of); }
+  for (const [type, part, x, z] of [['water_heater', 'relief valve', 0.9, 2], ['bathtub', 'tap', 1.6, 0.8], ['sprinkler', 'head', 1.6, 0.8]]) for (const burns of [true, false]) { const n = count(type, part, burns, x, z); assert.ok(n.all > 3 && n.dead >= n.deadly * 0.9, n.of); if (!burns || type === 'sprinkler') assert.ok(n.deadly >= n.all * 0.7, n.of); else assert.ok(n.deadly <= n.all * 0.3, n.of); }
 });

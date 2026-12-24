@@ -1,0 +1,11 @@
+#coach { position: fixed; inset: 0; pointer-events: none; }
+#veil { position: absolute; inset: 0; background: var(--night); opacity: 0; transition: opacity .3s; } .dark #veil { opacity: 1; }
+#lesson { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); display: grid; justify-items: center; gap: 11px; padding: 13px 26px 15px; background: var(--bond); --paper: var(--bond); color: var(--carbon); box-shadow: 0 10px 26px rgba(3, 7, 20, .5); white-space: nowrap; }
+#lesson:empty { display: none; } #lesson p { display: flex; align-items: center; gap: 10px; animation: slip .22s cubic-bezier(.2, .8, .3, 1); }
+#lesson b { font-size: 23px; line-height: 1.15; font-weight: 700; font-stretch: 86%; color: var(--ribbon); } #lesson .pic { --s: 30px; } #lesson kbd { font-size: 17px; } #lesson kbd:last-of-type { margin-right: 4px; }
+#lesson ol { display: flex; gap: 7px; } #lesson li { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--carbon); } #lesson .done { background: var(--carbon); } #lesson .now { background: var(--carbon); outline: 1.5px solid var(--carbon); outline-offset: 2.5px; margin: 0 3px; }
+#lesson.bad b { color: var(--stamp); }
+@keyframes slip { from { transform: translateY(9px); opacity: 0; } }
+@media (max-height: 640px) { #lesson { bottom: 108px; } }
+@media (prefers-reduced-motion: reduce) { #lesson p { animation: none; } #veil { transition: none; } }
+.lesson #clause, .lesson #hint { display: none; }

@@ -146,13 +146,13 @@ test('a second line on the same thing takes over, and the thing still comes to r
   const w = lab(), t = w.add('writing_desk', at(-8, 0, 0)); w.run(0.3); gadget(w, 'winch', line(end(t), { at: at(6, 0.02, 0) })); w.run(0.5); const x = t.pos.x; gadget(w, 'winch', line(end(t), { at: at(x, 0.02, 9) })); w.run(4); assert.ok(!t.rolling); assert.ok(t.pos.z > 7 && t.pos.z < 13, `z ${t.pos.z.toFixed(2)}`); assert.ok(Math.abs(t.pos.x - x) < 2.5, `x ${(t.pos.x - x).toFixed(2)}`); w.physics.free();
 });
 
-test('the winch is yellow only if the thing really gets to him: not when it catches on something on its way', () => {
+test('the winch counts as deadly only if the thing really gets to him: not when it catches on something on its way', () => {
   for (const [type, post, off, sure] of [['bookcase', 'grand_piano', -1, false], ['treadmill', 'billiard_table', 1, false], ['treadmill', 'grand_piano', -2.2, true], ['bookcase', 'fireplace', 9, true]]) {
     const w = lab(), t = w.add(type, at(-5, 0, 0)); w.add(post, at(-2.5, 0, off)); const p = who(w, 1.4, 0); p.freeze = 99; w.run(0.3); const hit = line(end(t), { at: at(5, 0.6, 0) }), { danger } = foresee(w, hit); assert.equal(lit([danger], p).length > 0, sure, `${type}, ${post} at ${off}`); real(w, hit); assert.equal(!!p.dead, sure, `${type}, ${post} at ${off}, for real`); w.physics.free();
   }
 });
 
-test('the winch is yellow only if the thing is there before he can be gone', () => {
+test('the winch counts as deadly only if the thing is there before he can be gone', () => {
   const pull = away => { const w = lab(), t = w.add('mud_bath', at(-away, 0, 0)), p = who(w, 0, 0); p.freeze = 99; w.run(0.3); const { danger } = foresee(w, line(end(t), { at: at(4, 0.6, 0) })), sure = lit([danger], p).length > 0; assert.ok(catches(danger, p)); w.physics.free(); return sure; };
   assert.ok(pull(2.6)); assert.ok(!pull(6));
 });

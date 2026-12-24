@@ -1,14 +1,14 @@
 import { dangers, gap, ready } from '../src/sim/dangers.js';
 import { makeContract, buildWorld } from '../src/sim/contract.js';
 import { fire, check } from '../src/sim/gadgets.js';
-import { lit } from '../src/play/plan.js';
+import { does, lit } from '../src/play/plan.js';
 import { aimAt } from './spots.js';
 
 const TICK = 0.1, REACTS = 0.25, id = d => `${d.thing.id} ${d.part}`;
 export const night = i => ({ seed: 224529 + i * 7919, level: 1 + (i % 6) });
 const open = n => { const b = buildWorld(makeContract(n.seed, { level: n.level })); b.world.run(4); return { w: b.world, p: b.target }; };
 const go = (w, ticks) => { for (let i = 0; i < ticks; i++) w.run(TICK); };
-export const golden = (w, p, tool) => lit(dangers(w), p, tool).filter(d => d.thing && d.part);
+export const golden = (w, p, tool) => lit(dangers(w), p).filter(d => d.thing && d.part && does(w, d, tool));
 
 export function pull(w, tool, t, part, at = null) {
   if (!tool) { w.shoot(t, part, aimAt(t), null, at); return true; }

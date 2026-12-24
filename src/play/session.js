@@ -17,7 +17,7 @@ const AHEAD = 2.5, RATE = { live: 1, focus: 0.22, fast: 5, still: 0 };
 
 export class Session {
   constructor(stage, view, offer, career, loadout, { ready, again = null }) {
-    Object.assign(this, { stage, view, offer, career, again }, ready.finish()); stage.open(this.world); this.ahead = new Foresight(this.world); this.pull = null;
+    Object.assign(this, { stage, view, offer, career, again, lesson: offer.lesson !== undefined }, ready.finish()); stage.open(this.world); this.ahead = new Foresight(this.world); this.pull = null;
     this.crowd = new Crowd(stage, this.world); this.aim = new Aim(stage, view, this.crowd.actors, this.crowd.animals); this.kit = loadout.map(id => ({ id, ...GADGETS[id], left: GADGETS[id].uses })); this.tool = null; this.first = null; this.mode = 'live'; this.acc = 0; this.reload = 0; this.slow = 0; this.lines = []; this.cursor = this.world.events.length; this.shots = 0; this.ended = null; this.filing = 0; this.listeners = new Set(); this.hover = null; this.tick = 0; this.known = false;
   }
   on(f) { this.listeners.add(f); } tell(kind, data = {}) { for (const f of this.listeners) f(kind, data); }
@@ -44,7 +44,7 @@ export class Session {
   pick(i) { const g = i === null ? null : this.kit[i]; if (g && !g.left) return this.tell('refused', { why: `No ${g.name.toLowerCase()} left.` }); this.tool = g === this.tool ? null : g ?? null; this.first = null; this.tell('tool', { tool: this.tool }); }
   still() { if (this.ended) return; this.mode = this.mode === 'still' ? 'live' : 'still'; this.tell('mode', { mode: this.mode }); }
   limp(p = this.target) { return !!p.dead && this.crowd.actors.get(p).limp; }
-  file() { if (this.filing || this.ended || !this.limp()) return; this.filing = 3.2; this.mode = 'live'; this.tell('filing', {}); }
+  file() { if (this.filing || this.ended || !this.limp()) return; this.filing = this.lesson ? 0.8 : 3.2; this.mode = 'live'; this.tell('filing', {}); }
 
   // What the second point would do is worked out a little in every frame.
   foresee() {
@@ -75,7 +75,7 @@ export class Session {
   mine(e) { return this.world.chain(e).some(c => c.kind === 'shot' || c.kind === 'gadget'); }
 
   finish() {
-    this.filing = 0; const result = inspect(this.world, this.target, this.career.past, { strictness: strictness(this.career) }), context = { world: this.world, victim: this.target, result }, met = clauseMet(this.offer, context); this.ended = { result, ...(this.again ? improve(this.again, this.offer, result, { met }) : record(this.career, this.offer, result, { met })) }; this.tell('report', this.ended);
+    this.filing = 0; const result = inspect(this.world, this.target, this.career.past, { strictness: strictness(this.career) }), context = { world: this.world, victim: this.target, result }, met = clauseMet(this.offer, context); this.ended = this.lesson ? { result } : { result, ...(this.again ? improve(this.again, this.offer, result, { met }) : record(this.career, this.offer, result, { met })) }; this.tell('report', this.ended);
   }
   close() { this.ahead.clear(); this.crowd.dispose(); this.stage.close(); this.listeners.clear(); }
 }

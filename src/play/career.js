@@ -21,7 +21,7 @@ export const CAUSES = {
   baked: { noun: 'a mud bath', name: 'Baked', hint: 'Mud is only soft while it is lukewarm.' }, gassed: { noun: 'bad air', name: 'Gassed', hint: 'The pool chemicals are kept in separate drums for a reason.' }, 'burned by chemicals': { noun: 'the wrong bath salts', name: 'Chemical burns', hint: 'A small pump decides how much goes in the bath.' }
 };
 
-export const fresh = seed => ({ seed, money: 0, done: 0, heat: 0, past: [], ledger: {}, shown: [], best: 0, longest: 0 });
+export const fresh = seed => ({ seed, money: 0, done: 0, heat: 0, past: [], ledger: {}, shown: [], best: 0, longest: 0, trained: false });
 export const rankOf = c => RANKS.findLastIndex(r => c.money >= r.at);
 export const strictness = c => RANKS[rankOf(c)].strictness + c.heat * 0.12;
 export const loadout = c => { const r = rankOf(c); return { slots: RANKS[r].slots, unlocked: Object.keys(GADGETS).filter(k => GADGETS[k].rank <= r) }; };
@@ -58,7 +58,7 @@ export function improve({ career: c, best }, offer, result, { met = false } = {}
 }
 
 const KEY = 'act-of-god', newSeed = () => 1 + Math.floor(Math.random() * 1e6), num = (v, least = 0) => (Number.isFinite(v) ? Math.max(least, v) : least), known = e => typeof e?.how === 'string' && (e.tool == null || typeof e.tool === 'string');
-const tidy = c => ({ ...fresh(newSeed()), ...c, seed: Number.isFinite(c.seed) ? c.seed : newSeed(), money: num(c.money), done: Math.floor(num(c.done)), heat: num(c.heat), best: num(c.best), longest: num(c.longest), shown: Array.isArray(c.shown) ? c.shown.filter(o => Number.isInteger(o?.seed) && typeof o.clause === 'string').slice(-SEEN) : [], past: Array.isArray(c.past) ? c.past.filter(known).slice(-8) : [], ledger: Object.fromEntries(Object.entries(c.ledger ?? {}).filter(([, e]) => known(e)).map(([k, e]) => [k, { ...e, times: num(e.times, 1), best: num(e.best) }])) });
+const tidy = c => ({ ...fresh(newSeed()), ...c, seed: Number.isFinite(c.seed) ? c.seed : newSeed(), money: num(c.money), done: Math.floor(num(c.done)), heat: num(c.heat), best: num(c.best), longest: num(c.longest), trained: c.trained === true, shown: Array.isArray(c.shown) ? c.shown.filter(o => Number.isInteger(o?.seed) && typeof o.clause === 'string').slice(-SEEN) : [], past: Array.isArray(c.past) ? c.past.filter(known).slice(-8) : [], ledger: Object.fromEntries(Object.entries(c.ledger ?? {}).filter(([, e]) => known(e)).map(([k, e]) => [k, { ...e, times: num(e.times, 1), best: num(e.best) }])) });
 export const keeping = { trouble: null };
 export const save = c => { try { localStorage.setItem(KEY, JSON.stringify(c)); if (keeping.trouble === 'blocked') keeping.trouble = null; } catch { keeping.trouble = 'blocked'; } };
 export function load() {

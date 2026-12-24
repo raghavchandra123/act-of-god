@@ -7,7 +7,8 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), clamp = (v, a, b) => Ma
 
 export const sudden = e => e.loud >= 1.1;
 export const spooky = e => !!e.thing?.def.startling && SPOOKS.has(e.kind);
-export const notices = (w, p, e, at) => e.loud * 12 * (w.carry ?? 1) * (w.joins(p.room, e.room) ? 1 : e.room?.outdoors && p.pos.y > 3 ? 0.75 : 0.45) > flat(p.pos, at) && Math.abs(p.pos.y - at.y) < 6 || !!e.at && p.sees(at);
+export const soundly = p => !!p.traits.deep && p.using?.verb === 'sleep' && !p.path?.length;
+export const notices = (w, p, e, at) => !soundly(p) && (e.loud * 12 * (w.carry ?? 1) * (w.joins(p.room, e.room) ? 1 : e.room?.outdoors && p.pos.y > 3 ? 0.75 : 0.45) > flat(p.pos, at) && Math.abs(p.pos.y - at.y) < 6 || !!e.at && p.sees(at));
 export const scares = (p, e, at) => (spooky(e) || sudden(e)) && (p.traits.nervous ?? 0.3) > 0.7 || DANGER.has(e.kind) && e.kind !== 'guard_fires' && flat(p.pos, at) < (e.kind === 'ignite' ? 7 : e.kind === 'avalanche' ? 99 : 12) && (e.kind !== 'ignite' || p.sees(at));
 
 const APART = 0.5, ROOMY = 1.1, HOLDS_BACK = 0.5, PATIENCE = 0.85, EDGE = 0.5, RINGS = [{ x: 0, z: 0 }, ...[1, 2, 3, 4].flatMap(k => [...Array(6 * k).keys()].map(i => { const a = i / k, j = Math.floor(a), f = a - j, [x, z] = [0, 1].map(o => { const at = n => ROOMY * k * [Math.cos, Math.sin][o](n * Math.PI / 3); return at(j) + (at(j + 1) - at(j)) * f; }); return { x, z }; }))];

@@ -1,7 +1,7 @@
 import { CELL, flightAt, route, vacant } from './nav.js';
 import { pinned, takes } from './habits-public.js';
 import { dangers, EYE, gap } from './dangers.js';
-import { DANGER, haven, notices, scares, sudden } from './flight.js';
+import { DANGER, haven, notices, scares, soundly, sudden } from './flight.js';
 import { hearing } from './fright.js';
 import { rehearse } from './rehearse.js';
 import { barred, FIREMEN, overlook, stale } from './mishaps.js';
@@ -28,7 +28,7 @@ const other = (l, r) => (l.a === r ? l.b : l.b === r ? l.a : null), foot = (l, r
 const using = (p, t) => !!t && (p.using?.thing === t || p.goal?.use === t), busy = p => (p.using ? { thing: p.using.thing, verb: p.using.verb } : p.goal && !p.goal.why ? { goal: p.goal } : null);
 const roomOf = (w, at, dir) => { const n = Math.hypot(dir.x, dir.y, dir.z) || 1, k = 0.15 / n; return w.roomAt({ x: at.x - dir.x * k, y: at.y - dir.y * k, z: at.z - dir.z * k }) ?? w.roomAt(at); };
 const blamed = (w, p) => [...w.furies ?? []].some(a => a.fury?.who === p && a.fury.shoves && !a.fury.done);
-const free = (w, p, thing) => p.able && !p.drawn && !p.fury && !blamed(w, p) && !!p.step && !!p.room && !p.fleeing && !p.onStairs && !p.job && !p.carrying && !pinned(p) && !p.using?.thing.ride && !(p.deaf > w.time) && !(p.goal?.why && p.goal.why !== p.lure?.cause) && !using(p, thing);
+const free = (w, p, thing) => p.able && !soundly(p) && !p.drawn && !p.fury && !blamed(w, p) && !!p.step && !!p.room && !p.fleeing && !p.onStairs && !p.job && !p.carrying && !pinned(p) && !p.using?.thing.ride && !(p.deaf > w.time) && !(p.goal?.why && p.goal.why !== p.lure?.cause) && !using(p, thing);
 
 const covered = (w, p) => { for (let i = w.events.length - 1; i >= 0 && w.events[i].time > w.time - COVER; i--) { const e = w.events[i]; if (sudden(e) && e.at && e.kind !== 'shot' && e.kind !== 'whistle' && notices(w, p, e, e.at)) return true; } return false; };
 function lookout(w, p, at) {
