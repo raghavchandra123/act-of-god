@@ -141,16 +141,16 @@ export function soak(world, t, amount, cause) {
 }
 
 function electricity(world, dt) {
-  for (const q of world.puddles) q.live = null; const grounded = new Set();
+  for (const q of world.puddles) q.live = null; const grounded = new Map(), ground = (c, e) => grounded.get(c)?.push(e) ?? grounded.set(c, [e]);
   for (const t of world.things.values()) {
     if (t.gone || !t.live) continue; const c = world.circuits.get(t.room.circuit); if (!c.on) continue;
-    for (const q of world.puddles) if (!q.frozen && q.room === t.room && FLUIDS[q.fluid].conducts > 0.5 && flat(q.at, t.pos) < q.r + Math.max(t.half.x, t.half.z) + 0.5 && t.pos.y - t.half.y < q.at.y + 0.35 && !beneath(t, q)) { q.live = t.live; grounded.add(c); if (q.shock?.by !== t.live) q.shock = world.emit('live_puddle', { at: q.at, room: q.room, puddle: q, by: t.live, loud: 0.5, cause: t.live.cause, also: [q.cause] }); }
-    for (const o of world.near(t.pos, 0.35, o => o.room === t.room && o.def.bathes && o.litres > 0)) { o.chargedTold ??= world.emit('live_bath', { thing: o, loud: 0.7, cause: t.live.cause }); o.charged = { cause: o.chargedTold }; grounded.add(c); }
+    for (const q of world.puddles) if (!q.frozen && q.room === t.room && FLUIDS[q.fluid].conducts > 0.5 && flat(q.at, t.pos) < q.r + Math.max(t.half.x, t.half.z) + 0.5 && t.pos.y - t.half.y < q.at.y + 0.35 && !beneath(t, q)) { if (!q.live) { q.live = t.live; if (q.shock?.by !== t.live) q.shock = world.emit('live_puddle', { at: q.at, room: q.room, puddle: q, by: t.live, loud: 0.5, cause: t.live.cause, also: [q.cause] }); } ground(c, q.live === t.live ? q.shock : t.live.cause); }
+    for (const o of world.near(t.pos, 0.35, o => o.room === t.room && o.def.bathes && o.litres > 0)) { o.chargedTold ??= world.emit('live_bath', { thing: o, loud: 0.7, cause: t.live.cause }); o.charged = { cause: o.chargedTold }; ground(c, o.chargedTold); }
     for (const o of world.near(t.pos, 0.3, o => o !== t && o.room === t.room && conducts(o) && !o.def.power && !o.def.bathes)) if (!o.charged) o.charged = { cause: world.emit('charged', { thing: o, cause: t.live.cause }) };
   }
   for (const c of world.circuits.values()) {
-    if (grounded.has(c) && c.fused && c.trip === null) c.trip = 1.5;
-    if (c.trip !== null) { c.trip -= dt; if (c.trip <= 0) { c.trip = null; c.on = false; world.emit('fuse_trips', { at: null, room: [...world.rooms.values()].find(r => world.circuits.get(r.circuit) === c), loud: 0.3, cause: null }); } }
+    c.by = grounded.get(c) ?? c.by; if (grounded.has(c) && c.fused && c.trip === null) c.trip = 1.5;
+    if (c.trip !== null) { c.trip -= dt; if (c.trip <= 0) { c.trip = null; c.on = false; const [cause, ...also] = new Set(c.by); c.by = null; world.emit('fuse_trips', { at: null, room: [...world.rooms.values()].find(r => world.circuits.get(r.circuit) === c), loud: 0.3, cause, also }); } }
   }
   for (const t of world.things.values()) if (t.charged && (t.def.bathes ? !world.circuits.get(t.room.circuit).on : !world.circuits.get(t.room.circuit).on)) t.charged = null;
   share(world);

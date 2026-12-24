@@ -10,7 +10,7 @@ import { OBJECTS } from '../src/play/sound/objects.js';
 import { Sound } from '../src/play/sound.js';
 import { SETS } from '../src/play/sound/life.js';
 import { SLIPS } from '../src/play/sound/shared.js';
-import { FALLS, PROPS, WEAPONS } from '../src/actors/props.js';
+import { FALLS, PROPS } from '../src/actors/props.js';
 import { at as spot, doing, gadget, lab, who as guest } from './bench.js';
 
 const sane = (v, at) => { if (!Number.isFinite(v) || !Number.isFinite(at) || at < 0) throw new Error(`bad automation ${v} at ${at}`); };
@@ -62,7 +62,7 @@ test('a bursting window is bigger than a bottle, drops shards after it, and is h
 });
 
 test('what falls from a hand sounds like what it is made of', async () => {
-  const props = [...new Set([...PROPS, ...FALLS, ...WEAPONS])], held = [...props, 'cigar', 'load'], [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)); s.view = look(target.pos, 8);
+  const props = [...new Set([...PROPS, ...FALLS])], held = [...props, 'cigar', 'load'], [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)); s.view = look(target.pos, 8);
   const hits = new Set(); for (const name of ['hit', 'shatter']) { const real = s.synth[name].bind(s.synth); s.synth[name] = (to, at, m, ...rest) => { hits.add(m); return real(to, at, m, ...rest); }; } const made = (what, thing) => { hits.clear(); const was = c.started; s.event({ kind: 'dropped', what, thing, who: target, at: target.pos, room: target.room, loud: 0.4, cause: null }); assert.ok(c.started > was, `a dropped ${what} is silent`); c.advance(9); return [...hits]; };
   assert.ok(props.length > 12); for (const what of held) { assert.ok(SLIPS[what], what); made(what); } made('something new'); assert.deepEqual(made('plate'), ['ceramic']); assert.deepEqual(made('glass'), ['crystal']); assert.ok(!made('book').some(m => ['glass', 'crystal', 'ceramic'].includes(m))); assert.ok(made('cloth').every(m => m === 'fabric')); assert.deepEqual(made('load', { id: 1, type: 'x', def: { mass: 4, parts: [{ name: 'a', material: 'brass', role: 'body' }] }, parts: {} }), ['brass']);
 });

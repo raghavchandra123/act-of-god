@@ -371,13 +371,13 @@ export class World {
     return e;
   }
 
-  trace(from, dir, energy, { reach = 25, skip = null } = {}) {
+  trace(from, dir, energy, { reach = 25, skip = null, spare = null } = {}) {
     const d = unit(dir), hit = this.physics.castRay(new RAPIER.Ray(from, d), reach, true, undefined, undefined, skip?.collider, undefined, energy >= PIERCES ? c => !this.byPane.has(c.handle) : undefined), thing = (hit && this.byCollider.get(hit.collider.handle)) ?? null, far = hit ? hit.timeOfImpact - (thing ? 0 : 0.03) : reach;
-    const person = this.people.find(p => !(skip && aboard(p, skip)) && along(p, from, d, far) !== null) ?? null, end = person ? along(person, from, d, far) : far; return { thing: person ? null : thing, person, end, at: plus(from, times(d, end)) };
+    const person = this.people.find(p => p !== spare && !(skip && aboard(p, skip)) && along(p, from, d, far) !== null) ?? null, end = person ? along(person, from, d, far) : far; return { thing: person ? null : thing, person, end, at: plus(from, times(d, end)) };
   }
-  strike(from, dir, energy, cause, { reach = 25, skip = null, sharp = false, seek = 0 } = {}) {
-    let d = unit(dir); if (seek) { const mark = this.people.map(p => { const to = unit(minus(chest(p, 1), from)); return { to, gap: dist(p.pos, from), off: Math.acos(Math.min(1, (to.x * d.x + to.z * d.z) / ((Math.hypot(to.x, to.z) || 1) * (Math.hypot(d.x, d.z) || 1)))) }; }).filter(m => m.off < seek && m.gap < reach).sort((a, b) => a.off - b.off)[0]; if (mark) d = mark.to; }
-    const heavy = energy >= PIERCES, { thing, person, end, at } = this.trace(from, d, energy, { reach, skip });
+  strike(from, dir, energy, cause, { reach = 25, skip = null, spare = null, sharp = false, seek = 0 } = {}) {
+    let d = unit(dir); if (seek) { const mark = this.people.filter(p => p !== spare).map(p => { const to = unit(minus(chest(p, 1), from)); return { to, gap: dist(p.pos, from), off: Math.acos(Math.min(1, (to.x * d.x + to.z * d.z) / ((Math.hypot(to.x, to.z) || 1) * (Math.hypot(d.x, d.z) || 1)))) }; }).filter(m => m.off < seek && m.gap < reach).sort((a, b) => a.off - b.off)[0]; if (mark) d = mark.to; }
+    const heavy = energy >= PIERCES, { thing, person, end, at } = this.trace(from, d, energy, { reach, skip, spare });
     if (heavy && sharp) for (const g of this.panes) { const k = (g.z - from.z) / d.z, q = plus(from, times(d, k)); if (!g.broken && k > 0 && k < end && q.x > g.x0 && q.x < g.x1 && q.y > g.y0 && q.y < g.y1) this.breakPane(g, null, Math.sign(d.z), cause, q, 20); }
     if (cause) cause.flew = { from: { ...from }, to: person ? chest(person, 1) : at, who: person, thing };
     if (person) { person.hurt?.({ energy, how: sharp ? 'stabbed' : 'struck', cause }); return { person }; }

@@ -3,7 +3,7 @@ import { drop } from './quarrel.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), SNOWING = new Set(['snow', 'storm']), SOAKING = new Set(['bathe', 'wash', 'relax', 'chill']), TRAIL = { dog: 0.75, horses: 2.1 };
 const HATS = { chef: 'toque', engineer: 'beanie' };
-export const HELD = ['glass', 'cigarette', 'book', 'handset', 'spanner', 'cloth', 'canape', 'plate', 'pistol', 'cue', 'ladle', 'lighter', 'bauble', 'can', 'pole', 'bow', 'violin', 'spraycan', 'razor', 'knife', 'sword', 'bottle'];
+export const HELD = ['glass', 'cigarette', 'book', 'handset', 'spanner', 'cloth', 'canape', 'plate', 'pistol', 'cue', 'ladle', 'lighter', 'bauble', 'can', 'pole', 'bow', 'violin', 'spraycan', 'razor'];
 export const hatOf = p => (p.hatless ? null : HATS[p.role] ?? null);
 
 export function hatOff(w, p, cause) { p.hatless = true; return w.emit('hat_off', { at: { ...p.pos, y: p.pos.y + 1.8 }, room: p.room, who: p, loud: 0.15, cause }); }

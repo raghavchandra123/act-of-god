@@ -3,6 +3,7 @@ import { MATERIALS, FLUIDS } from '../sim/materials.js';
 import { ROOMS } from '../sim/hotel.js';
 import { SKIES, inside } from '../sim/evening.js';
 import { filming } from '../sim/footage.js';
+import { cameTo } from '../sim/inspector.js';
 import { fed } from '../sim/mishaps.js';
 import { jittery } from '../sim/panic.js';
 import { roams } from '../sim/habits-outside.js';
@@ -142,7 +143,7 @@ const NOTED = [
 export const holes = r => r.evidence.filter(e => e.text.startsWith('An odd hole'));
 const LOOSE = { shock: 'Live water', fire: 'Fire', gas: 'Gas' };
 export const left = list => [...new Map(list.filter(d => d.armed && d.live && !d.mild).map(d => { const icon = d.kind === 'food' ? 'plate' : looms(d.thing, d), name = d.thing ? words(d.thing.type) : LOOSE[d.kind], text = cap(d.thing && size(name) > 2 ? tail(d.thing.type) : name); return [`${icon} ${text}`, { icon, text, full: name }]; })).values()];
-export const fallen = (w, victim) => w.people.filter(p => p.dead && p !== victim).sort((a, b) => (a.dead.time ?? 0) - (b.dead.time ?? 0)).map(p => { const { icon, text } = ending(p.dead.how); return { icon, text: first(p.name), full: `${p.name}: ${text.toLowerCase()}.` }; });
+export const fallen = (w, victim) => w.people.filter(p => p.dead && p !== victim).sort((a, b) => (a.dead.time ?? 0) - (b.dead.time ?? 0)).map(p => { const { icon, text } = ending(cameTo(p)); return { icon, text: first(p.name), full: `${p.name}: ${text.toLowerCase()}.` }; });
 export function noted({ text }) { const [, icon, short, full = text] = NOTED.find(([r]) => (typeof r === 'string' ? r === text : r.test(text))) ?? [0, 'odd', 'Something odd']; return { icon: icon === 'odd' ? 'question' : icon, text: short, full }; }
 
 const REPLY = [[/^Nobody would eat/, 'Nobody would eat that.'], [/^One end has/, 'Fix one end first.'], [/^Only a guest/, 'Guests only.'], [/^The lid is/, 'The lid is shut.'], [/^There is nobody left/, 'Nobody left to hate.'], [/^Too high/, 'Too high to trip.'], [/^Both ends/, 'Same thing twice.'], [/^Leave the (\S+)/, 'Leave the $1 alone.'], [/^You missed/, 'Missed, on principle.'], [/out of sight/, 'Out of sight.']];

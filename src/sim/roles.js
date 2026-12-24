@@ -6,6 +6,7 @@ import { PUBLIC_ROLES, animate, drift } from './habits-public.js';
 import { BACKROOM_ROLES } from './habits-backrooms.js';
 import { ROLES_OUTSIDE } from './habits-outside.js';
 import { giveWay } from './stools.js';
+import { fling, heldBy, start, whole } from './arms.js';
 
 const mat = part => MATERIALS[part.material];
 const back = d => ({ x: -d.x, y: Math.abs(d.y) + 0.4, z: -d.z });
@@ -192,7 +193,7 @@ export const ROLES = {
   },
 
   loose(w, t, p, c) { p.broken = true; const e = w.emit('knocked_off', { thing: t, part: p.name, loud: 0.3 + mat(p).loud * 0.6, cause: c.cause }); if (t.pos.y + t.half.y - t.room.min.y > 2.4) plunge(w, t, c.dir, e); else w.strike({ ...t.pos, y: t.pos.y + t.half.y + 0.05 }, { x: c.dir.x, y: 0.1, z: c.dir.z }, 30, e, { skip: t, reach: 5, seek: 0.4 }); return e; },
-  blade(w, t, p, c) { if (mat(p).becomes) return (t.fixed ? spikes : shards)(w, t, p, c); p.broken = true; const e = w.emit('blade_flies', { thing: t, part: p.name, loud: 0.6, cause: c.cause }); w.strike(t.pos, { x: c.dir.x + (w.random() - 0.5) * 0.2, y: c.how === 'bullet' ? 0.02 : -0.5, z: c.dir.z || 0.01 }, 180, e, { skip: t, reach: 7, sharp: true, seek: 0.4 }); return e; },
+  blade(w, t, p, c) { if (mat(p).becomes) return (t.fixed ? spikes : shards)(w, t, p, c); const alone = whole(t), reach = 7; p.broken = !alone; const e = w.emit('blade_flies', { thing: t, part: p.name, loud: 0.6, cause: c.cause }); w.strike(start(t), { x: c.dir.x + (w.random() - 0.5) * 0.2, y: c.how === 'bullet' ? 0.02 : -0.5, z: c.dir.z || 0.01 }, 180, e, { skip: t, spare: heldBy(w, t), reach, sharp: true, seek: 0.4 }); if (alone) fling(w, t, e, reach); return e; },
   grab(w, t, p, c) { return whenFed(w, t, p, c, cause => { t.on = true; t.runaway = true; return w.emit('snagging', { thing: t, loud: 0.7, cause }); }); },
   scatter(w, t, p, c) { p.broken = true; t.scattered = { r: 1.6, slip: 0.7, cause: w.emit('scatter', { thing: t, what: t.def.scatters, loud: 0.6, cause: c.cause }) }; return t.scattered.cause; },
   step(w, t, p, c) { p.broken = true; t.weak = true; return w.emit('weaken', { thing: t, loud: 0.2, cause: c.cause }); },

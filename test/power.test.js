@@ -56,3 +56,7 @@ test('a control that will go off when the power returns can be read from the thi
   { const { w, t } = shot('treadmill', 'speed dial', blackout); w.shoot(t, 'cable', at(0, 0, -1)); assert.equal(waiting(t), null); back(w); assert.ok(!t.runaway); }
   for (const [type, part, set] of [['treadmill', 'speed dial', undefined], ['treadmill', 'speed dial', (w, t) => { t.cut = true; }], ['snowmobile', 'throttle', (w, t) => { t.litres = 0; }], ['speaker_stack', 'cone', blackout], ['desk_lamp', 'bulb', blackout]]) assert.equal(waiting(shot(type, part, set).t), null, `${type} ${part}`);
 });
+test('a blown fuse has the shot behind it, and so has a fall in the dark it leaves', () => {
+  const w = lab(), v = w.add('porcelain_vase', at(0.4, 0, 0)), j = w.add('jukebox', at(0, 0, -0.8)); w.run(0.3); w.shoot(v, 'body', at(0, 0, -1)); w.run(0.5); w.shoot(j, 'cable', at(0, 0, -1)); w.run(3); const e = w.events.filter(e => e.kind === 'fuse_trips')[0]; assert.ok(e); assert.equal(w.chain(e)[0].kind, 'shot'); assert.ok(w.web(e).some(x => x.kind === 'live_puddle') && w.web(e).filter(x => x.kind === 'shot').length === 2, 'both shots'); assert.ok(w.rooms.get('lab').darkBy === e, 'whoever falls in this dark falls because of it'); w.physics.free();
+  const h = lab(); h.add('hot_tub', at(0, 0, 0)); const d = h.add('hair_dryer', at(0, 1.6, 0)); d.on = true; h.run(3); const b = h.events.filter(e => e.kind === 'fuse_trips')[0]; assert.ok(b, 'the bath blows it too'); assert.ok(h.web(b).some(x => x.kind === 'live_bath')); h.physics.free();
+});

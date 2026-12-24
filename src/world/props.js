@@ -4,6 +4,7 @@ import { loadPack } from './pack.js';
 import { INDEX, INDOORS } from './light.js';
 import { surfaceTable, GLASSY } from './surfaces.js';
 import { HANDS } from '../actors/hands.js';
+import { EDGE, weapons } from '../actors/weapons.js';
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 // Surfaces that a model gets here and not in its file.
@@ -18,7 +19,7 @@ function split(head, attrs) {
 }
 
 export async function loadModels() {
-  const [t, h] = await Promise.all([loadPack('./things'), loadPack('./hotel')]); t.head.surfaces.push(WOOL); return { things: split(t.head, t.attrs), thingTable: surfaceTable(t.head.surfaces), hotel: split(h.head, h.attrs), hotelTable: surfaceTable(h.head.surfaces) };
+  const [t, h] = await Promise.all([loadPack('./things'), loadPack('./hotel')]); t.head.surfaces.push(WOOL, EDGE); return { things: { ...split(t.head, t.attrs), ...weapons(t.head.surfaces) }, thingTable: surfaceTable(t.head.surfaces), hotel: split(h.head, h.attrs), hotelTable: surfaceTable(h.head.surfaces) };
 }
 
 const bvhs = new WeakMap(); export const withBVH = g => { if (!bvhs.has(g)) { g.boundsTree = new MeshBVH(g, { indirect: true }); bvhs.set(g, true); } return g; };

@@ -5,7 +5,7 @@ import { beside, crossing } from '../sim/fright.js';
 import { struck, brushed } from './body.js';
 import panes from '../world/panes.json' with { type: 'json' };
 
-const a1 = new THREE.Vector3(), a2 = new THREE.Vector3(), a3 = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(), hits = [], UP = new THREE.Vector3(0, 1, 0), SLIM = 0.09, hand = h => Math.max(...h.thing.def.size) <= 0.26;
+const a1 = new THREE.Vector3(), a2 = new THREE.Vector3(), a3 = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(), hits = [], UP = new THREE.Vector3(0, 1, 0), SLIM = 0.09, GRACE = 0.014, near = new THREE.Ray(), back = new THREE.Matrix4(), snug = new THREE.Box3(), hand = h => { const [thin, wide, long] = [...h.thing.def.size].sort((a, b) => a - b); return long <= 0.26 || thin <= 0.05 && wide <= 0.2; };
 
 const BEASTS = {
   dog: { half: 0.4, gap: 0.8, r: { chest: 0.15, spine: 0.13, hips: 0.14, neck2: 0.12, head: 0.12 } }, horses: { half: 1, gap: 1.6, r: { chest: 0.29, spine: 0.24, hips: 0.26, neck1: 0.22, neck2: 0.17, head: 0.15 } },
@@ -30,6 +30,12 @@ export class Aim {
     let best = null; for (const a of this.actors.values()) {
       if (!a.root.visible) continue; a.human.bones.hips.getWorldPosition(v); if (ray.distanceSqToPoint(v) > 4) continue;
       const h = struck(ray, a); if (h && (!best || h.distance < best.distance)) best = { kind: 'person', person: a.person, ...h, point: ray.at(h.distance, new THREE.Vector3()) };
+    } return best;
+  }
+  gripped(ray, hit) {
+    let best = hit, far = hit ? hit.distance + (hit.kind === 'wall' && hit.normal.y > 0.7 ? 0.4 : 0.02) : Infinity; for (const t of this.stage.world.things.values()) {
+      if (!t.wielded || t.gone) continue; const view = this.stage.props.views.get(t.id); if (!view || view.parts.length > 1) continue; near.copy(ray).applyMatrix4(back.copy(view.mesh.matrixWorld).invert()); if (!near.intersectBox(snug.copy(view.mesh.geometry.boundingBox).expandByScalar(GRACE), v)) continue; const d = v.applyMatrix4(view.mesh.matrixWorld).distanceTo(ray.origin); if (d >= far) continue;
+      far = d; best = { kind: 'thing', distance: d, point: v.clone(), normal: ray.direction.clone().negate(), thing: t, part: view.parts[0], view, surface: Object.values(t.parts)[0].material };
     } return best;
   }
   brush(ray, hit) {
@@ -61,7 +67,7 @@ export class Aim {
   }
   cast(origin = this.view.camera.position, dir = this.view.dir, help = false, people = true) {
     const ray = this.ray.ray; ray.origin.copy(origin); ray.direction.copy(dir); this.ray.near = 0; this.ray.far = 900; this.ray.firstHitOnly = true; this.lakeThing ??= [...this.stage.world.things.values()].find(t => t.type === 'frozen_lake');
-    const thing = this.stage.props.pick(this.ray), found = [thing && { kind: 'thing', ...thing }, people && this.person(ray), people && this.beast(ray), this.walls(ray), this.lake(ray)].filter(Boolean), near = Math.min(...found.map(h => h.distance), Infinity), g = this.ground(ray, near); if (g) found.push(g); found.sort((a, b) => a.distance - b.distance); let hit = found[0] ?? null; if (people) hit = this.brush(ray, hit); if (!hit) return null; if (hit.kind === 'animal' && this.view.zoom <= 3.5) hit = found.find(h => h.distance < hit.distance + 3 && (h.kind === 'person' || h.kind === 'thing' && this.small(h))) ?? (help ? this.assist(ray, hit.distance + 0.6) : null) ?? hit; if (help && hit.kind !== 'person' && hit.kind !== 'animal' && !(hit.kind === 'thing' && this.small(hit))) hit = this.assist(ray, hit.distance + (hit.kind === 'wall' && hit.distance > 103 ? 0.4 : hit.kind === 'thing' ? 0.6 : 0), !(hit.kind === 'thing' && this.works(hit))) ?? hit; if (people && hit.kind === 'thing' && hit.thing.def.beast?.parts.includes(hit.part) && !hit.thing.parts[hit.part].away) hit = this.tame(ray, hit);
+    const thing = this.stage.props.pick(this.ray), found = [thing && { kind: 'thing', ...thing }, people && this.person(ray), people && this.beast(ray), this.walls(ray), this.lake(ray)].filter(Boolean), near = Math.min(...found.map(h => h.distance), Infinity), g = this.ground(ray, near); if (g) found.push(g); found.sort((a, b) => a.distance - b.distance); let hit = found[0] ?? null; if (people) hit = this.brush(ray, this.gripped(ray, hit)); if (!hit) return null; if (hit.kind === 'animal' && this.view.zoom <= 3.5) hit = found.find(h => h.distance < hit.distance + 3 && (h.kind === 'person' || h.kind === 'thing' && this.small(h))) ?? (help ? this.assist(ray, hit.distance + 0.6) : null) ?? hit; if (help && hit.kind !== 'person' && hit.kind !== 'animal' && !(hit.kind === 'thing' && this.small(hit))) hit = this.assist(ray, hit.distance + (hit.kind === 'wall' && hit.distance > 103 ? 0.4 : hit.kind === 'thing' ? 0.6 : 0), !(hit.kind === 'thing' && this.works(hit))) ?? hit; if (people && hit.kind === 'thing' && hit.thing.def.beast?.parts.includes(hit.part) && !hit.thing.parts[hit.part].away) hit = this.tame(ray, hit);
     const d = -ray.origin.z / ray.direction.z; if (d > 0 && d < hit.distance) { ray.at(d, v); const out = this.stage.world.panes, i = panes.findIndex(([x0, x1, y0, y1], n) => v.x > x0 && v.x < x1 && v.y > y0 && v.y < y1 && !out.some(q => q.index === n && q.broken)); if (i >= 0) hit.glass = { at: v.clone(), pane: i }; } hit.at = { x: hit.point.x, y: hit.point.y, z: hit.point.z }; return hit;
   }
 }

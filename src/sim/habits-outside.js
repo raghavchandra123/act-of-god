@@ -61,7 +61,7 @@ export const prey = (w, t, at = q => q.pos) => w.people.filter(q => q.able && me
 export function driven(w, t, e, p, at) { if (t.flown || t.gone || !hearing(w, e, t.room, t.pos) || prey(w, t, q => (q === p ? at : q.pos)) !== p) return null; const d = level({ x: at.x - t.pos.x, z: at.z - t.pos.z }); return { x: at.x + d.x * DRIVES, y: at.y, z: at.z + d.z * DRIVES }; }
 
 export function shove(w, p, dir, far, cause, hard = false, by = null) {
-  if (p.dead || p.falling || p.sinking || p.aboard) return null; const e = w.emit('staggers', { at: p.pos, who: p, loud: 0.4, cause });
+  if (p.dead || p.falling || p.sinking || p.aboard) return null; const e = w.emit('staggers', { at: p.pos, who: p, loud: 0.4, cause, knocks: hard && cause?.kind !== 'wreck' });
   if (p.onStairs) { p.tumble(e); return e; } p.trapped = null; p.leave(); p.downCause = e; p.falling = p.staggering = true; (w.movers ??= []).push({ kind: 'stagger', p, dir: level(dir), left: far, speed: hard ? 5 : 2.6, hard, by, cause: e, age: 0 }); return e;
 }
 
@@ -223,7 +223,7 @@ function bowl(w, dt) {
     if (!t.def.round || t.gone || t.fixed || t.body.isSleeping()) continue; let v = t.body.linvel(), s = Math.hypot(v.x, v.z); if (s < 0.05) continue; if (t.def.round === 'x') { t.spun = (t.spun ?? 0) + v.z / t.half.y * dt; if (Math.abs(v.x) > 0.05) t.body.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z }, true); } else t.spun = (t.spun ?? 0) + s * 0.5 * dt;
     if (t.curl && s > 0.6) { const c = Math.cos(t.curl * dt), n = Math.sin(t.curl * dt); v = { x: v.x * c + v.z * n, y: v.y, z: v.z * c - v.x * n }; t.body.setLinvel(v, true); }
     const r = w.roomAt(t.pos); if (r && passes(w, t.room, r, t.pos)) t.room = r; else { const b = within(t.room, t.pos, 0.05); t.body.setTranslation({ x: b.x, y: t.pos.y, z: b.z }, true); t.body.setLinvel({ x: -v.x * 0.2, y: 0, z: -v.z * 0.2 }, true); if (s > 1.5) w.emit('crash', { thing: t, loud: 0.5, cause: t.cause }); continue; }
-    if (s < 1.5) continue; for (const p of w.people) { if (p.dead || p.falling || p.sinking || p.pos.y > t.pos.y + 0.5 || t.gap({ x: p.pos.x, y: t.pos.y, z: p.pos.z }) > 0.2) continue; const energy = 0.5 * t.def.mass * s * s; if (energy >= 350 || p.down > 0) { p.hurt({ energy, how: 'crushed', thing: t, cause: t.cause }); continue; } if (p.again(t, energy)) continue; const e = w.emit('swept', { thing: t, who: p, at: p.pos, loud: 0.6, cause: t.cause }); if (s > 4.2 && iceAt(w, p.pos)) p.die('cracked their head', e, t); else shove(w, p, v, 1.6, e, s > 3.5, t); }
+    if (s < 1.5) continue; for (const p of w.people) { if (p.dead || p.falling || p.sinking || p.pos.y > t.pos.y + 0.5 || t.gap({ x: p.pos.x, y: t.pos.y, z: p.pos.z }) > 0.2) continue; const energy = 0.5 * t.def.mass * s * s; if (energy >= 350 || p.down > 0) { p.hurt({ energy, how: 'crushed', thing: t, cause: t.cause }); continue; } if (p.again(t, energy)) continue; const e = w.emit('swept', { thing: t, who: p, at: p.pos, loud: 0.6, cause: t.cause, knocks: true }); if (s > 4.2 && iceAt(w, p.pos)) p.die('cracked their head', e, t); else shove(w, p, v, 1.6, e, s > 3.5, t); }
   }
 }
 

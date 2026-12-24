@@ -122,5 +122,6 @@ export const ideas = [
   { id: 'lets-go', act: 'send a smoker to sleep, or knock them down', expect: 'they drop the cigar, and it goes on burning beside them' },
   { id: 'on-the-spot', act: 'put oil or ice under a dancer, a runner on the treadmill or somebody in the belt machine', expect: 'their feet go, and a running belt throws them off' },
   { id: 'pepper', act: 'break the pepper mill or the spice rack beside somebody', expect: 'everybody close by sneezes, and a sneeze is a start like any other' },
-  { id: 'cleaners', act: 'spill something where no cleaner is looking, or draw the cleaner away first', expect: 'it stays until a cleaner sees it or is told of it; whoever slips on it and gets up again shouts for one' }
+  { id: 'cleaners', act: 'spill something where no cleaner is looking, or draw the cleaner away first', expect: 'it stays until a cleaner sees it or is told of it; whoever slips on it and gets up again shouts for one' },
+  { id: 'switched-back', act: 'blow the fuse and wait at the live water for the engineer to switch it on again', expect: 'the first time it is live again; when it blows at once, he pulls the plug on what blew it before he tries once more' }
 ];

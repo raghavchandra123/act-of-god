@@ -8,8 +8,6 @@ import { grievance, summons } from '../src/sim/quarrel.js';
 import { zoneOf } from '../src/play/body.js';
 import { touch } from '../src/play/describe.js';
 import { SLIPS } from '../src/play/sound/shared.js';
-import { HELD } from '../src/sim/worn.js';
-import { WEAPONS } from '../src/actors/props.js';
 import { THINGS } from '../src/sim/things.js';
 import { pickUp } from '../src/sim/habits-backrooms.js';
 import { at, gadget, story, who } from './bench.js';
@@ -26,15 +24,15 @@ const scene = (type, { hate = -0.6, far = 6, more } = {}) => {
 const says = (w, a) => summons(w, { ...a.pos, y: a.pos.y + 1.2 });
 
 test('a rival who hates the target takes the blade beside him and stabs them, and the claim calls him guilty', () => {
-  for (const [type, part] of [['carving_station', 'knife'], ['knife_block', 'knives'], ['crossed_swords', 'blades'], ['shaving_stand', 'razor']]) {
+  for (const [type, part, name] of [['carving_station', 'knife', 'knife'], ['knife_block', 'knives', 'knife'], ['crossed_swords', 'blades', 'sword'], ['shaving_stand', 'razor', 'razor']]) {
     const { w, a, b, t, letter } = scene(type), s = says(w, a); assert.ok(s?.who === a && s.blames === b, type); assert.equal(s.push?.kind, 'blade', type); assert.ok(s.arms.thing === t); assert.equal(s.arms.part, part); letter(); w.run(0.1); assert.ok(a.wields?.thing === t, type); assert.equal(a.wields.kind, 'blade'); assert.equal(a.wields.part, part); assert.ok(a.wields.on === b);
-    assert.ok(until(w, 12, () => b.dead), `${type}: ${w.events.map(e => e.kind)}`); assert.equal(b.dead.how, 'stabbed'); const hit = told(w, 'stabs'); assert.ok(hit.who === a && hit.with === b && hit.thing === t); assert.equal(hit.part, part); assert.ok(hit.time - told(w, 'argument').time >= 1.15, 'he can be seen to wind up'); assert.ok(t.parts[part].broken); assert.ok(!told(w, 'shove'));
+    assert.ok(until(w, 12, () => b.dead), `${type}: ${w.events.map(e => e.kind)}`); assert.equal(b.dead.how, 'stabbed'); const hit = told(w, 'stabs'); assert.ok(hit.who === a && hit.with === b); assert.equal(hit.thing.type, name); const took = told(w, 'takes_weapon'); assert.ok(took.thing === t && w.web(hit).includes(took)); assert.equal(took.part, part); assert.ok(hit.time - told(w, 'argument').time >= 1.15, 'he can be seen to wind up'); assert.equal(t.parts[part].left, (t.def.sets?.[part] ?? 1) - 1); assert.equal(t.parts[part].broken, !t.parts[part].left); assert.ok(!told(w, 'shove'));
     assert.ok(inspect(w, b).evidence.some(e => e.text === 'Ada Quill has some explaining to do.'), type); assert.match(story(w, b), /Ada Quill/); w.run(1); assert.equal(a.wields, null); assert.ok(told(w, 'drops_weapon'));
   }
 });
 test('a heavy loose thing knocks them down, and they get up again', () => {
   for (const type of ['champagne_bottle', 'candelabra', 'back_bar']) {
-    const { w, a, b, t, letter } = scene(type), s = says(w, a); assert.ok(s, type); assert.equal(s.arms?.kind, 'heavy', type); assert.equal(s.push?.kind, null, type); letter(); assert.ok(until(w, 12, () => told(w, 'clubs')), `${type}: ${w.events.map(e => e.kind)}`); assert.ok(!b.dead); w.run(1.6); assert.ok(b.down > 4); assert.ok(told(w, 'clubs').thing === t); w.run(12); assert.ok(!b.dead && b.able, type);
+    const { w, a, b, t, letter } = scene(type), s = says(w, a); assert.ok(s, type); assert.equal(s.arms?.kind, 'heavy', type); assert.equal(s.push?.kind, null, type); letter(); assert.ok(until(w, 12, () => told(w, 'clubs')), `${type}: ${w.events.map(e => e.kind)}`); assert.ok(!b.dead); w.run(1.6); assert.ok(b.down > 4); assert.ok(type === 'back_bar' ? told(w, 'clubs').thing.type === 'bottle' : told(w, 'clubs').thing === t); w.run(12); assert.ok(!b.dead && b.able, type);
   }
 });
 test('a heavy blow kills on a bad fall, and the sign says so before', () => {
@@ -113,7 +111,7 @@ test('beaten against a loose railing they go over it, and the claim blames the o
 });
 test('the player can spoil it on the way: the knife is gone before he gets there, or shot out of his hand', () => {
   const g = far('carving_station', [-5, 0, 2]); g.letter(); g.w.run(0.4); g.w.breakPart(g.t, g.t.parts.knife, { dir: { x: 1, y: 0, z: 0 }, how: 'shot' }); assert.ok(until(g.w, 20, () => told(g.w, 'argument'))); g.w.run(4); assert.ok(!told(g.w, 'takes_weapon') && !told(g.w, 'stabs')); assert.ok(!g.b.dead);
-  const k = far('carving_station', [-5, 0, 2]); k.letter(); assert.ok(until(k.w, 8, () => k.a.wields?.held)); const e = k.w.shootPerson(k.a, 'knife'); k.w.run(0.1); assert.ok(!k.a.dead); assert.equal(k.a.wields, null); assert.ok(k.w.chain(told(k.w, 'drops_weapon')).includes(e)); assert.ok(until(k.w, 20, () => told(k.w, 'argument'))); k.w.run(4); assert.ok(!told(k.w, 'stabs')); assert.equal(k.w.events.filter(e => e.kind === 'takes_weapon').length, 1); assert.ok(!k.b.dead);
+  const k = far('carving_station', [-5, 0, 2]); k.letter(); assert.ok(until(k.w, 8, () => k.a.wields?.held)); const e = k.w.shoot(k.a.wields.thing, 'blade', { x: 0, y: 0, z: -1 }); k.w.run(0.1); assert.ok(!k.a.dead); assert.equal(k.a.wields, null); assert.ok(k.w.chain(told(k.w, 'drops_weapon')).includes(e)); assert.ok(until(k.w, 20, () => told(k.w, 'argument'))); k.w.run(4); assert.ok(!told(k.w, 'stabs')); assert.equal(k.w.events.filter(e => e.kind === 'takes_weapon').length, 1); assert.ok(!k.b.dead);
   const c = scene('candelabra', { far: 12 }); c.letter(); assert.ok(until(c.w, 3, () => c.a.wields?.held && c.a.path.length)); c.w.shoot(c.t, Object.keys(c.t.parts)[0]); c.w.run(0.1); assert.equal(c.a.wields, null); assert.ok(!c.t.carrier); c.w.run(12); assert.ok(!told(c.w, 'clubs'));
 });
 test('a lamp comes out of the wall when he takes it, and what falls from his hand shocks nobody', () => {
@@ -126,7 +124,7 @@ test('whatever has a cable has no power in somebody\'s hands, whoever carries it
 });
 test('a weapon in the hand can be aimed at, is named, and is more than a hand of the body', () => {
   const k = far('carving_station', [-5, 0, 2]), h = { person: k.a, zone: 'hand', what: null }; assert.equal(zoneOf(h), 'body'); k.letter(); assert.ok(until(k.w, 8, () => k.a.wields?.held)); assert.equal(zoneOf(h), 'hand'); assert.match(touch(h), /^Knife in hand/); k.w.shootPerson(k.a, zoneOf(h)); assert.ok(!k.a.dead); assert.equal(k.a.wields, null); assert.equal(zoneOf(h), 'body');
-  const c = scene('candelabra', { far: 12 }); c.letter(); assert.ok(until(c.w, 3, () => c.a.wields?.held)); assert.match(touch({ person: c.a, zone: 'hand', what: null }), /^Candelabra in hand/); for (const what of WEAPONS) { assert.ok(HELD.includes(what), what); assert.ok(SLIPS[what], what); }
+  const c = scene('candelabra', { far: 12 }); c.letter(); assert.ok(until(c.w, 3, () => c.a.wields?.held)); assert.match(touch({ person: c.a, zone: 'hand', what: null }), /^Candelabra in hand/); for (const type of ['knife', 'sword', 'razor', 'bottle']) { assert.ok(THINGS[type], type); assert.ok(SLIPS[type], type); }
 });
 test('whoever sees the blade coming runs if they are nervous and freezes if they are not; behind their back they do neither, and the sign knows', () => {
   const run = (nervous, yaw) => { const g = far('carving_station', [-5, 0, 2], { more: (w, a, b) => { b.traits.nervous = nervous; b.yaw = yaw; } }), s = says(g.w, g.a); g.letter(); assert.ok(until(g.w, 8, () => g.a.wields?.held)); until(g.w, 5, () => g.b.fleeing || g.b.dead || told(g.w, 'startled')); return { ...g, s }; }, toward = -Math.PI / 2;
@@ -138,7 +136,7 @@ test('every step has its words and its sound', () => {
   const ada = { name: 'Ada Quill' }, bo = { name: 'Bo Drax' }, thing = type => ({ type, id: 1, def: {} }), e = (kind, type, part = null) => ({ kind, who: ada, with: bo, thing: thing(type), part, armed: part && part !== 'bottles' ? 'blade' : 'heavy' });
   for (const [event, past, now] of [
     [e('takes_weapon', 'carving_station', 'knife'), 'Ada Quill took a knife from the carving station.', 'Ada Quill has taken a knife from the carving station.'], [e('takes_weapon', 'candelabra'), 'Ada Quill picked up the candelabra.', 'Ada Quill has picked up the candelabra.'],
-    [e('stabs', 'crossed_swords', 'blades'), 'Ada Quill went for Bo Drax with a sword.', 'Ada Quill has gone for Bo Drax with a sword.'], [e('clubs', 'back_bar', 'bottles'), 'Ada Quill hit Bo Drax with a bottle.', 'Ada Quill has hit Bo Drax with a bottle.'], [e('drops_weapon', 'candelabra'), 'Ada Quill let go of the candelabra.', 'Ada Quill has let go of the candelabra.']
+    [e('stabs', 'sword'), 'Ada Quill went for Bo Drax with a sword.', 'Ada Quill has gone for Bo Drax with a sword.'], [e('clubs', 'bottle'), 'Ada Quill hit Bo Drax with a bottle.', 'Ada Quill has hit Bo Drax with a bottle.'], [e('drops_weapon', 'candelabra'), 'Ada Quill let go of the candelabra.', 'Ada Quill has let go of the candelabra.']
   ]) { assert.equal(say(event), past); assert.equal(sayLive(event), now); }
   for (const kind of ['takes_weapon', 'stabs', 'clubs', 'drops_weapon']) assert.ok(HEARD[kind], kind);
 });
@@ -158,4 +156,9 @@ test('shot out of somebody\'s hand, a thing is still the fault of whoever held i
   for (const mine of [true, false]) {
     let c; const { w, a, t, letter } = scene('desk_lamp', { far: 14, more: w => { c = who(w, -2, 5, { name: 'Cy Vane', role: 'guest' }); c.idle = 60; const d = who(w, -4.6, 1.2, { name: 'Di Moss', role: 'guest' }); d.idle = 60; } }); t.owner = mine ? a : c; letter(); assert.ok(until(w, 8, () => a.wields?.held)); const said = grievance(w, t, Object.keys(t.parts)[0]); if (mine) assert.equal(said, null); else assert.ok(said.blames === a, said.blames?.name); w.physics.free();
   }
+});
+test('whoever loses the weapon fetches the next one in reach, never the one just lost, and goes on without if there is none', () => {
+  const two = (more = () => {}) => { let n; const s = scene('candelabra', { far: 12, more: (w, a, b) => { n = w.add('champagne_bottle', at(-1, 0.8, 0)); const d = w.add('writing_desk', at(-1, 0, 0)); n.body.setTranslation({ x: -1, y: d.pos.y + d.half.y + n.half.y, z: d.half.z - n.half.z }, true); more(w, a, b); } }); s.letter(); assert.ok(until(s.w, 4, () => s.a.wields?.held && s.a.path.length)); assert.ok(s.a.wields.thing === s.t); s.w.shoot(s.t, Object.keys(s.t.parts)[0]); s.w.run(0.1); assert.equal(s.a.wields, null); return { ...s, n }; };
+  const g = two(); assert.ok(until(g.w, 1, () => g.a.fury?.arms?.thing === g.n), 'the sign knows the next one'); assert.ok(until(g.w, 8, () => g.a.wields?.thing === g.n)); assert.ok(until(g.w, 12, () => told(g.w, 'clubs')), `${g.w.events.map(e => e.kind)}`); assert.ok(told(g.w, 'clubs').thing === g.n); g.w.physics.free();
+  const o = two(); assert.ok(until(o.w, 8, () => o.a.wields?.held)); o.w.shoot(o.n, Object.keys(o.n.parts)[0]); o.w.run(12); assert.equal(o.w.events.filter(e => e.kind === 'takes_weapon').length, 2); assert.ok(!told(o.w, 'clubs')); assert.ok(told(o.w, 'argument') && told(o.w, 'shove'), `${o.w.events.map(e => e.kind)}`); o.w.physics.free();
 });

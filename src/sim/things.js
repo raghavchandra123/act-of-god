@@ -6,8 +6,8 @@ const T = (area, size, mass, mount, parts, draws, more = {}) => ({ area, size, m
 const mains = (watts, more = {}) => ({ watts, on: true, heat: 0, ...more });
 
 export const where = room => `${/terrace|balcony|lake/i.test(room.name) ? 'on' : 'in'} the ${room.name.toLowerCase()}`;
-const PIECES = { knife: 'a knife', knives: 'a knife', blades: 'a sword', razor: 'a razor', bottles: 'a bottle' };
-export const armed = e => PIECES[e.part] ?? `the ${words(e.thing.type)}`;
+const PIECES = { knife: 'a knife', knives: 'a knife', sword: 'a sword', blades: 'a sword', razor: 'a razor', bottle: 'a bottle', bottles: 'a bottle' };
+export const armed = e => PIECES[e.part] ?? PIECES[e.thing.type] ?? `the ${words(e.thing.type)}`;
 export const words = s => s.replaceAll('_', ' ').replace(/christmas|foucault/, s => s[0].toUpperCase() + s.slice(1));
 
 export const THINGS = {
@@ -16,7 +16,7 @@ export const THINGS = {
   grandfather_clock: T('hall', [0.6, 2.3, 0.4], 95, 'floor', [P('left foot', 'wood', 'support'), P('right foot', 'wood', 'support'), P('case', 'wood'), P('face', 'glass', 'shatter'), P('pendulum', 'brass', 'chime')], ['look', 'repair'], { noise: 'chime' }),
   suit_of_armour: T('hall', [0.8, 2.0, 0.6], 60, 'floor', [P('helmet', 'steel', 'loose'), P('glove', 'steel', 'grip'), P('stand', 'wood', 'support'), P('breastplate', 'steel')], ['admire', 'clean'], { grips: 'halberd' }),
   halberd: T('hall', [0.3, 2.1, 0.08], 4, 'held', [P('blade', 'steel', 'blade'), P('shaft', 'wood')], ['admire', 'repair'], { sharp: true }),
-  crossed_swords: T('hall', [1.0, 1.0, 0.1], 5, 'wall', [P('hook', 'steel', 'support'), P('blades', 'steel', 'blade')], ['admire', 'repair'], { sharp: true }),
+  crossed_swords: T('hall', [1.0, 1.0, 0.1], 5, 'wall', [P('hook', 'steel', 'support'), P('blades', 'steel', 'blade')], ['admire', 'repair'], { sharp: true, sets: { blades: 2 } }),
   stag_head: T('hall', [1.0, 1.1, 0.8], 22, 'wall', [P('mount', 'wood', 'support'), P('antlers', 'wood', 'blade'), P('hide', 'fur')], ['admire', 'fear'], { sharp: true }),
   stuffed_bear: T('hall', [1.1, 2.3, 1.0], 140, 'floor', [P('plinth bolt', 'steel', 'support'), P('hide', 'fur'), P('claws', 'wood', 'blade')], ['admire', 'fear'], { startling: true }),
   oil_painting: T('hall', [1.4, 1.0, 0.08], 14, 'wall', [P('wire', 'wire', 'support'), P('frame', 'wood'), P('canvas', 'fabric')], ['admire', 'repair'], { hides: true }),
@@ -79,7 +79,7 @@ export const THINGS = {
   deep_fryer: T('kitchen', [0.6, 1.0, 0.7], 40, 'floor', [P('vat', 'steel', 'support'), P('tap', 'brass', 'valve'), P('thermostat', 'plastic', 'switch')], ['cook', 'clean'], { power: mains(3000, { heat: 190 }), holds: { open: true, fluid: 'oil', litres: 16, temp: 180 } }),
   stock_pot: T('kitchen', [0.5, 0.5, 0.5], 26, 'table', [P('pot', 'steel', 'support'), P('handle', 'steel', 'grip')], ['cook', 'eat'], { dish: true, holds: { open: true, fluid: 'water', litres: 20, temp: 98 } }),
   hanging_pans: T('kitchen', [1.8, 0.7, 0.5], 24, 'ceiling', [P('rail', 'steel', 'support'), P('pans', 'steel', 'chime')], ['cook', 'use'], { noise: 'clatter' }),
-  knife_block: T('kitchen', [0.2, 0.35, 0.2], 3, 'table', [P('block', 'wood', 'support'), P('knives', 'steel', 'blade')], ['cook', 'carry'], { sharp: true }),
+  knife_block: T('kitchen', [0.2, 0.35, 0.2], 3, 'table', [P('block', 'wood', 'support'), P('knives', 'steel', 'blade')], ['cook', 'carry'], { sharp: true, sets: { knives: 4 } }),
   flour_sacks: T('kitchen', [0.8, 0.9, 0.6], 75, 'floor', [P('top sack', 'fabric', 'vessel'), P('bottom sack', 'fabric', 'support')], ['cook', 'carry'], { holds: { fluid: 'flour', litres: 60 } }),
   meat_slicer: T('kitchen', [0.5, 0.5, 0.6], 25, 'table', [P('switch', 'plastic', 'switch'), P('blade', 'steel', 'blade')], ['cook', 'clean'], { sharp: true, power: mains(400, { on: false }), grabs: true }),
   stand_mixer: T('kitchen', [0.6, 1.2, 0.7], 110, 'floor', [P('guard', 'steel', 'loose'), P('hook', 'steel', 'grab'), P('switch', 'plastic', 'switch')], ['cook', 'clean'], { power: mains(1200, { on: false }), grabs: true }),
@@ -92,7 +92,7 @@ export const THINGS = {
   fire_blanket: T('kitchen', [0.4, 0.4, 0.08], 2, 'wall', [P('hook', 'steel', 'support'), P('blanket', 'fabric')], ['use', 'repair'], { drapes: true }),
   fire_extinguisher: T('kitchen', [0.18, 0.6, 0.18], 9, 'wall', [P('bracket', 'steel', 'support'), P('tank', 'steel', 'pressure'), P('nozzle', 'rubber', 'valve')], ['use', 'repair'], { launches: 'itself', holds: { fluid: 'powder', litres: 9 } }),
 
-  back_bar: T('bar', [3.6, 2.4, 0.5], 220, 'wall', [P('shelf bracket', 'steel', 'support'), P('bottles', 'glass', 'vessel'), P('mirror', 'glass', 'shatter')], ['drink', 'admire'], { holds: { fluid: 'spirits', litres: 24 } }),
+  back_bar: T('bar', [3.6, 2.4, 0.5], 220, 'wall', [P('shelf bracket', 'steel', 'support'), P('bottles', 'glass', 'vessel'), P('mirror', 'glass', 'shatter')], ['drink', 'admire'], { sets: { bottles: 57 }, holds: { fluid: 'spirits', litres: 24 } }),
   bar_counter: T('bar', [4, 1.1, 0.8], 300, 'fixed', [P('top', 'wood'), P('foot rail', 'brass', 'chime'), P('beer pipe', 'steel', 'valve')], ['drink', 'lean'], { supports: true, holds: { fluid: 'wine', litres: 30 } }),
   bar_stool: T('bar', [0.4, 0.8, 0.4], 9, 'floor', [P('leg', 'steel', 'support'), P('seat', 'leather')], ['sit', 'carry'], { seats: true, trips: true }),
   absinthe_drip: T('bar', [0.3, 0.5, 0.3], 3, 'table', [P('tap', 'brass', 'valve'), P('jar', 'crystal', 'vessel'), P('sugar flame', 'wax', 'flame')], ['drink', 'light'], { flame: true, holds: { fluid: 'spirits', litres: 2 } }),
@@ -179,5 +179,9 @@ export const THINGS = {
   ...PUBLIC_THINGS,
   ...BACKROOMS,
   ...OUTSIDE,
-  piano_stool: T('hall', [0.36, 0.46, 0.36], 5, 'floor', [P('leg', 'wood', 'support'), P('seat', 'leather')], ['repair'], { seats: true, spawned: true, belongs: true })
+  piano_stool: T('hall', [0.36, 0.46, 0.36], 5, 'floor', [P('leg', 'wood', 'support'), P('seat', 'leather')], ['repair'], { seats: true, spawned: true, belongs: true }),
+  knife: T('spawned', [0.03, 0.022, 0.32], 0.25, 'table', [P('blade', 'steel', 'blade')], ['fear'], { sharp: true, spawned: true, belongs: true }),
+  sword: T('spawned', [0.19, 0.042, 1.031], 1.1, 'table', [P('blade', 'steel', 'blade')], ['fear'], { sharp: true, spawned: true, belongs: true }),
+  razor: T('spawned', [0.023, 0.014, 0.21], 0.1, 'table', [P('blade', 'steel', 'blade')], ['fear'], { sharp: true, spawned: true, belongs: true }),
+  bottle: T('spawned', [0.077, 0.317, 0.077], 1.2, 'table', [P('glass', 'glass', 'shatter')], ['drink'], { spawned: true, belongs: true })
 };

@@ -8,7 +8,7 @@ import { body, chest } from './seats.js';
 import { climb, flightAt } from './nav.js';
 import { soak } from './fields.js';
 import { takes } from './habits-public.js';
-import { storms } from './quarrel.js';
+import { drop, storms } from './quarrel.js';
 import { WIDEST, bent, swung } from './swing.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -33,7 +33,7 @@ export const GADGETS = {
 const TOUCH = 0.2, BRAKE = 1.5;
 const no = why => ({ ok: false, why });
 const BITES = new Set(['glass', 'plate', 'canape']), bite = h => (h.who?.able && (BITES.has(h.what) || BITES.has(holding(h.who)?.what)) ? h.who : null);
-const loose = t => !!t && !t.gone && (!t.fixed || t.supports().length && t.def.mount !== 'fixed' && !t.def.guards_drop);
+const wielded = t => t.carrier?.wields?.thing === t, loose = t => !!t && !t.gone && (!t.fixed || wielded(t) || t.supports().length && t.def.mount !== 'fixed' && !t.def.guards_drop);
 const SHEETS = new Set(['cloth', 'canopy', 'blanket', 'linen', 'scarf', 'flag']), rug = t => !!t && !t.gone && t.def.mount === 'floor' && t.half.y < 0.06 && Object.values(t.parts).some(p => p.material === 'fabric');
 const sheet = (t, part) => { const p = t && !t.gone && t.parts[part]; return p && !p.broken && SHEETS.has(part) && p.material === 'fabric' && !cloth(t) && t.def.mass > 10 ? p : null; };
 const underfoot = (w, p) => { const l = flightAt(w.links, p); return l ? climb(l, p.z) : w.roomAt(p)?.min.y; };
@@ -86,7 +86,7 @@ export function swings(w, t, hit) {
 }
 function swing(w, t, s, cause) {
   const e = (t.cause = w.emit('swings', { thing: t, loud: 0.2, cause })); if (t.joint) return w.push(t, s.d, shove(t), e); w.jolt(t, s.d, shove(t), e, WIDEST); const m = w.swaying.get(t); if (!m || t.def.mount !== 'ceiling') return; m.by = e; const met = new Set();
-  const sweep = () => { if (w.swaying.get(t) !== m || m.by !== e || bent(m, w.time).left < SPENT) return; for (const p of touched(w, t)) if (!met.has(p)) { met.add(p); p.trip(w.emit('swings_into', { thing: t, who: p, at: { ...p.pos }, loud: 0.5, cause: e }), { shoved: true }); } w.after(0, sweep); }; w.after(0, sweep);
+  const sweep = () => { if (w.swaying.get(t) !== m || m.by !== e || bent(m, w.time).left < SPENT) return; for (const p of touched(w, t)) if (!met.has(p)) { met.add(p); p.trip(w.emit('swings_into', { thing: t, who: p, at: { ...p.pos }, loud: 0.5, cause: e, knocks: true }), { shoved: true }); } w.after(0, sweep); }; w.after(0, sweep);
 }
 
 export function check(w, id, hit) {
@@ -179,7 +179,7 @@ function whip(w, t, to, cause) {
 }
 
 function drag(w, t, to, cause) {
-  const e = w.emit('dragged', { thing: t, loud: 0.45, cause }); for (const s of t.supports()) if (t.fixed) w.breakPart(t, s, { dir: { x: to.x - t.pos.x || 0.01, y: 0, z: to.z - t.pos.z || 0.01 }, cause: e, how: 'strain' });
+  const e = w.emit('dragged', { thing: t, loud: 0.45, cause }); if (wielded(t)) drop(w, t.carrier, e); for (const s of t.supports()) if (t.fixed) w.breakPart(t, s, { dir: { x: to.x - t.pos.x || 0.01, y: 0, z: to.z - t.pos.z || 0.01 }, cause: e, how: 'strain' });
   if (t.fixed) w.release(t, e); if (t.joint) w.release(t, e); w.line = { thing: t, to: { ...to }, until: w.time + 1.6 }; t.cause = e; const o = basin(w, t, to); if (!t.within) haul(w, t, to, o, e); else if (o === t.within) dunk(w, t, o, to, e); else fish(w, t, to, () => haul(w, t, to, o, e)); return e;
 }
 
