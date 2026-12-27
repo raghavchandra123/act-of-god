@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { covers, dangers } from '../sim/dangers.js';
-import { LESSONS, lost, roles } from '../sim/lessons.js';
+import { LESSONS, lost, roles, soaked } from '../sim/lessons.js';
 import { words } from '../sim/things.js';
 import { glyph } from './glyphs.js';
 import { Glow } from './glow.js';
 import { Sprites } from './marks.js';
 import { place } from './plan.js';
 
-const CHALK = new THREE.Color('#f4f7fb'), LOOK = 1, GLANCE = 7, NEAR = 0.2, ASK = 0.25, SAID = 1.9, GREETING = 7, STUCK = 8, EDGE = 0.8;
+const CHALK = new THREE.Color('#f4f7fb'), LOOK = 1, GLANCE = 7, NEAR = 0.2, ASK = 0.25, SAID = 1.9, GREETING = 7, STUCK = 8, EDGE = 0.8, REEL = 4;
 const press = (key, say, more) => ({ keys: [key], say, ...more }), click = (say, more) => ({ pic: 'mouse_left', keys: ['Click'], say, ...more });
-const shot = role => c => c.world.events.some(e => e.kind === 'shot' && e.thing === c.roles[role].thing && e.part === c.roles[role].part), dead = c => !!c.target.dead, used = c => c.world.events.some(e => e.kind === 'gadget');
+const shot = (role, part = c => c.roles[role].part) => c => c.world.events.some(e => e.kind === 'shot' && e.thing === c.roles[role].thing && [e.part, null].includes(part(c))), dead = c => !!c.target.dead, reeling = c => dead(c) || c.world.events.some(e => e.kind === 'gadget' && e.gadget === 'winch' && c.world.time - e.time < REEL);
 const scope = { pic: 'mouse_right', keys: ['Right click'], say: 'Look closer.', live: true, done: c => c.scoped };
 
 export const STEPS = {
@@ -22,10 +22,10 @@ export const STEPS = {
     click('Shoot the wall. People come to look.', { point: 'wall', live: true, done: c => c.called || c.under || dead(c) }), press('Hold F', 'Here they come.', { live: true, done: c => c.under || dead(c) }), press('Space', 'Under it. Stop time.', { done: c => c.mode === 'still' || dead(c) }), click('Now drop it.', { hint: 'hang', done: dead })
   ],
   chain: [
-    click('One thing sets off the next. Spill the champagne.', { hint: 'first', done: c => shot('first')(c) || dead(c) }), click('Wet floor. Now the heat lamp.', { hint: 'second', done: c => shot('second')(c) || dead(c) })
+    click('One thing sets off the next. Spill the champagne.', { hint: 'first', done: c => shot('first', () => null)(c) || soaked(c.world) || dead(c) }), click('Wet floor. Now the heat lamp.', { hint: 'second', done: c => shot('second')(c) || dead(c) })
   ],
   tools: [
-    press('1', 'The winch leaves no hole.', { live: true, done: c => c.tool === 'winch' || used(c) }), click(c => `Hook the ${name(c.roles.pull)}.`, { hint: 'pull', live: true, done: c => c.hooked || used(c) }), click('Pull it into them.', { hint: 'to', done: used })
+    press('1', 'The winch leaves no hole.', { live: true, done: c => c.tool === 'winch' || reeling(c) }), click(c => `Hook the ${name(c.roles.pull)}.`, { hint: 'pull', live: true, done: c => c.hooked || reeling(c) }), click('Pull it into them.', { hint: 'to', live: true, done: reeling })
   ],
   free: [{ say: 'Your turn. Anything goes.', done: c => c.waited > GREETING }]
 };
