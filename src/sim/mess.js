@@ -16,7 +16,7 @@ export function spots(w, p, { at, room, puddle }) {
 }
 export const lies = (w, j) => j.role !== 'cleaner' || !j.cause.puddle || w.puddles.includes(j.cause.puddle);
 const long = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z), open = (j, p) => j.role === 'cleaner' && !j.done && !j.who && j.knows.has(p) && !j.tried.has(p);
-export const takes = (w, j, p) => j.role !== 'cleaner' || !p.lure && open(j, p) && !w.crowd.jobs.some(o => o !== j && open(o, p) && long(o.at, p.pos) < long(j.at, p.pos));
+export const takes = (w, j, p) => !p.sleepwalks && (j.role !== 'cleaner' || !p.lure && open(j, p) && !w.crowd.jobs.some(o => o !== j && open(o, p) && long(o.at, p.pos) < long(j.at, p.pos)));
 
 // Whoever is hurt or frightened away comes back to it. Whoever is turned away again and again leaves it to others.
 export function letGo(j) { const p = j.who; p.job = j.who = null; j.busy = 0; j.begun = false; if (p.able && !p.fleeing && (j.failed = (j.failed ?? 0) + 1) > 2) j.tried.add(p); }

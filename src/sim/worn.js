@@ -18,6 +18,9 @@ export function graze(w, p, zone, cause) {
 const back = q => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w }), upright = yaw => ({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }), stance = on => (on.body ? on.body.rotation() : upright(on.yaw));
 function turn(q, v) { const x = 2 * (q.y * v.z - q.z * v.y), y = 2 * (q.z * v.x - q.x * v.z), z = 2 * (q.x * v.y - q.y * v.x); return { x: v.x + q.w * x + q.y * z - q.z * y, y: v.y + q.w * y + q.z * x - q.x * z, z: v.z + q.w * z + q.x * y - q.y * x }; }
 
+// Where a spot on something is by now, wherever that has gone or turned since.
+export function stuck(on, at) { const c = on.pos, off = turn(back(stance(on)), { x: at.x - c.x, y: at.y - c.y, z: at.z - c.z }); return () => { const d = turn(stance(on), off), p = on.pos; return { x: p.x + d.x, y: p.y + d.y, z: p.z + d.z }; }; }
+
 export function douse(w, f, cause = f.cause) { f.left = 0; const p = f.on; if (p?.traits && !p.dead) w.emit('doused', { at: p.pos, room: p.room, who: p, loud: 0.2, cause }); }
 
 function drenched(w, p, f, dt) {
@@ -35,9 +38,9 @@ function cling(w, f, on, from = f.at) {
   }; w.after(0, follow);
 }
 
-export function kindle(w, h) {
-  const f = { at: { ...h.at }, r: 0.75, heat: 270, left: 5, cause: h.event }, p = h.who, a = h.beast; w.embers.push(f);
-  if (p) { f.left = 5.6; f.cause = w.emit('coat_burns', { at: p.pos, room: p.room, who: p, loud: 0.4, cause: h.event }); if (p.able) p.reaction = { kind: 'yelp', left: 1.5 }; cling(w, f, p); }
+export function kindle(w, h, lasts) {
+  const f = { at: { ...h.at }, r: 0.75, heat: 270, left: 5 * lasts, cause: h.event }, p = h.who, a = h.beast; w.embers.push(f);
+  if (p) { f.left = 5.6 * lasts; f.cause = w.emit('coat_burns', { at: p.pos, room: p.room, who: p, loud: 0.4, cause: h.event }); if (p.able) p.reaction = { kind: 'yelp', left: 1.5 }; cling(w, f, p); }
   else if (a && TRAIL[a.kind] && !a.asleep) { f.cause = w.emit('trails', { animal: a.kind, at: a.pos, room: a.room, cause: h.event }); cling(w, f, a, { x: a.pos.x - Math.sin(a.yaw) * TRAIL[a.kind], y: a.pos.y + 0.12, z: a.pos.z - Math.cos(a.yaw) * TRAIL[a.kind] }); }
   else if (h.thing) cling(w, f, h.thing);
 }

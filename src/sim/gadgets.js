@@ -11,6 +11,9 @@ import { takes } from './habits-public.js';
 import { drop, storms } from './quarrel.js';
 import { WIDEST, bent, swung } from './swing.js';
 import { flies, yanked } from './attention.js';
+import { SPECIALS, allowed } from './specials.js';
+import { level } from './upgrades.js';
+import { handy, shrill, smear } from './specials-people.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const GRUDGE = -0.25, FOOD = new Set(['nuts', 'shellfish']);
@@ -41,7 +44,8 @@ const underfoot = (w, p) => { const l = flightAt(w.links, p); return l ? climb(l
 const overhead = (w, a, b) => { const heights = [...Array(11).keys()].map(i => { const at = k => a[k] + (b[k] - a[k]) * i / 10, p = { x: at('x'), y: at('y'), z: at('z') }; return p.y - underfoot(w, p); }).filter(Number.isFinite); return heights.length > 0 && heights.every(h => h > 1.7); };
 const pulls = e => loose(e.thing) || rug(e.thing) || !!sheet(e.thing, e.part) || !!e.who && !e.who.dead;
 const strung = h => !pulls(h) && !pulls(h.to);
-export const reader = (w, at) => { const far = p => { const c = chest(p, 1); return Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z); }; return w.people.filter(p => p.role === 'guest' && !p.target && p.able && far(p) < 1.3).sort((a, b) => far(a) - far(b))[0]; };
+export const beside = (w, at, ok) => { const far = p => { const c = chest(p, 1); return Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z); }; return w.people.filter(p => ok(p) && far(p) < 1.3).sort((a, b) => far(a) - far(b))[0]; };
+export const reader = (w, at) => beside(w, at, p => p.role === 'guest' && !p.target && p.able && !p.sleepwalks);
 
 export const desk = (r, at, pad = 1.2) => ({ x: Math.min(r.max.x - pad, Math.max(r.min.x + pad, at.x)), y: r.min.y, z: Math.min(r.max.z - pad, Math.max(r.min.z + pad, at.z)) });
 export const meets = t => ({ x: t.pos.x + 0.8, y: t.room.min.y, z: t.pos.z });
@@ -53,17 +57,20 @@ export const seizes = t => !!t.def.grabs && !t.def.bathes && t.def.mount !== 'ce
 const BATHING = new Set(['bathe', 'wash', 'relax', 'chill']), HOLDS = 30, FREEZES = 22, COLD = -24;
 const iced = t => t.set?.kind === 'frosted', water = t => !!t && !t.gone && (iced(t) || !t.shut && !t.set) && !!BASINS[t.type] && !!t.fluid.puts_out && t.litres > t.def.holds.litres * 0.15;
 const bathers = (w, t) => (t.def.bathes ? w.people.filter(p => !p.dead && p.using?.thing === t && BATHING.has(p.using.verb)) : []);
+// How far beyond the edge of a puddle a frost shell still reaches it.
+export const chills = w => (level(w, 'frost') > 0 ? 2.7 : 1.8);
 // What a frost shell does to the thing it hits, or to the bath of whoever it hits.
 export function frosts(w, { thing, who }) {
   const u = who?.using, t = thing ?? (u && bathers(w, u.thing).includes(who) ? u.thing : null); if (!t) return { t }; if (t.def.holds?.fluid === 'oil' && t.fluidTemp > 120 && t.litres > 0 && !t.erupted) return { t, does: 'erupts' }; if (water(t) && bathers(w, t).length) return { t, does: 'holds' };
   const v = Object.values(t.parts).find(p => p.role === 'vessel' && !p.broken); if (v && t.litres > 0 && t.litres < 400 && FLUIDS[t.def.holds.fluid].freeze > -10) return { t, does: 'bursts' }; return { t, does: water(t) ? 'covers' : null };
 }
 
+export function thaws(w, t, e, kept = false) { t.set = null; t.jammed = t.shut = false; t.fluidTemp = t.def.holds.temp; return w.emit('thawed', { thing: t, cause: e, kept }); }
 // The ice holds whoever is in the water. It melts after half a minute, which is longer than anybody lasts in it.
-function iceOver(w, t, cause) {
-  const e = (t.set = w.emit('frosted', { thing: t, loud: 0.2, cause })), until = w.time + HOLDS; for (const p of bathers(w, t)) trap(w, p, t, e); t.jammed = t.shut = true;
+function iceOver(w, t, cause, lasts) {
+  const e = (t.set = w.emit('frosted', { thing: t, loud: 0.2, cause })), until = w.time + HOLDS * lasts; for (const p of bathers(w, t)) trap(w, p, t, e); t.jammed = t.shut = true;
   const wait = () => {
-    if (t.set !== e || t.gone) return; if (w.time >= until) { t.set = null; t.jammed = t.shut = false; t.fluidTemp = t.def.holds.temp; return w.emit('thawed', { thing: t, cause: e }); }
+    if (t.set !== e || t.gone) return; if (w.time >= until) return thaws(w, t, e);
     t.fluidTemp = -1; for (const p of w.people) if (!p.dead && p.trapped?.thing === t && p.trapped.t > FREEZES) p.die('frozen', p.trapped.cause, t); w.after(0.25, wait);
   }; wait();
 }
@@ -95,7 +102,7 @@ export function check(w, id, hit) {
   if (id === 'thumb' && !(t && (t.def.power || t.def.alarm || Object.values(t.parts).some(p => ['switch', 'sound', 'clutch'].includes(p.role)) || t.type === 'telephone'))) return no('Nothing there to switch.');
   if (id === 'thumb' && part(t, 'clutch') && t.on) return no('It is already running.');
   if (id === 'thumb' && t.def.power && !t.def.power.source && t.type !== 'telephone' && (t.cut || !w.circuits.get(t.room.circuit).on)) return no('No power in it.');
-  if ((id === 'seasoning' || id === 'nightcap') && !edible(t) && !bite(hit)) return no('Nobody would eat or drink that.');
+  const any = id === 'seasoning' && level(w, id) > 2; if ((id === 'seasoning' || id === 'nightcap') && !edible(t) && !bite(hit) && !(any && handy(t))) return any ? no('Nobody would touch that.') : no('Nobody would eat or drink that.');
   if (id === 'letter' && hit.animal) return no(`The ${hit.animal} cannot read.`);
   if (id === 'letter' && !reader(w, hit.at)) return no('Only a guest would read it.');
   if (id === 'letter' && !w.people.some(p => p.target && !p.dead)) return no('There is nobody left to be angry with.');
@@ -113,8 +120,14 @@ function snuff(w, t, d, cause) {
   const f = Object.values(t.parts).find(p => p.role === 'flame'); if (!t.lit || !f) return; if (!['wax', 'plant', 'wood', 'stone'].includes(f.material)) return ROLES.flame(w, t, f, { dir: d, cause, how: 'gust' }); t.lit = false; return w.emit('flame_out', { thing: t, cause });
 }
 
-const USE = {
-  whistler: (w, h) => w.emit('whistle', { at: h.at, loud: 0.95, cause: h.event }),
+// How far an air shell reaches, for things and for people, and how wide the puddle of an oil shell is: both half as far again from the second step on.
+export const blast = w => { const k = level(w, 'gust') < 2 ? 1 : 1.5; return { things: 2.4 * k, people: 1.9 * k }; };
+export const puddle = w => Math.sqrt(3 * 0.2) * (level(w, 'slick') < 2 ? 1 : 1.5);
+// What seasoning does to whoever gets it: the allergy of the target if it can be fed to them, or else an upset stomach.
+export const powder = (a, e) => ({ def: {}, parts: {}, ...(FOOD.has(a) ? { tainted: a, taintCause: e } : { spiked: e }) });
+
+export const USE = {
+  whistler: (w, h) => w.emit('whistle', { at: h.at, loud: 0.95, cause: h.event, ...shrill(w) }),
   thumb(w, h) {
     const t = h.thing, sw = part(t, 'switch', 'clutch'), sound = part(t, 'sound'), ctx = { cause: h.event, dir: { x: 0.01, y: 0, z: -1 } };
     if (t.type === 'telephone') return w.emit('switched_on', { thing: t, loud: 0.9, cause: h.event }); if (t.def.power?.heat && !t.def.cooks) { t.on = t.runaway = true; return (t.heatCause = w.emit('runaway', { thing: t, loud: 0.1, cause: h.event })); }
@@ -123,27 +136,27 @@ const USE = {
     if (sound) return ROLES.sound(w, t, { ...sound }, ctx); t.on = !t.on; t.surprise = t.on; return w.emit(t.on ? 'switched_on' : 'switched_off', { thing: t, loud: 0.3, cause: h.event });
   },
   frost(w, h) {
-    const { t: hit, does } = frosts(w, h); if (does === 'covers' || does === 'holds') return iceOver(w, hit, h.event); if (does === 'erupts') soak(w, hit, 1, h.event);
-    const near = w.puddles.filter(q => flat(q.at, h.at) < q.r + 1.8 && FLUIDS[q.fluid].freeze > -30); for (const q of near) { q.temp = COLD; (h.event.also ??= []).push(q.cause); q.cause = h.event; q.burning = null; }
+    const { t: hit, does } = frosts(w, h), lasts = h.special ? Infinity : level(w, 'frost') > 1 ? 3 : 1, wide = chills(w) / 1.8; if (does === 'covers' || does === 'holds') return iceOver(w, hit, h.event, lasts); if (does === 'erupts') soak(w, hit, 1, h.event);
+    const near = w.puddles.filter(q => flat(q.at, h.at) < q.r + chills(w) && FLUIDS[q.fluid].freeze > -30); for (const q of near) { q.temp = COLD; q.slow = lasts; (h.event.also ??= []).push(q.cause); q.cause = h.event; q.burning = null; }
     for (const t of w.near(h.at, 1.4)) { t.quench(-25); if (t.burning) { t.burning = null; w.emit('fire_out', { thing: t, cause: h.event }); } snuff(w, t, { x: 0, y: -1, z: 0 }, h.event); const v = Object.values(t.parts).find(p => p.role === 'vessel' && !p.broken); if (v && t.litres > 0 && t.litres < 400 && FLUIDS[t.def.holds.fluid].freeze > -10) w.breakPart(t, v, { dir: { x: 0, y: -1, z: 0 }, cause: h.event, how: 'frost' }); }
     for (const f of w.embers) if (!f.spark && f.left > 0 && Math.hypot(f.at.x - h.at.x, f.at.y - h.at.y, f.at.z - h.at.z) < 1.4) douse(w, f, h.event);
-    if (!near.length && does !== 'erupts') { const q = w.pour('water', 3, h.at, COLD, h.event); if (q) q.temp = COLD; }
+    if (!near.length && does !== 'erupts') { const q = w.pour('water', 3 * wide ** 2, h.at, COLD, h.event); if (q) { q.temp = COLD; q.slow = lasts; } }
   },
-  match: kindle,
-  slick: (w, h) => w.pour('oil', 3, h.at, 15, h.event),
+  match: (w, h) => kindle(w, h, level(w, 'match') > 1 ? 2 : 1),
+  slick(w, h) { const wide = level(w, 'slick') < 2 ? 0 : puddle(w); return w.pour('oil', wide && flightAt(w.links, h.at) ? wide ** 2 / 0.2 : 3, h.at, 15, h.event, undefined, wide); },
   thunder: (w, h) => w.emit('thunderclap', { at: h.at, loud: 2.8, cause: h.event }),
-  page(w, h) { const p = w.people.find(p => p.target && p.able), r = w.roomAt(h.at), [verb] = p && h.thing ? takes(w, p, h.thing) : []; if (!p) return; p.fleeing = null; if (!(verb && p.goUse(h.thing, verb, { why: h.event }))) p.goTo(desk(r, h.at), { why: h.event }); p.idle = 6; p.bring(w.emit('paged', { at: p.pos, who: p, to: r, cause: h.event }), r); },
-  seasoning(w, h) { const a = w.people.find(p => p.target)?.traits.allergy, t = h.thing, p = bite(h); if (p) { const bit = { def: {}, parts: {}, ...(FOOD.has(a) ? { tainted: a, taintCause: h.event } : { spiked: h.event }) }; w.emit('seasoned', { at: p.pos, who: p, cause: h.event }); p.swallow(bit, h.event); return dose(w, p, bit); } t.taintCause = h.event; if (FOOD.has(a)) t.tainted = a; else t.spiked = h.event; w.emit('seasoned', { thing: t, cause: h.event }); },
+  page(w, h, p = w.people.find(p => p.target && p.able && !p.sleepwalks)) { const r = w.roomAt(h.at), [verb] = p && h.thing ? takes(w, p, h.thing) : []; if (!p) return; p.fleeing = null; if (!(verb && p.goUse(h.thing, verb, { why: h.event }))) p.goTo(desk(r, h.at), { why: h.event }); p.idle = 6; p.bring(w.emit('paged', { at: p.pos, who: p, to: r, cause: h.event }), r); },
+  seasoning(w, h) { const a = w.people.find(p => p.target)?.traits.allergy, t = h.thing, p = bite(h); if (p) { const bit = powder(a, h.event); w.emit('seasoned', { at: p.pos, who: p, cause: h.event }); p.swallow(bit, h.event); return dose(w, p, bit); } if (!edible(t)) return smear(w, t, a, h.event); t.taintCause = h.event; if (FOOD.has(a)) t.tainted = a; else t.spiked = h.event; w.emit('seasoned', { thing: t, cause: h.event }); },
   nightcap(w, h) { const p = bite(h); if (p) { w.emit('seasoned', { at: p.pos, who: p, cause: h.event }); return p.swallow({ def: {}, drowsy: h.event }, h.event); } h.thing.drowsy = h.event; w.emit('seasoned', { thing: h.thing, cause: h.event }); },
-  letter(w, h) {
-    const p = reader(w, h.at), t = w.people.find(q => q.target && !q.dead), e = w.emit('letter', { who: p, loud: 0, cause: h.event }); h.event.who = p;
+  letter(w, h, p = reader(w, h.at), t = w.people.find(q => q.target && !q.dead)) {
+    const e = w.emit('letter', { who: p, loud: 0, cause: h.event }); h.event.who = p;
     const talk = () => { p.freeze = 5; p.yaw = Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (t.using) t.using.left = Math.max(t.using.left, 5); else t.freeze = Math.max(t.freeze, 5); p.idle = 1; };
     const seek = tries => { if (t.dead || !p.able) return; p.goTo(meets(t), { why: e, then: () => { if (t.dead) return; if (p.room !== t.room || flat(p.pos, t.pos) > 2.5) return tries ? seek(tries - 1) : undefined; return (p.feelings.get(t) ?? 0) <= GRUDGE ? w.crowd.argue(p, t, e) : talk(); } }); p.idle = 4; }; p.fleeing = null; if (!storms(w, p, t, e)) seek(12);
   },
   gust(w, h) {
-    const d = h.dir ?? { x: 0, y: 0, z: -1 }; w.emit('gust', { at: h.at, loud: 0.5, cause: h.event });
-    for (const t of w.near(h.at, 2.4)) { if (t.def.mount !== 'fixed') snuff(w, t, d, h.event); const s = swings(w, t, { thing: h.thing, at: h.at, dir: d }); if (s) { swing(w, t, s, h.event); continue; } if (t.fixed) continue; if (t.def.mass > 25 && t.half.y > 0.6 && t.def.mass < 260) w.topple(t, d, h.event); else if (t.def.mass <= 60) w.push(t, d, 4.5, h.event, true); }
-    for (const p of w.people) { const c = chest(p, 1); if (p.dead || Math.hypot(c.x - h.at.x, c.y - h.at.y, c.z - h.at.z) >= 1.9) continue; const rail = w.near({ ...p.pos, y: p.pos.y + 0.5 }, 0.9, t => t.def.guards_drop && t.weak)[0]; if (hatOf(p)) hatOff(w, p, h.event); p.trip(w.emit('blown_over', { at: p.pos, who: p, loud: 0.3, cause: h.event })); if (rail) rail.cause = h.event; }
+    const d = h.dir ?? { x: 0, y: 0, z: -1 }, far = blast(w); w.emit('gust', { at: h.at, loud: 0.5, cause: h.event });
+    for (const t of w.near(h.at, far.things)) { if (t.def.mount !== 'fixed') snuff(w, t, d, h.event); const s = swings(w, t, h.to ? { thing: t, at: t.pos, dir: d } : { thing: h.thing, at: h.at, dir: d }); if (s) { swing(w, t, s, h.event); continue; } if (t.fixed) continue; if (t.def.mass > 25 && t.half.y > 0.6 && t.def.mass < 260) w.topple(t, d, h.event); else if (t.def.mass <= 60) w.push(t, d, 4.5, h.event, true); }
+    for (const p of w.people) { const c = chest(p, 1); if (p.dead || Math.hypot(c.x - h.at.x, c.y - h.at.y, c.z - h.at.z) >= far.people) continue; const rail = w.near({ ...p.pos, y: p.pos.y + 0.5 }, 0.9, t => t.def.guards_drop && t.weak)[0]; if (hatOf(p)) hatOff(w, p, h.event); p.trip(w.emit('blown_over', { at: p.pos, who: p, loud: 0.3, cause: h.event }), h.to ? { yaw: Math.atan2(d.x, d.z) } : {}); if (rail) rail.cause = h.event; }
   },
   winch(w, h) { const m = moves(h); return PULL[m.how](w, m, h.event); }
 };
@@ -162,7 +175,7 @@ export const PULL = {
 const reel = (w, end, to, s) => { w.line = { thing: { get pos() { return end(); } }, to: { ...to }, until: w.time + s }; };
 const along = (from, to) => { const x = to.x - from.x, z = to.z - from.z, n = Math.hypot(x, z); return n > 0.1 ? { x: x / n, y: 0, z: z / n } : { x: 0, y: 0, z: 1 }; };
 const above = (t, p) => { const c = t.pos, x = p.x - c.x, z = p.z - c.z, k = Math.cos(t.yaw), s = Math.sin(t.yaw); return Math.abs(x * k - z * s) <= t.half.x && Math.abs(x * s + z * k) <= t.half.z; };
-const laden = (w, t) => [...w.things.values()].filter(o => o !== t && !o.gone && !o.fixed && Math.abs(o.pos.y - o.half.y - t.pos.y - t.half.y) < 0.12 && above(t, o.pos));
+export const laden = (w, t) => [...w.things.values()].filter(o => o !== t && !o.gone && !o.fixed && Math.abs(o.pos.y - o.half.y - t.pos.y - t.half.y) < 0.12 && above(t, o.pos));
 
 function hook(w, p, to, cause) { const u = p.using, e = w.emit('hooked', { at: p.pos, room: p.room, who: p, loud: 0.4, cause }); reel(w, () => chest(p), to, 0.9); p.trip(e); if (u?.thing.def.bathes) p.knock(5, e, null); yanked(w, p, e); return e; }
 
@@ -196,6 +209,6 @@ function haul(w, t, to, o, e) {
 }
 
 export function fire(w, id, hit) {
-  const g = GADGETS[id]; if (!g) return no('Unknown gadget'); const c = check(w, id, hit); if (!c.ok) return c;
-  const event = w.emit('gadget', { gadget: id, thing: hit.thing ?? hit.to?.thing ?? null, at: hit.at, loud: 0.05 }); USE[id](w, { ...hit, event }); return { ok: true, event };
+  const g = GADGETS[id]; if (!g) return no('Unknown gadget'); const c = hit.special ? allowed(w, id, hit) : check(w, id, hit); if (!c.ok) return c;
+  const event = w.emit('gadget', { gadget: id, thing: hit.thing ?? hit.to?.thing ?? null, at: hit.at, loud: 0.05, ...(hit.special && { special: true }) }); (hit.special ? SPECIALS[id].use : USE[id])(w, { ...hit, event }); return { ok: true, event };
 }

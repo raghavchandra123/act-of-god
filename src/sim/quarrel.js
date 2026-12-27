@@ -9,12 +9,13 @@ import { scares } from './flight.js';
 import { reader } from './gadgets.js';
 import { rehearse } from './rehearse.js';
 import { single, whole } from './arms.js';
+import { blamed, sender } from './specials-people.js';
 
 export const BREAKS = new Set(['burst_open', 'shatter', 'topple', 'fall', 'food_ruined']);
 const RUN = 3.8, NEAR = 3, HEARS = 0.35, SHOUTS = 1, ARM = 1.1, REACH = 1.7, FAR = 10.5, PATIENCE = 15, LOOKS = 0.4, TIE = 0.5, SAME = 20, PUSH = 2, STEP = 0.125, BODY = 0.2, FLIES = 4.5, SWING = Math.PI / 4, TURNS = [...Array(25).keys()].map(i => (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12), DETOUR = 5;
 const SOURS = 0.35, CLOSE = 0.9, STRIKES = 1.35, HATES = -0.55, ARMS = 0.75, SLIPS = 0.4, TAKES = 0.35, GRABS = 0.6, RAISES = 1.2, LETS = 0.5, DOWN = 5.5, STORMS = 45, FETCH = { blade: 4, heavy: 6 }, REEL = { snaps: 0.15, stands: 1.15, ends: 1.5 }, HEAD = 1.65, TIPS = 0.55, HAND = { ahead: 0.42, right: 0.16, up: 1.05 };
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), toward = (a, b) => { const x = b.x - a.x, z = b.z - a.z, n = Math.hypot(x, z); return n > 0.01 ? { x: x / n, z: z / n } : { x: 0, z: 1 }; }, turn = d => Math.atan2(d.x, d.z);
-const beside = (t, p) => t.gap({ x: p.pos.x, y: t.pos.y, z: p.pos.z }), ready = p => p.able && !p.fleeing && !p.fury && !pinned(p) && !p.aboard;
+const beside = (t, p) => t.gap({ x: p.pos.x, y: t.pos.y, z: p.pos.z }), ready = p => p.able && !p.sleepwalks && !p.fleeing && !p.fury && !pinned(p) && !p.aboard;
 const length = (from, points) => { let long = 0; for (const n of points) { long += Math.hypot(n.x - from.x, n.y - from.y, n.z - from.z); from = n; } return long; };
 
 const holder = (w, t, e) => (e ? w.chain(e).find(c => c.kind === 'drops_weapon' && c.thing === t)?.who : t.carrier?.wields?.thing === t && t.carrier);
@@ -28,7 +29,7 @@ const worst = (w, b, d, cone, arms, s) => { const h = nearest(w, b, d, cone, s);
 
 const meet = (from, path, to) => { let p = from; for (const q of path) { if (Math.abs(q.y - to.y) < 1 && flat(q, to) < ARM) for (let k = 0; k <= 1; k += 0.05) { const x = { x: p.x + (q.x - p.x) * k, y: q.y, z: p.z + (q.z - p.z) * k }; if (flat(x, to) < ARM) return x; } p = q; } return p; };
 const hates = (a, b) => (a.feelings.get(b) ?? 0) - SOURS < HATES, hard = t => Object.values(t.parts).some(p => MATERIALS[p.material].shards || MATERIALS[p.material].skull < Infinity), reaches = (t, at) => t.gap({ x: at.x, y: t.pos.y, z: at.z });
-function grip(t) {
+export function grip(t) {
   const d = t.def, parts = Object.values(t.parts).filter(p => !p.broken), blade = !d.grabs && !d.blows && d.mount !== 'held' && parts.find(p => p.role === 'blade' && p.material === 'steel'), bottles = parts.find(p => p.name === 'bottles'); if (d.draws.includes('play')) return null; if (blade) return { kind: 'blade', part: whole(t) ? null : blade.name }; if (bottles) return { kind: 'heavy', part: bottles.name };
   return d.mount === 'table' && !t.fixed && d.mass >= 1 && d.mass <= 4 && Math.max(...d.size) <= 0.7 && hard(t) && !d.arms && !(d.holds?.open && t.litres > 0) ? { kind: 'heavy', part: null } : null;
 }
@@ -72,7 +73,7 @@ function storm(w, a, b) {
   return { who: a, blames: b, late: false, secs, points: p.points, push: stays || p.arms.kind === 'blade' ? p.push : { ...p.push, kind: null, thing: null }, arms: p.arms };
 }
 export function storms(w, a, b, cause) { if (!storm(w, a, b)) return false; rage(a, b, cause, { off: true, patience: STORMS }); return true; }
-export function summons(w, at) { const a = reader(w, at); return a ? storm(w, a, w.people.find(p => p.target && !p.dead)) : null; }
+export function summons(w, at, first = null) { const a = first ? sender(w, first) : reader(w, at); return a ? storm(w, a, first ? blamed(w, { at }, a) : w.people.find(p => p.target && !p.dead)) : null; }
 const soon = (a, p) => Math.max(0, p.long - (a.wields || p.take ? CLOSE : ARM)) / RUN + (p.take || p.arms && !a.wields ? GRABS : 0) + (p.arms ? RAISES : SHOUTS);
 
 export function stepQuarrels(w) { stepWeapons(w); for (const a of w.furies ?? []) if (!chase(w, a, a.fury)) { w.furies.delete(a); a.fury = null; if (!a.dead) a.idle = Math.max(a.idle, 3); } }
@@ -87,11 +88,11 @@ function chase(w, a, f) {
 function dread(w, a, b, f) {
   const g = a.wields; if (!g?.held || g.kind !== 'blade' || f.seenBy || !b.able || b.fleeing || b.asleep || b.using?.verb === 'sleep' || !b.faces(a.pos) || !b.sees(a.pos)) return; f.seenBy = b; if (timid(b, a.pos)) b.flee({ ...a.pos }, g.cause); else jump(w, b, { ...a.pos }, g.cause, false);
 }
-function caught(a, b, f) { if (!b.able || b.fleeing) return; b.lure = null; if (b.path.length || b.goal) b.leave(); b.freeze = Math.max(b.freeze, 0.3); b.glance = { at: b.sees(a.pos) ? { ...a.pos, y: a.pos.y + 1.6 } : f.cause.at, left: 0.3 }; }
+function caught(a, b, f) { if (!b.able || b.fleeing || b.sleepwalks) return; b.lure = null; if (b.path.length || b.goal) b.leave(); b.freeze = Math.max(b.freeze, 0.3); b.glance = { at: b.sees(a.pos) ? { ...a.pos, y: a.pos.y + 1.6 } : f.cause.at, left: 0.3 }; }
 function confront(w, a, b, f) {
   f.seenBy ??= b; a.leave(); a.yaw = turn(toward(a.pos, b.pos)); const now = (a.feelings.get(b) ?? 0) - 0.35; a.feelings.set(b, now); b.feelings.set(a, (b.feelings.get(a) ?? 0) - 0.25); const e = f.row ??= w.emit('argument', { at: a.pos, who: a, with: b, loud: 0.7, cause: f.cause });
   if (now < HATES && !a.wields && !f.arms && duel(w, a, b, e)) { f.done = true; return; } if (f.arms && !a.wields && now < HATES && reaches(f.arms.thing, a.pos) <= ARMS + SLIPS && grip(f.arms.thing)) take(w, a, b, f.arms, e);
-  const g = a.wields, late = g ? Math.max(0, g.since + GRABS - w.time) + RAISES : b.fleeing ? 0 : SHOUTS; if (!b.fleeing) { b.leave(); b.yaw = turn(toward(b.pos, a.pos)); b.freeze = Math.max(b.freeze, late + 0.3); }
+  const g = a.wields, late = g ? Math.max(0, g.since + GRABS - w.time) + RAISES : b.fleeing ? 0 : SHOUTS; if (!b.fleeing && !b.sleepwalks) { b.leave(); b.yaw = turn(toward(b.pos, a.pos)); b.freeze = Math.max(b.freeze, late + 0.3); }
   if (!g && !f.shoves && now >= -0.7) f.done = true; else { f.at = w.time + late; if (g) g.at = f.at; }
 }
 

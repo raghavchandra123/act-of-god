@@ -2,6 +2,7 @@ import { castFor } from '../actors/cast.js';
 import { rng } from '../sim/world.js';
 import { makeContract, lineOf } from '../sim/contract.js';
 import { GADGETS } from '../sim/gadgets.js';
+import { KIT } from '../sim/upgrades.js';
 import { words } from '../sim/things.js';
 import { CLAUSES, others, clauseFor, clauseMet, open } from './clauses.js';
 export { CLAUSES, others, clauseMet };
@@ -21,10 +22,18 @@ export const CAUSES = {
   baked: { noun: 'a mud bath', name: 'Baked', hint: 'Mud is only soft while it is lukewarm.' }, gassed: { noun: 'bad air', name: 'Gassed', hint: 'The pool chemicals are kept in separate drums for a reason.' }, 'burned by chemicals': { noun: 'the wrong bath salts', name: 'Chemical burns', hint: 'A small pump decides how much goes in the bath.' }
 };
 
-export const fresh = seed => ({ seed, money: 0, done: 0, heat: 0, past: [], ledger: {}, shown: [], best: 0, longest: 0, trained: false });
+export const fresh = seed => ({ seed, money: 0, spent: 0, kit: {}, done: 0, heat: 0, past: [], ledger: {}, shown: [], best: 0, longest: 0, trained: false, told: [] });
 export const rankOf = c => RANKS.findLastIndex(r => c.money >= r.at);
 export const strictness = c => RANKS[rankOf(c)].strictness + c.heat * 0.12;
 export const loadout = c => { const r = rankOf(c); return { slots: RANKS[r].slots, unlocked: Object.keys(GADGETS).filter(k => GADGETS[k].rank <= r) }; };
+
+const COST = [1000, 2000, 4000], DEARER = 1, rankFor = id => GADGETS[id]?.rank ?? 0;
+export const balance = c => c.money - c.spent;
+export const stock = c => Object.keys(KIT).filter(id => rankFor(id) <= rankOf(c));
+export const nextStep = (c, id) => { const n = c.kit[id] ?? 0, step = KIT[id][n]; return step ? { n: n + 1, text: step.text, price: Math.round((COST[n] * (1 + rankFor(id) * DEARER)) / 100) * 100 } : null; };
+export const buy = (c, id) => { const s = stock(c).includes(id) && nextStep(c, id); return s && s.price <= balance(c) ? { ...c, spent: c.spent + s.price, kit: { ...c.kit, [id]: s.n } } : c; };
+export const reach = c => stock(c).flatMap(id => { const s = nextStep(c, id); return s && s.price <= balance(c) ? [`${id} ${s.n}`] : []; });
+export const told = c => ({ ...c, told: reach(c) }), tempted = c => reach(c).some(k => !c.told.includes(k));
 
 export const nextRank = c => { const r = rankOf(c) + 1, n = RANKS[r]; return n ? { name: n.name, needs: n.at - c.money, gadgets: Object.keys(GADGETS).filter(k => GADGETS[k].rank === r), slots: n.slots - RANKS[r - 1].slots, share: (c.money - RANKS[r - 1].at) / (n.at - RANKS[r - 1].at) } : null; };
 export const toolName = t => GADGETS[t]?.name.toLowerCase() ?? words(t);
@@ -58,7 +67,7 @@ export function improve({ career: c, best }, offer, result, { met = false } = {}
 }
 
 const KEY = 'act-of-god', newSeed = () => 1 + Math.floor(Math.random() * 1e6), num = (v, least = 0) => (Number.isFinite(v) ? Math.max(least, v) : least), known = e => typeof e?.how === 'string' && (e.tool == null || typeof e.tool === 'string');
-const tidy = c => ({ ...fresh(newSeed()), ...c, seed: Number.isFinite(c.seed) ? c.seed : newSeed(), money: num(c.money), done: Math.floor(num(c.done)), heat: num(c.heat), best: num(c.best), longest: num(c.longest), trained: c.trained === true, shown: Array.isArray(c.shown) ? c.shown.filter(o => Number.isInteger(o?.seed) && typeof o.clause === 'string').slice(-SEEN) : [], past: Array.isArray(c.past) ? c.past.filter(known).slice(-8) : [], ledger: Object.fromEntries(Object.entries(c.ledger ?? {}).filter(([, e]) => known(e)).map(([k, e]) => [k, { ...e, times: num(e.times, 1), best: num(e.best) }])) });
+const tidy = c => ({ ...fresh(newSeed()), ...c, seed: Number.isFinite(c.seed) ? c.seed : newSeed(), money: num(c.money), spent: Math.min(num(c.spent), num(c.money)), kit: Object.fromEntries(Object.entries(c.kit ?? {}).filter(([k, n]) => KIT[k] && Number.isInteger(n) && n > 0).map(([k, n]) => [k, Math.min(3, n)])), done: Math.floor(num(c.done)), heat: num(c.heat), best: num(c.best), longest: num(c.longest), trained: c.trained === true, told: Array.isArray(c.told) ? c.told.filter(k => typeof k === 'string') : [], shown: Array.isArray(c.shown) ? c.shown.filter(o => Number.isInteger(o?.seed) && typeof o.clause === 'string').slice(-SEEN) : [], past: Array.isArray(c.past) ? c.past.filter(known).slice(-8) : [], ledger: Object.fromEntries(Object.entries(c.ledger ?? {}).filter(([, e]) => known(e)).map(([k, e]) => [k, { ...e, times: num(e.times, 1), best: num(e.best) }])) });
 export const keeping = { trouble: null };
 export const save = c => { try { localStorage.setItem(KEY, JSON.stringify(c)); if (keeping.trouble === 'blocked') keeping.trouble = null; } catch { keeping.trouble = 'blocked'; } };
 export function load() {

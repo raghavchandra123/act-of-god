@@ -49,7 +49,7 @@ export class Animal {
 
   slip() { const p = this.held; this.held = null; if (p && !p.dead && flat(p.pos, this.pos) < 1.6) this.floor(p); }
   heel(e) {
-    const w = this.world, room = w.roomAt(e.at); if (!room || flat(e.at, this.pos) > 25) return; const path = this.way({ pos: e.at, room }); if (!path) return; this.cause = w.emit('called', { animal: this.kind, at: this.pos, room: this.room, cause: this.cause, also: [e] }); this.did.add(this.cause);
+    const w = this.world, room = w.roomAt(e.at); if (e.only || !room || flat(e.at, this.pos) > 25 * (e.carries ?? 1)) return; const path = this.way({ pos: e.at, room }); if (!path) return; this.cause = w.emit('called', { animal: this.kind, at: this.pos, room: this.room, cause: this.cause, also: [e] }); this.did.add(this.cause);
     this.slip(); this.left = Math.max(this.left, 12); this.bolt = this.pause = 0; this.path = path; this.goal = { at: { x: e.at.x, z: e.at.z }, stay: 2.5 };
   }
 

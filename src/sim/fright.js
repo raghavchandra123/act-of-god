@@ -3,7 +3,7 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const SHY = {};
 export const RUN = 12;
 
-export const earshot = (w, e) => (!e.at ? 0 : e.kind === 'shot' || e.gadget === 'match' ? 5 : e.who && e.kind !== 'guard_fires' || e.loud < 0.3 ? 0 : Math.min(e.loud * 8, 30) * (w.carry ?? 1));
+export const earshot = (w, e) => (!e.at ? 0 : e.kind === 'shot' || e.kind === 'shell_lit' || e.gadget === 'match' && !e.special ? 5 : e.who && e.kind !== 'guard_fires' || e.loud < 0.3 ? 0 : Math.min(e.loud * 8, 30) * (w.carry ?? 1));
 export const hearing = (w, e, room, pos) => { const far = earshot(w, e) * (!e.room || e.room === room || e.room.outdoors && room.outdoors ? 1 : 0.45), d = Math.hypot(flat(e.at, pos), e.at.y - pos.y); return d < far ? far / (d + 0.5) : 0; };
 
 export function fright(w, e, a, own) {

@@ -5,7 +5,7 @@ import { rehearse } from './rehearse.js';
 
 const JUMPY = 0.6, CLOSE = 2.5, BANG = 12, DRAWS = 0.35, AIMS = 0.5, LOST = 60, POWER = 500, TWITCH = 3, HOLDS = 15;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-export const jittery = p => p.role === 'guard' && p.traits.jumpy > JUMPY && !p.fired;
+export const jittery = p => p.role === 'guard' && p.traits.jumpy > JUMPY && !p.fired && !p.sleepwalks;
 const armed = (w, p) => jittery(p) && p.able && !(w.time - p.disarmed < LOST) && !pinned(p) && !p.aboard;
 const beside = (p, at) => { const r = p.room; return at.x > r.min.x - 0.2 && at.x < r.max.x + 0.2 && at.z > r.min.z - 0.2 && at.z < r.max.z + 0.2 && at.y > p.pos.y - 0.3 && at.y < p.pos.y + 3 && flat(p.pos, at) < CLOSE; };
 const bang = (w, e) => (e.kind !== 'shot' ? e.kind !== 'guard_fires' && sudden(e) && e : e.thing?.parts[e.part] && rehearse(w, e.thing, e.part).now.filter(x => x.own && sudden(x)).map(x => ({ ...x, thing: e.thing, at: e.thing.pos, room: e.thing.room }))[0]);

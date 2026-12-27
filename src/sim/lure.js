@@ -9,10 +9,12 @@ import { shuns, startles } from './upsets.js';
 import { JOBS, WALK, stopAt } from './person.js';
 import { awake, spots } from './mess.js';
 import { MATERIALS } from './materials.js';
-import { check, desk, meets, reader, seizes } from './gadgets.js';
+import { blast, check, chills, desk, meets, puddle, reader, seizes } from './gadgets.js';
 import { chest, head, shown } from './seats.js';
 import { tense } from './panic.js';
 import { BREAKS, grievance } from './quarrel.js';
+import { allowed } from './specials.js';
+import { blamed as disliked, sender, shrill } from './specials-people.js';
 
 const NEAR = 9, NOSY = 14, TIE = 1, HEAD = 0.6;
 export const NOTICE = 0.8, PACE = { curious: 2, wary: 1, afraid: 2.4 };
@@ -36,11 +38,11 @@ function lookout(w, p, at) {
     if (shut.has(t.room)) return false; for (const q of p.spots(t, 'lean', true)) { const end = walked(w, p, q, t.room), eye = end && t.nearest({ x: end.x, y: t.pos.y, z: end.z }); if (end && !w.shielded({ x: eye.x, y: t.room.min.y + EYES, z: eye.z }, at)) { to = shown(t, 'lean', end, w); return true; } } return false;
   }); return rail && { to, room: rail.room, rail };
 }
-function reach(w, p, at, room) {
+function reach(w, p, at, room, more) {
   const up = Math.max(0, at.y - room.min.y - 3); if (p.room === room) return Math.hypot(flat(p.pos, at), up);
-  const h = head(p), d = dist(h, at), sight = d < NOSY && !w.shielded(h, at) ? d : Infinity, below = Math.hypot(flat(p.pos, at), Math.max(0, p.room.min.y - at.y - 3));
-  if (p.room.min.y - at.y > 2.5 && below <= far(p) && lookout(w, p, at)) return below;
-  return Math.min(sight, ...w.links.filter(l => l.open && other(l, room) === p.room).map(l => flat(p.pos, foot(l, p.room)) + (l.end ? dist(l.at, l.end) : 0) + Math.hypot(flat(foot(l, room), at), up)));
+  const h = head(p), d = dist(h, at), sight = d < NOSY * more && !w.shielded(h, at) ? d : Infinity, below = Math.hypot(flat(p.pos, at), Math.max(0, p.room.min.y - at.y - 3));
+  if (p.room.min.y - at.y > 2.5 && below <= far(p) * more && lookout(w, p, at)) return below;
+  const on = (from, q, doors) => (from === room ? Math.hypot(flat(q, at), up) : doors ? Math.min(...w.links.filter(l => l.open && other(l, from)).map(l => flat(q, foot(l, from)) + (l.end ? dist(l.at, l.end) : 0) + on(other(l, from), foot(l, other(l, from)), doors - 1))) : Infinity); return Math.min(sight, on(p.room, p.pos, more > 1 ? 2 : 1));
 }
 
 function close(p, at, dir) {
@@ -63,12 +65,12 @@ function first(w, p, room, spots, longest, fits = null) {
   return null;
 }
 const CLOSE = [0.55, 0.8, 1.05, 1.3, 1.6, 1.9, 2.3, 2.7, 3.2], WIDE = [...CLOSE, 4, 5, 6.5, 8];
-const beside = (w, p, at, room, radii = CLOSE, fits = null) => first(w, p, room, around(room, at, radii).map(q => ({ q, cost: flat(q, at) + flat(q, p.pos) * 0.08 })), nosy(p) ? NOSY * 2 : NEAR * 2.2, fits);
+const beside = (w, p, at, room, radii = CLOSE, fits = null, more = 1) => first(w, p, room, around(room, at, radii).map(q => ({ q, cost: flat(q, at) + flat(q, p.pos) * 0.08 })), (nosy(p) ? NOSY * 2 : NEAR * 2.2) * more, fits);
 const loose = (room, t) => q => { const mid = (v, min) => min + (Math.floor((v - min) / CELL) + 0.5) * CELL; return t.gap({ x: mid(q.x, room.min.x), y: t.pos.y, z: mid(q.z, room.min.z) }) > NUDGED; };
-function post(w, p, at, room, thing) {
+function post(w, p, at, room, thing, more) {
   const out = p.room !== room && lookout(w, p, at); if (out) return out;
-  const near = beside(w, p, at, room, CLOSE, thing && !thing.fixed ? loose(room, thing) : null); if (near && p.room === room) return { to: near, room }; const sees = q => !w.shielded({ x: q.x, y: q.y + EYES, z: q.z }, at), view = beside(w, p, at, p.room, WIDE, sees);
-  if (view && !(near && trek(w, p, near, room) <= trek(w, p, view, p.room) + DETOUR)) return { to: view, room: p.room }; if (near) return { to: near, room }; const over = p.room !== room && beside(w, p, at, room, WIDE, sees); return over ? { to: over, room } : null;
+  const near = beside(w, p, at, room, CLOSE, thing && !thing.fixed ? loose(room, thing) : null, more); if (near && p.room === room) return { to: near, room }; const sees = q => !w.shielded({ x: q.x, y: q.y + EYES, z: q.z }, at), view = beside(w, p, at, p.room, WIDE, sees, more);
+  if (view && !(near && trek(w, p, near, room) <= trek(w, p, view, p.room) + DETOUR)) return { to: view, room: p.room }; if (near) return { to: near, room }; const over = p.room !== room && beside(w, p, at, room, WIDE, sees, more); return over ? { to: over, room } : null;
 }
 function away(w, p, at, dir) {
   const straight = flat(p.pos, at) > 0.1 ? Math.atan2(p.pos.x - at.x, p.pos.z - at.z) : Math.atan2(dir.x, dir.z), spots = [];
@@ -119,7 +121,7 @@ const teams = (w, noises) => [...w.things.values()].filter(t => t.def.animals ==
 const shaken = (w, d, bolting) => bolting.some(t => { const e = { ...CRASH, thing: t, room: t.room }, { who: p, to } = d; return using(p, t) || scares(p, e, t.pos) && notices(w, p, e, t.pos) || dangers(w, EYE, t).some(k => k.rolls && (gap(k, p.pos) < 1 || !!to && gap(k, to) < 1)); });
 const SPILLS = new Set(['eat', 'drink', 'smoke']), eats = p => p.using?.verb === 'eat', wets = p => !p.carrying && p.using.verb === 'drink', drops = (w, at, thing, dir) => w.people.filter(p => p.able && (p.carrying || SPILLS.has(p.using?.verb)) && !!startles(w, { kind: 'shot', at, dir, thing, room: thing?.room ?? w.roomAt(at) }, p));
 const rings = (thing, part) => thing?.type === 'telephone' && !thing.gone && (!part || thing.parts[part]?.role === 'chime');
-export const callable = (w, p, thing) => p.able && !p.aboard && !pinned(p) && !barred(w, p).has(thing.room);
+export const callable = (w, p, thing) => p.able && !p.sleepwalks && !p.aboard && !pinned(p) && !barred(w, p).has(thing.room);
 function answer(w, thing) {
   const at = thing.pos, near = w.people.filter(p => p.step && p.room === thing.room).sort((a, b) => keen(b) - keen(a) || flat(a.pos, at) - flat(b.pos, at)), who = [thing.owner, ...near].find(p => p && callable(w, p, thing)); if (!who) return null;
   const r = thing.room, a = Math.atan2(who.pos.x - at.x, who.pos.z - at.z), far = Math.max(thing.half.x, thing.half.z) + 0.55, by = { x: clamp(at.x + Math.sin(a) * far, r.min.x + 0.3, r.max.x - 0.3), y: r.min.y, z: clamp(at.z + Math.cos(a) * far, r.min.z + 0.3, r.max.z - 0.3) }, to = walked(w, who, by, r);
@@ -141,41 +143,42 @@ function thumbed(w, t) {
   const s = rehearse(w, t, p.name), now = s.now.filter(e => e.kind !== 'ping'); return { ...s, now: ['lift', 'cable_car'].includes(t.type) && t.on ? [...now, { kind: 'stuck', loud: 0.4 }] : now };
 }
 const made = {
-  whistler: () => ({ now: [{ kind: 'whistle', loud: 0.95 }] }), gust: (w, at) => ({ now: [{ kind: 'gust', loud: 0.5 }], moves: w.near(at, 2.4).some(t => !t.fixed || t.lit) }),
+  whistler: w => ({ now: [{ kind: 'whistle', loud: 0.95, ...shrill(w) }] }), gust: (w, at) => ({ now: [{ kind: 'gust', loud: 0.5 }], moves: w.near(at, blast(w).things).some(t => !t.fixed || t.lit) }),
   thunder: w => ({ now: [{ kind: 'thunderclap', loud: 2.8 }], moves: [...w.things.values()].some(t => t.def.slides && t.def.mount === 'roof' && t.fixed) }), thumb: (w, at, thing) => thumbed(w, thing)
 };
-const blown = (p, at) => !p.dead && dist(chest(p, 1), at) < 1.9, restless = t => !!t.def.shakes || !!t.def.hoists || !!t.def.arcs && !t.on;
+const blown = (w, p, at) => !p.dead && dist(chest(p, 1), at) < blast(w).people, restless = t => !!t.def.shakes || !!t.def.hoists || !!t.def.arcs && !t.on;
 function follower(w, thing, s) {
   const q = thing && s && w.evening?.programme, p = q?.p; if (!p?.able || !p.room) return null; const now = s.now.map(asIf(thing)), later = s.later.map(asIf(thing)), c = now.map(e => q.follows(e)).find(Boolean), open = { who: p, mood: 'curious', to: null, unsure: true };
   if (!c) return p.wander && !p.fleeing && !p.goal?.why && (now.some(e => q.spoils(e)) || later.some(e => q.follows(e) || q.spoils(e))) ? open : null;
   if (barred(w, p).has(thing.room) || pinned(p) || p.aboard) return null; if (s.moves || p.onStairs || now.some(e => notices(w, p, e, thing.pos) && scares(p, e, thing.pos)) || [...now, ...later].some(e => DANGER.has(e.kind) || SPARKS.has(e.kind) || GASES.has(e.fluid))) return open;
   for (const at of p.spots(thing, c.verb, true)) { const to = walked(w, p, at, thing.room); if (to) return { who: p, mood: 'curious', to: shown(thing, c.verb, to, w) }; } return null;
 }
-function called(w, id, at, thing) {
-  const t = w.people.find(p => p.target && !p.dead), here = w.roomAt(at); if (!t?.room || !here || !check(w, id, { at }).ok) return null; const [p, to, room] = id === 'page' ? [t, desk(here, at), here] : [reader(w, at), meets(t), t.room];
-  if (!p.able || pinned(p) || p.aboard || barred(w, p).has(room)) return null; const [verb] = id === 'page' && thing ? takes(w, p, thing) : []; if (verb) for (const q of p.spots(thing, verb, true)) { const end = walked(w, p, q, thing.room); if (end) return { who: p, mood: 'curious', to: shown(thing, verb, end, w), unsure: p.onStairs }; } const end = walked(w, p, to, room); return end && { who: p, mood: 'curious', to: end, unsure: p.onStairs || p !== t && !((t.using?.left ?? 0) > trek(w, p, to, room) + 1) };
+function called(w, id, at, thing, first) {
+  const from = first && id === 'letter' && sender(w, first), t = !first ? w.people.find(p => p.target && !p.dead) : from ? disliked(w, { at }, from) : first.who, here = w.roomAt(at); if (!t?.room || !here || !(first ? allowed(w, id, { ...first, to: { at } }) : check(w, id, { at })).ok) return null; const [p, to, room] = id === 'page' ? [t, desk(here, at), here] : [from || reader(w, at), meets(t), t.room];
+  if (!p.able || p.sleepwalks || pinned(p) || p.aboard || barred(w, p).has(room)) return null; const [verb] = id === 'page' && thing ? takes(w, p, thing) : []; if (verb) for (const q of p.spots(thing, verb, true)) { const end = walked(w, p, q, thing.room); if (end) return { who: p, mood: 'curious', to: shown(thing, verb, end, w), unsure: p.onStairs }; } const end = walked(w, p, to, room); return end && { who: p, mood: 'curious', to: end, unsure: p.onStairs || p !== t && !((t.using?.left ?? 0) > trek(w, p, to, room) + 1) };
 }
-function sounded(w, id, at, thing) {
-  if (id === 'page' || id === 'letter') return called(w, id, at, thing);
-  if (id === 'thumb') { if (!check(w, id, { thing, at }).ok) return null; if (rings(thing)) return answer(w, thing); if (restless(thing)) return { unsure: true }; at = thing.pos; } else thing = null; if (id === 'whistler') { const d = choose(w, at, { bang: false }); if (d?.who) return d; }
+function sounded(w, id, at, thing, first) {
+  if (id === 'page' || id === 'letter') return called(w, id, at, thing, first);
+  if (id === 'thumb') { if (!check(w, id, { thing, at }).ok) return null; if (rings(thing)) return answer(w, thing); if (restless(thing)) return { unsure: true }; at = thing.pos; } else thing = null; if (id === 'whistler') { const d = choose(w, at, { bang: false, ...shrill(w), only: first?.who }); if (d?.who || first) return d?.who ? d : null; }
   const room = thing?.room ?? w.roomAt(at), s = made[id](w, at, thing), e = { ...(s.now.find(e => e.loud >= 0.3) ?? s.now[0]), at, room, thing, time: w.time }; if (!s.now.length || !room) return null;
-  const hit = id === 'gust' ? w.people.filter(p => blown(p, at)) : [], aware = w.people.filter(p => p.able && !hit.includes(p) && notices(w, p, e, at)), unsure = !!s.moves || hit.length > 0 && aware.length > 0 || [...s.now, ...(s.later ?? [])].some(e => LOOSENS.has(e.kind)), scared = aware.filter(p => !p.fleeing && scares(p, e, at)), also = scared.map(p => { const to = bolt(w, p, at); return to && { who: p, mood: 'afraid', unsure, ...to }; }).filter(Boolean);
+  const hit = id === 'gust' ? w.people.filter(p => blown(w, p, at)) : [], aware = w.people.filter(p => p.able && !hit.includes(p) && notices(w, p, e, at)), unsure = !!s.moves || hit.length > 0 && aware.length > 0 || [...s.now, ...(s.later ?? [])].some(e => LOOSENS.has(e.kind)), scared = aware.filter(p => !p.fleeing && scares(p, e, at)), also = scared.map(p => { const to = bolt(w, p, at); return to && { who: p, mood: 'afraid', unsure, ...to }; }).filter(Boolean);
   const f = follower(w, thing, { later: [], ...s }), c = f ?? (e.loud >= 0.3 && !DANGER.has(e.kind) ? looker(w, e, at, aware.filter(p => !scared.includes(p)), true) : null); if (f && !scared.includes(f.who)) return { ...f, also }; const spot = c && vantage(w, c, e, at), out = spot?.rail && lookout(w, c, at), to = spot && (spot.rail ? (out?.rail === spot.rail ? out.to : null) : walked(w, c, spot.to, room));
   const staff = w.people.filter(p => p.able && !hit.includes(p) && !p.job && !p.fleeing && !p.carrying && s.now.some(e => JOBS[p.role]?.has(e.kind)) && (FIREMEN.has(p.role) || !barred(w, p).has(room)) && learns(w, p, at, room)).sort((a, b) => flat(a.pos, at) - flat(b.pos, at))[0], who = c ?? staff;
   if (id === 'thunder' && who) return also.length ? { ...also[0], also: also.slice(1) } : { unsure: true };
   return who ? { who, mood: 'curious', to, unsure: unsure || !to, also } : also.length ? { ...also[0], also: also.slice(1) } : unsure ? { unsure } : null;
 }
 
-function choose(w, at, { thing = null, part = null, dir: along, again = false, bang = true }) {
+function choose(w, at, { thing = null, part = null, dir: along, again = false, bang = true, only = null, carries = 1 }) {
+  const more = only ? Infinity : carries;
   const dir = along ?? { x: 0, y: 0, z: -1 }, room = thing?.room ?? roomOf(w, at, dir); if (!room) return null;
   const shot = { kind: 'shot', at, dir: along, thing, part, room: thing?.room ?? w.roomAt(at) }, gun = bang ? tense(w, shot) : null, g = bang && part && thing?.owner ? grievance(w, thing, part) : null, feud = g?.blames && !g.late ? g : null, taken = [gun, feud?.who, feud?.blames], stirred = [...new Set([gun, feud?.who])].filter(Boolean).map(p => ({ who: p, mood: 'curious', alert: p.alert, to: null, room: p.room, unsure: true, apart: true }));
-  const able = w.people.filter(p => !taken.includes(p) && free(w, p, thing) && !covered(w, p)).map(p => ({ p, d: reach(w, p, at, room) })), near = able.filter(({ p, d }) => d <= far(p)).sort((a, b) => a.d - b.d || a.p.id - b.p.id);
+  const able = w.people.filter(p => (!only || p === only) && !taken.includes(p) && free(w, p, thing) && !covered(w, p)).map(p => ({ p, d: reach(w, p, at, room, more) })), near = able.filter(({ p, d }) => d <= far(p) * more).sort((a, b) => a.d - b.d || a.p.id - b.p.id);
   const woken = near.filter(({ p }) => again || !stolid(p) || p.nudged >= w.time - MEMORY), t = woken.find(({ p }) => p.target); if (t && (keen(t.p) || t.d <= woken[0].d + TIE)) woken.unshift(...woken.splice(woken.indexOf(t), 1));
-  const scared = able.filter(({ p, d }) => jumpy(p) && (frail(p) && d <= NOSY && (bang || p.target) || bang && startles(w, shot, p)));
+  const scared = able.filter(({ p, d }) => jumpy(p) && (frail(p) && d <= NOSY * more && (bang || p.target) || bang && startles(w, shot, p)));
   if (!woken.length && !scared.length && !stirred.length) return { near, also: [] }; const s = stir(w, thing, part), sure = (p, d) => ({ who: p, ...d, unsure: !!s && elsewhere(p, thing, part, s) || (d.unsure ?? (!!s && unsure(p, thing, s, d.to))) });
   const move = p => {
     if (s && works(w, p, thing, s)) return null; const shut = barred(w, p), alert = Math.min(3, p.alert + (close(p, at, dir) ? 2 : 1)), run = s && bolts(w, p, thing, s); if (run) return sure(p, { mood: 'afraid', alert, flight: true, ...run }); if (alert === 3) { const out = exit(w, p, at, shut); return out && sure(p, { mood: 'afraid', alert, ...out }); }
-    const shy = jumpy(p), mood = shy ? 'afraid' : alert === 2 ? 'wary' : 'curious', aside = shy && !shut.has(p.room) && away(w, p, at, dir), to = shy ? (aside ? { to: aside, room: p.room } : exit(w, p, at, shut)) : !shut.has(room) && post(w, p, at, room, thing); return to ? sure(p, { mood, alert, ...to }) : { who: p, mood, alert, to: null, room: p.room, unsure: true };
+    const shy = jumpy(p), mood = shy ? 'afraid' : alert === 2 ? 'wary' : 'curious', aside = shy && !shut.has(p.room) && away(w, p, at, dir), to = shy ? (aside ? { to: aside, room: p.room } : exit(w, p, at, shut)) : !shut.has(room) && post(w, p, at, room, thing, more); return to ? sure(p, { mood, alert, ...to }) : { who: p, mood, alert, to: null, room: p.room, unsure: true };
   };
   const all = []; let turns = null; for (const { p } of woken) { const shy = jumpy(p); if (shy && all.length) continue; const m = move(p); if (!m) continue; if (!m.to) { turns ??= m; continue; } all.push(m); if (!shy) break; }
   for (const { p } of scared) if (!all.some(m => m.who === p)) { const m = move(p); if (m?.to) all.push(m); } if (!all.length && turns) all.push(turns); all.push(...stirred); const lead = Math.max(0, all.findIndex(m => m.mood !== 'afraid')), [one, ...also] = [all[lead], ...all.filter((m, i) => i !== lead)]; return { near, ...one, also };
@@ -183,15 +186,15 @@ function choose(w, at, { thing = null, part = null, dir: along, again = false, b
 function untouched(w, look) { const kept = [...w.rooms.values()].map(r => [r, r.grid, r.gridAt]); for (const [r] of kept) r.gridAt = -9; const seen = look(); for (const [r, grid, gridAt] of kept) Object.assign(r, { grid, gridAt }); return seen; }
 const pick = (w, at, how) => untouched(w, () => choose(w, at, how));
 
-const SHELL = Math.sqrt(3 * 0.2), pours = (w, gadget, at, thing) => gadget === 'slick' || gadget === 'frost' && !thing && !w.puddles.some(q => flat(q.at, at) < q.r + 1.8);
+const SHELL = Math.sqrt(3 * 0.2), pours = (w, gadget, at, thing) => gadget === 'slick' || gadget === 'frost' && !thing && !w.puddles.some(q => flat(q.at, at) < q.r + chills(w));
 export function drawn(w, at, how = {}) {
-  const { thing = null, part = null, gadget = null } = how, c = untouched(w, () => (gadget ? pours(w, gadget, at, thing) && sweeper(w, at, w.roomAt(at), { r: SHELL }) : thing && !rings(thing, part) && swept(w, thing, stir(w, thing, part)))) || null, d = expected(w, at, how, !!c);
+  const { thing = null, part = null, gadget = null } = how, c = untouched(w, () => (gadget ? pours(w, gadget, at, thing) && sweeper(w, at, w.roomAt(at), { r: gadget === 'slick' ? puddle(w) : SHELL * chills(w) / 1.8 }) : thing && !rings(thing, part) && swept(w, thing, stir(w, thing, part)))) || null, d = expected(w, at, how, !!c);
   if (!c || [d, ...(d?.also ?? [])].some(a => a?.who === c.who)) return d; const mine = { who: c.who, mood: c.unsure ? 'unsure' : c.mood, to: c.to, shots: 1 }; return d ? { ...d, also: [...(d.also ?? []), mine] } : mine;
 }
-function expected(w, at, { thing = null, part = null, dir, gadget = null }, swept) {
+function expected(w, at, { thing = null, part = null, dir, gadget = null, first = null }, swept) {
   const named = (d, shots = 1) => ({ who: d.who, mood: d.mood, to: d.to, shots, ...(d.others?.length ? { also: d.others } : {}) }), open = (who, others) => ({ who, mood: 'unsure', to: null, shots: 1, ...(others?.length ? { also: others } : {}) });
-  const here = thing?.room ?? w.roomAt(at), hit = gadget ? null : stir(w, thing, part), noises = gadget === 'whistler' ? [{ kind: 'whistle', loud: 0.95, at, room: here }] : gadget ? [] : [{ kind: 'shot', loud: 0, at, room: here }, ...(hit ? [...hit.now, ...hit.later].map(asIf(thing)) : [])], bolting = teams(w, noises);
-  if (gadget) { const s = MOVERS.has(gadget) ? untouched(w, () => sounded(w, gadget, at, thing)) : null, tell = a => (a.unsure || shaken(w, a, bolting) ? open(a.who) : named(a)); return !s ? null : s.who ? { ...tell(s), ...(s.also?.length ? { also: s.also.map(tell) } : {}) } : open(null); }
+  const here = thing?.room ?? w.roomAt(at), hit = gadget ? null : stir(w, thing, part), noises = gadget === 'whistler' && !first ? [{ kind: 'whistle', loud: 0.95, at, room: here }] : gadget ? [] : [{ kind: 'shot', loud: 0, at, room: here }, ...(hit ? [...hit.now, ...hit.later].map(asIf(thing)) : [])], bolting = teams(w, noises);
+  if (gadget) { const s = MOVERS.has(gadget) ? untouched(w, () => sounded(w, gadget, at, thing, first)) : null, tell = a => (a.unsure || shaken(w, a, bolting) ? open(a.who) : named(a)); return !s ? null : s.who ? { ...tell(s), ...(s.also?.length ? { also: s.also.map(tell) } : {}) } : open(null); }
   const rung = rings(thing, part), d = rung ? untouched(w, () => answer(w, thing)) : pick(w, at, { thing, part, dir }), fright = drops(w, at, thing, dir), doubt = d => d.unsure || shaken(w, d, bolting) || fright.some(p => !!JOBS[d.who.role] || !wets(p)); if (d?.also) d.others = d.also.filter(a => !doubt(a) || !eats(a.who)).map(a => (doubt(a) ? open(a.who) : named(a)));
   const f = rung ? null : untouched(w, () => follower(w, thing, hit)); if (f && !(d?.who === f.who && d.flight)) { const rest = [...(d?.who && !(doubt(d) && eats(d.who)) ? [doubt(d) ? open(d.who) : named(d)] : []).map(({ also, ...a }) => a), ...(d?.others ?? [])].filter(a => a.who !== f.who); return f.unsure || fright.includes(f.who) ? open(f.who, rest) : named({ ...f, others: rest }); }
   if (d?.who) return doubt(d) ? open(eats(d.who) ? null : d.who, d.others) : named(d); if (fright.length || bolting.length || thing && stirs(w, thing, hit?.moves && thing.def.rolls ? { ...hit, later: [...hit.later, { ...CRASH, own: true }] } : hit, swept)) return open(null);
@@ -199,7 +202,7 @@ function expected(w, at, { thing = null, part = null, dir, gadget = null }, swep
 }
 
 export function lure(w, e) {
-  if (e.who || !e.at || e.kind === 'shot' && e.cause) return; if (rings(e.thing, e.part)) { w.chain(e)[0].answer = untouched(w, () => answer(w, e.thing)); return; } const d = pick(w, e.at, { thing: e.thing, part: e.part, dir: e.dir, bang: e.kind === 'shot' }); if (!d) return;
+  if (e.who || !e.at || e.kind === 'shot' && e.cause && !e.cause.aimed) return; if (rings(e.thing, e.part)) { w.chain(e)[0].answer = untouched(w, () => answer(w, e.thing)); return; } const d = pick(w, e.at, { thing: e.thing, part: e.part, dir: e.dir, bang: e.kind === 'shot', only: e.only, carries: e.carries }); if (!d) return;
   for (const { p } of d.near) if (stolid(p)) p.nudged = w.time; const all = d.who ? [d, ...d.also] : [], root = w.chain(e)[0]; if (e.kind === 'shot') for (const p of w.people) if (!all.some(m => m.who === p) && free(w, p, e.thing) && startles(w, e, p)) unsettle(w, p, e);
   if (!all.length) return; root.drew = all.map(m => m.who); root.drewAt = w.time; if (e.thing) e.thing.claimed = w.time + 4; for (const m of all) if (!m.apart) send(w, e, m);
 }

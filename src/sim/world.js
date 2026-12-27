@@ -77,7 +77,7 @@ export class World {
     this.random = rng(seed); this.time = 0; this.ticks = 0; this.nextId = 1;
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); this.physics.timestep = DT;
     this.rooms = new Map(); this.links = []; this.things = new Map(); this.byCollider = new Map(); this.people = [];
-    this.puddles = []; this.embers = []; this.timers = []; this.events = []; this.circuits = new Map(); this.animals = []; this.rides = []; this.wires = []; this.flights = []; this.alarm = null; this.crowd = new Crowd(this); this.looks = []; this.listeners = [e => this.crowd.hear(e), e => answer(this, e)];
+    this.puddles = []; this.embers = []; this.timers = []; this.events = []; this.circuits = new Map(); this.animals = []; this.rides = []; this.kit = {}; this.later = []; this.wires = []; this.flights = []; this.alarm = null; this.crowd = new Crowd(this); this.looks = []; this.listeners = [e => this.crowd.hear(e), e => answer(this, e)];
     this.unbuilt = false; this.shell = []; this.built = { boxes: [], panes: [] }; this.walls = new Set(); this.byPane = new Map(); this.draughts = []; this.thrown = new Map(); this.moving = new Map(); this.swaying = new Map(); this.tipping = new Map();
   }
 
@@ -179,13 +179,13 @@ export class World {
   after(seconds, run) { this.timers.push({ at: this.time + seconds, run }); }
   near(p, r, ok = () => true) { return [...this.things.values()].filter(t => !t.gone && t.gap(p) <= r && ok(t)); }
 
-  shoot(thing, partName, dir = { x: 0, y: 0, z: -1 }, cause = null, at = null) {
+  shoot(thing, partName, dir = { x: 0, y: 0, z: -1 }, cause = null, at = null, bounces = false) {
     const part = thing.parts[partName], d = unit(dir), shot = this.emit('shot', { thing, part: partName, cause, at: at ?? thing.pos, dir: d });
     if (thing.gone || !part) return shot;
-    this.breakPart(thing, part, { dir: d, cause: shot, how: 'bullet' }); return shot;
+    this.breakPart(thing, part, { dir: d, cause: shot, how: 'bullet', bounces }); return shot;
   }
 
-  shootPerson(person, zone = 'body') { const shot = this.emit('shot', { at: person.pos, who: person, part: zone }); person.shot(zone, shot); return shot; }
+  shootPerson(person, zone = 'body', cause = null) { const shot = this.emit('shot', { at: person.pos, who: person, part: zone, cause }); person.shot(zone, shot); return shot; }
 
   breakPart(thing, part, ctx) {
     if (part.broken && part.role !== 'body' && part.role !== 'chime') { this.emit('ping', { thing, loud: 0.3 + MATERIALS[part.material].loud * 0.4, cause: ctx.cause }); return; }

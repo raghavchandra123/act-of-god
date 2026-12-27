@@ -20,6 +20,7 @@ import { defies, quarrels, rage, stepQuarrels } from './quarrel.js';
 import { alarms, stepNerves } from './panic.js';
 import { comeDown, overEdge } from './plunge.js';
 import { attend, stepAttention } from './attention.js';
+import { drift, drowse, touched } from './specials-people.js';
 
 export const WALK = 1.35; const RUN = 3.8, HURRIES = 2.4;
 const reeks = r => (r.air.gas + r.air.flour * 0.2) / r.volume > 0.04, smoky = r => r.air.smoke / r.volume > 0.02, choking = r => reeks(r) || smoky(r);
@@ -43,7 +44,7 @@ export class Person {
   get able() { return !this.dead && this.down <= 0 && !this.trapped && !this.falling; }
 
   goTo(at, { run = false, then = null, why = null } = {}) {
-    if (pinned(this) || this.aboard) return false;
+    if (pinned(this) || this.aboard || this.sleepwalks && this.sleepwalks !== why) return false;
     const room = this.world.roomAt(at) ?? this.room; if (!run && barred(this.world, this).has(room)) return false; const way = spots => this.wayTo(at, room, spots), wet = minded(this.world, this, at, { run, then, why }), looks = wet.length && gawks({ then, why }); if (looks && wet.some(m => m.room === this.room && flat(m.at, this.pos) <= m.r)) return false; const path = way(wet) ?? (wet.length && !looks ? way(run ? [] : wet.filter(m => m.flight)) : null); if (looks && !path) return false;
     if (!path) this.world.lost = (this.world.lost ?? 0) + 1; else this.world.routes = (this.world.routes ?? 0) + 1;
     this.leave(); if (!why) this.sent = []; this.path = path ?? []; this.goal = { at, room, run, then, why }; this.state = path ? (run ? 'run' : 'walk') : 'idle'; if (!path) this.goal = null; return !!path;
@@ -68,7 +69,7 @@ export class Person {
     return [...near, at];
   }
 
-  bring(event, room) { this.moves = [...this.moves.slice(-3), { event, room: room ?? this.room }]; this.sent = [...this.sent.slice(-3), event]; }
+  bring(event, room) { if (this.sleepwalks && this.sleepwalks !== event) return; this.moves = [...this.moves.slice(-3), { event, room: room ?? this.room }]; this.sent = [...this.sent.slice(-3), event]; }
   brought(cause) { const w = this.world, age = e => w.time - e.time, root = e => e && w.chain(e)[0]; return this.sent.findLast(e => age(e) < 90 && root(e) !== root(cause)) ?? this.moves.findLast(m => m.room === this.room && age(m.event) > 2 && age(m.event) < 90)?.event; }
   leave() { const door = this.using?.door; if (door && vacant(this.world, this.room, door)) this.beside = { ...door, from: this.pos }; this.reels = null; this.held = 0; this.slot = null; this.using = null; this.goal = null; this.path = []; if (this.state !== 'down') this.state = 'idle'; }
 
@@ -90,7 +91,7 @@ export class Person {
   // Whatever is in it by the time somebody is at it reaches them, but only once a sitting.
   swallow(thing, e, had = new Set()) {
     const once = k => !had.has(k) && !!had.add(k), allergen = thing.tainted ?? thing.def.allergen; if (allergen && allergen === this.traits.allergy && once('allergen')) this.swell(6, thing.taintCause ?? this.world.misread ?? e);
-    if (thing.poison && once('poison')) this.world.after(12, () => this.die('poisoned', thing.poison)); if (['champagne', 'wine', 'spirits'].includes(thing.def.holds?.fluid) && once('glass')) { thing.litres = Math.max(0, thing.litres - 0.15); this.drunk = Math.min(1, this.drunk + 0.18); } if (thing.drowsy && once('drowsy')) this.world.after(12, () => this.doze(thing.drowsy));
+    if (thing.poison && once('poison')) this.world.after(12, () => this.die('poisoned', thing.poison)); if (['champagne', 'wine', 'spirits'].includes(thing.def.holds?.fluid) && once('glass')) { thing.litres = Math.max(0, thing.litres - 0.15); this.drunk = Math.min(1, this.drunk + 0.18); } if (thing.drowsy && once('drowsy')) drowse(this.world, this, thing);
   }
 
   swell(delay, cause) { if (this.swelling) return; this.swelling = true; const w = this.world; w.after(delay, () => { if (this.dead) return; const s = w.emit('allergic', { at: this.pos, who: this, loud: 0.6, cause }); this.letGo(s); this.leave(); this.down = 99; this.state = 'down'; w.after(25, () => this.treated || this.die('allergic reaction', s)); }); }
@@ -120,7 +121,7 @@ export class Person {
   shot(zone, cause) { if (zone === 'heel') return this.trip(this.world.emit('heel_snaps', { at: this.pos, who: this, loud: 0.3, cause })); if (!graze(this.world, this, zone, cause)) this.die('shot', cause); }
   jolted() { const { thing: t, verb } = this.using ?? {}, by = t && (t.charged ?? (t.live && this.world.powered(t) && !HANDS_OFF.has(verb) && !this.job ? t.live : null)); if (by) this.electrocute(by.cause); return !!by; }
   electrocute(cause) { this.die('electrocuted', cause); }
-  doze(cause) { if (!this.able) return; const u = this.using; this.asleep = true; const e = this.world.emit('dozes_off', { at: this.pos, who: this, cause }); this.knock(45, e, u); }
+  doze(cause) { if (this.dead || !this.able && !this.sleepwalks) return; const u = this.using; this.asleep = true; this.sleepwalks = null; const e = this.world.emit('dozes_off', { at: this.pos, who: this, cause }); this.knock(45, e, u); }
   letGo(cause) { if (this.using && holding(this)) spillHand(this.world, this, cause); }
   knock(seconds, cause, u = this.using) { if (this.dead) return; this.letGo(cause); sink(this.world, this, u, cause); this.leave(); this.felled = this.down > 0 ? this.felled ?? this.downCause : null; if (this.down <= 90) this.downCause = cause; this.down = Math.max(this.down, seconds); this.state = 'down'; }
 
@@ -152,7 +153,7 @@ export class Person {
   }
 
   flee(from, cause) {
-    if (tucked(this)) return;
+    if (tucked(this) || this.sleepwalks) return;
     const w = this.world; if (this.fleeing || this.dead || defies(this, from)) return; const { room, at } = haven(w, this, from);
     this.fleeing = { cause, left: fright(w, this, cause), from: { ...from } }; this.panic = 1;
     this.fleeing.to = at; this.goTo(at, { run: true, why: cause }); this.beside = null; this.bring(w.emit('flees', { at: this.pos, who: this, loud: 0.5, cause }), room);
@@ -160,10 +161,10 @@ export class Person {
 
   get sight() { return visible(this.room); }
   faces(at) { return Math.abs(((Math.atan2(at.x - this.pos.x, at.z - this.pos.z) - this.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 1.25; }
-  sees(at) { return this.world.roomAt(at) === this.room && (flat(at, this.pos) < 2.5 || this.faces(at) && flat(at, this.pos) < this.sight); }
+  sees(at) { return !this.sleepwalks && this.world.roomAt(at) === this.room && (flat(at, this.pos) < 2.5 || this.faces(at) && flat(at, this.pos) < this.sight); }
 
   step(dt) {
-    if (this.dead || this.falling) return; const w = this.world; stepLure(w, this, dt); if (this.trapped) return stepTrapped(w, this, dt); if (this.glance && (this.glance.left -= dt) <= 0) this.glance = null; this.reaction && (this.reaction.left -= dt) <= 0 && (this.reaction = null); this.panic = Math.max(0, this.panic - dt * 0.05); this.exposure = Math.max(0, this.exposure - dt * 0.3); if (this.fleeing && (this.fleeing.left -= dt) <= 0) { rattle(w, this); this.fleeing = null; }
+    if (this.dead || this.falling) return; const w = this.world; if (this.sleepwalks) drift(w, this); stepLure(w, this, dt); if (this.trapped) return stepTrapped(w, this, dt); if (this.glance && (this.glance.left -= dt) <= 0) this.glance = null; this.reaction && (this.reaction.left -= dt) <= 0 && (this.reaction = null); this.panic = Math.max(0, this.panic - dt * 0.05); this.exposure = Math.max(0, this.exposure - dt * 0.3); if (this.fleeing && (this.fleeing.left -= dt) <= 0) { rattle(w, this); this.fleeing = null; }
     if (this.tumbling) return this.roll(dt); if (this.down > 0) { const bed = inside(this)?.thing; if (bed && harmed(w, this, bed, dt)) return; if (this.down < 90) this.down -= dt; if (this.down <= 0) { this.state = 'idle'; this.asleep = false; this.felled = null; const f = this.fleeing; if (f) this.goTo(f.to, { run: true, why: f.cause }); } this.ground(dt); return; }
     if (this.fleeing && !this.fleeing.there && !this.path.length && !choking(this.room)) { this.fleeing.there = true; settle(w, this); }
     if (this.beside) getUp(this, dt); if (this.freeze > 0 && !this.fleeing) { if (this.using && dropped(w, this)) return; if (this.jolted()) return; this.freeze -= dt; this.speed = 0; this.ground(dt); return; }
@@ -235,7 +236,7 @@ export class Crowd {
   constructor(world) { this.world = world; this.jobs = []; this.fallen = []; this.tick = 0; setup(world); }
 
   hear(e) {
-    const w = this.world; if (['slipped', 'trips'].includes(e.kind) && e.who) this.fallen.push(e); attend(w, e); upsets(w, e); quarrels(w, e); alarms(w, e); if (e.kind === 'fall' && e.thing?.def.drapes && e.thing.def.mount === 'ceiling') enfold(w, e); rules(w, e); mishaps(w, e); heed(w, e); if (e.kind === 'shot' || e.kind === 'whistle' || e.kind === 'switched_on' && e.thing.type === 'telephone' && e.cause?.kind === 'gadget') lure(w, e); if (e.kind === 'animal_loose') return void w.animals.push(new Animal(w, e.animal, e.thing.pos, e)); if (['uses', 'flees', 'shot', 'startled', 'investigates', 'answers', 'dozes_off', 'freed', 'gadget', 'paged', 'seasoned', 'strung', 'lured', 'alarmed', 'tells', 'shouts', 'noticed', 'escapes', 'away'].includes(e.kind) || FLUIDS[e.fluid]?.unnoticed || !e.at && !e.room) return;
+    const w = this.world; if (['slipped', 'trips'].includes(e.kind) && e.who) this.fallen.push(e); attend(w, e); upsets(w, e); touched(w, e); quarrels(w, e); alarms(w, e); if (e.kind === 'fall' && e.thing?.def.drapes && e.thing.def.mount === 'ceiling') enfold(w, e); rules(w, e); mishaps(w, e); heed(w, e); if (e.kind === 'shot' || e.kind === 'whistle' || e.kind === 'switched_on' && e.thing.type === 'telephone' && e.cause?.kind === 'gadget') lure(w, e); if (e.kind === 'animal_loose') return void w.animals.push(new Animal(w, e.animal, e.thing.pos, e)); if (['uses', 'flees', 'shot', 'startled', 'investigates', 'answers', 'dozes_off', 'sleepwalks', 'freed', 'gadget', 'paged', 'seasoned', 'strung', 'lured', 'alarmed', 'tells', 'shouts', 'noticed', 'escapes', 'away'].includes(e.kind) || e.only || FLUIDS[e.fluid]?.unnoticed || !e.at && !e.room) return;
     if (e.kind === 'alarm') return void w.after(1, () => { for (const p of w.people) if (p.able) { p.goTo({ ...(w.exit ?? { x: 0, y: 0, z: 0 }), x: (w.exit?.x ?? 0) + (w.random() - 0.5) * 4 }, { run: p.traits.nervous > 0.5, why: e }); p.idle = 30; p.bring(e, w.roomAt(p.goal?.at ?? p.pos)); } });
     const at = e.at ?? { x: (e.room.min.x + e.room.max.x) / 2, y: e.room.min.y, z: (e.room.min.z + e.room.max.z) / 2 };
     const aware = w.people.filter(p => p.able && p !== e.who && notices(w, p, e, at));
@@ -258,7 +259,7 @@ export class Crowd {
 
   step(dt) {
     const w = this.world; stepRides(w, dt); stepDoors(w, dt); stepHoists(w, dt); stepBackrooms(w, dt); stepOutside(w, dt); stepQuarrels(w); stepNerves(w); if (this.tick % 6 === 0) thinIce(w); for (const p of w.people) p.step?.(dt); for (const a of w.animals) a.step(dt); if (this.tick % 6 === 0) stepAttention(w); if (++this.tick % 12) return;
-    const fires = blazes(w); for (const p of w.people) { if (p.dead || !p.sees) continue; const r = p.room; if (r.air.smoke / r.volume > 0.12) { p.exposure += 0.25; if (p.exposure > 8) p.die('smoke', r.smokeBy); } p.stifled = r.air.gas / r.volume > 0.12 ? (p.stifled ?? 0) + (p.able ? 0.05 : 0.2) : 0; if (p.stifled > 12) p.die('poisoned', w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas')); if (!p.able) continue; if (reeks(r) && !p.traits.noNose && !p.fleeing) { const e = w.emit('smells_gas', { at: p.pos, who: p, cause: w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas') }); p.flee(p.pos, e); } if (smoky(r) && !p.fleeing) p.flee(p.pos, r.smokeBy); const f = !p.fleeing && dreads(w, p, fires); if (f) p.flee(f.at, f.cause);
+    const fires = blazes(w); for (const p of w.people) { if (p.dead || !p.sees) continue; const r = p.room; if (r.air.smoke / r.volume > 0.12) { p.exposure += 0.25; if (p.exposure > 8) p.die('smoke', r.smokeBy); } p.stifled = r.air.gas / r.volume > 0.12 ? (p.stifled ?? 0) + (p.able ? 0.05 : 0.2) : 0; if (p.stifled > 12) p.die('poisoned', w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas')); if (!p.able || p.sleepwalks) continue; if (reeks(r) && !p.traits.noNose && !p.fleeing) { const e = w.emit('smells_gas', { at: p.pos, who: p, cause: w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas') }); p.flee(p.pos, e); } if (smoky(r) && !p.fleeing) p.flee(p.pos, r.smokeBy); const f = !p.fleeing && dreads(w, p, fires); if (f) p.flee(f.at, f.cause);
       for (const d of w.people) if (d.dead && !d.dead.found && !d.dead.hidden && d !== p && p.sees(d.pos)) { d.dead.found = true; d.dead.foundBy = p; w.emit('body_found', { at: d.pos, who: p, body: d, loud: 1, cause: d.dead.event }); } }
     learn(w, this);
     for (const j of this.jobs) { if (j.done) continue; if (j.who?.job === j && (j.who.able || j.role === 'cleaner')) { if (j.who.using?.verb === 'clean') j.begun = true; if (j.who.able && (j.who.goal || j.who.using || j.busy > w.time)) continue; if (j.role === 'cleaner' && !(j.begun && j.who.able && !j.who.fleeing)) letGo(j); else { const more = unfinished(w, j); j.who.job = null; if (more) j.who = null; else j.done = true; } continue; } const who = w.people.filter(p => p.role === j.role && takes(w, j, p) && p.able && (FIREMEN.has(j.role) || !barred(w, p).has(j.room)) && !p.job && !p.fleeing && !p.carrying).sort((a, b) => flat(a.pos, j.at) - flat(b.pos, j.at))[0]; if (!who) continue; if (j.who?.job === j) j.who.job = null; j.who = who; who.job = j; const verb = j.role === 'engineer' ? 'repair' : j.role === 'guard' ? 'look' : RELIGHT.has(j.cause.kind) ? 'light' : 'clean'; j.first = j.role === 'engineer' ? culprit(w, who, own(w, j), j.cause) : null; const thing = j.first ?? own(w, j), on = !!thing && !thing.gone, where = on ? thing.pos : j.at, stairs = verb === 'clean' && (messOn(w, where) ?? (w.puddles.includes(j.cause.puddle) && flightOf(w.links, j.cause.puddle))), wet = stairs && wetOn(w, stairs, where), flight = !!stairs && !(wet && !wet.flight && fromAbove(w, who, stairs)) && stairs, went = flight ? climbTo(w, who, flight, j) : on ? who.goUse(thing, verb, { why: j.cause }) : who.goTo(endOf(w, who, j.at) ?? { ...j.at, y: j.room?.min.y ?? j.at.y }, { why: j.cause, then: () => (verb === 'clean' ? wipe(w, who, j, j.at) : who.using = null) }); if (!went) j.tried.add(who); else if (!flight && !on && verb === 'clean' && w.puddles.includes(j.cause.puddle)) who.path = stopAt(who.pos, who.path, j.cause.puddle); }

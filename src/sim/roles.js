@@ -16,11 +16,11 @@ const sideOf = name => (name.startsWith('left') ? -1 : name.startsWith('right') 
 // In a heap every piece with others on top of it holds them up. Returns the part that counts as hit, for a shot at a point.
 export const bears = (t, at) => (t.def.heap && at && !t.gone && t.up > 0.8 && at.y - t.pos.y + t.half.y < t.def.heap ? t.supports()[0] ?? null : null);
 
-function ping(world, thing, part, { dir, cause, how }) {
+function ping(world, thing, part, { dir, cause, how, bounces }) {
   const m = mat(part), e = world.emit('ping', { thing, part: part.name, loud: 0.25 + m.loud * 0.6, cause });
   if (how === 'bullet') {
     world.push(thing, dir, Math.min(12 / thing.def.mass, 2.5), e, true);
-    if (m.ricochet && world.random() < m.ricochet) { const r = world.emit('ricochet', { thing, loud: 0.5, cause: e }); world.strike(thing.pos, { x: dir.x + (world.random() - 0.5) * 1.6, y: -dir.y + (world.random() - 0.5) * 0.6, z: -dir.z + (world.random() - 0.5) * 0.8 }, 700, r, { skip: thing }); }
+    if (m.ricochet && !bounces && world.random() < m.ricochet) { const r = world.emit('ricochet', { thing, loud: 0.5, cause: e }); world.strike(thing.pos, { x: dir.x + (world.random() - 0.5) * 1.6, y: -dir.y + (world.random() - 0.5) * 0.6, z: -dir.z + (world.random() - 0.5) * 0.8 }, 700, r, { skip: thing }); }
     if (m.absorbs > 0.5) world.emit('tear', { thing, part: part.name, cause: e });
   }
   return e;

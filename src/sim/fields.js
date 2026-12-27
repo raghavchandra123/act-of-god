@@ -108,9 +108,9 @@ function fluids(world, dt) {
     if (t.venting && t.def.vents) { t.room.air[t.def.vents] += dt * 2; if (t.def.vents === 'smoke') t.room.smokeBy = t.venting; }
   }
   for (const q of world.puddles) {
-    const f = FLUIDS[q.fluid], env = q.room.temp; q.temp += (env - q.temp) * dt * (q.room.outdoors ? 0.12 : 0.04);
+    const f = FLUIDS[q.fluid], env = q.room.temp; q.temp += (env - q.temp) * dt * (q.room.outdoors ? 0.12 : 0.04) / (q.slow ?? 1);
     if (!q.frozen && q.temp <= f.freeze && f.freeze > -Infinity) { q.frozen = true; world.emit('froze', { at: q.at, room: q.room, puddle: q, cause: q.cause }); }
-    if (q.frozen && q.temp > f.freeze + 1) { q.frozen = false; world.emit('thawed', { at: q.at, room: q.room, puddle: q, cause: q.cause }); }
+    if (q.frozen && q.temp > f.freeze + 1) { q.frozen = false; q.slow = 1; world.emit('thawed', { at: q.at, room: q.room, puddle: q, cause: q.cause }); }
     if (q.burning) { q.burning.left -= dt; q.room.air.smoke += dt; q.room.smokeBy = q.burning.cause; q.room.temp += dt * 0.5; q.litres *= 1 - dt * 0.05; if (q.burning.left <= 0) { q.litres = 0; world.emit('burnt', { at: q.at, room: q.room, cause: q.burning.cause }); } }
     else if (!q.frozen && !q.room.outdoors) q.litres -= dt * 0.002 * Math.max(q.r, 0.2);
     if (f.puts_out && !q.frozen) for (const t of world.things.values()) if (!t.gone && under(t, q) && flat(t.pos, q.at) < q.r + Math.min(t.half.x, t.half.z)) soak(world, t, dt * 0.35, q.cause);

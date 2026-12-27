@@ -8,12 +8,14 @@ import { GADGETS } from '../src/sim/gadgets.js';
 import { makeContract, buildWorld } from '../src/sim/contract.js';
 import { fresh, offers } from '../src/play/career.js';
 import { Plan } from '../src/play/plan.js';
+import { Meters } from '../src/play/meters.js';
+import { gear } from '../src/sim/upgrades.js';
 
 const body = page('desk', 'hud'), { Hud } = await import('../src/play/hud.js'), hud = body.querySelector('#hud'), H = new Hud(), career = fresh(1), offer = offers(career)[0]; let clock = 0;
 const night = (id, mode = 'still') => {
   const contract = makeContract(offer.seed, { level: offer.level }), built = buildWorld(contract), g = { id, ...GADGETS[id], left: 3 }, asked = [], c = new THREE.PerspectiveCamera(34, 16 / 9, 1, 2200); c.position.set(0, 10.4, 103); c.updateMatrixWorld(); c.updateProjectionMatrix(); built.world.run(6);
   const view = { camera: c, scoped: true, zoom: 1, k: 1, dir: c.getWorldDirection(new THREE.Vector3()), renderer: { getSize: v => v.set(1600, 900) } }, stage = { scene: new THREE.Scene(), props: { views: new Map() }, effects: { spot: t => t.pos, known: new Map() } }, plan = new Plan(stage, view, new THREE.Texture(), (...a) => { const d = drawn(...a); asked.push(d); return d; });
-  const s = { ...built, contract, offer, career, kit: [g], mode, shots: 0, tool: g, first: null, hover: null, ended: null, filing: 0, aim: { cast: () => null }, limp: () => false, on(f) { this.tell = f; }, mine: () => true, whereabouts: p => new THREE.Vector3(p.pos.x, p.pos.y + 1.6, p.pos.z), aimed: h => ({ thing: h.kind === 'thing' ? h.thing : null, part: h.part ?? null, who: h.person ?? null, what: null, animal: null, beast: null, wall: h.kind === 'wall', at: h.at, dir: { x: 0, y: 0, z: -1 } }) };
+  const s = { ...built, contract, offer, career, kit: [g], meters: new Meters(), rifle: gear('rifle'), mode, shots: 0, tool: g, first: null, hover: null, ended: null, filing: 0, aim: { cast: () => null }, limp: () => false, on(f) { this.tell = f; }, mine: () => true, whereabouts: p => new THREE.Vector3(p.pos.x, p.pos.y + 1.6, p.pos.z), aimed: h => ({ thing: h.kind === 'thing' ? h.thing : null, part: h.part ?? null, who: h.person ?? null, what: null, animal: null, beast: null, wall: h.kind === 'wall', at: h.at, dir: { x: 0, y: 0, z: -1 } }) };
   H.open(s); const point = h => { s.hover = h; asked.length = 0; plan.update(0.3, s); H.update({ scoped: true, t: (clock += 1) }); return { said: asked[0], times: asked.length, words: seen(H.what).join(' '), marks: [...plan.shown.values()].filter(m => m.type === 'guest' && m.on) }; }; return { s, w: s.world, point, end() { H.close(); clearTimeout(H.timer); s.world.physics.free(); } };
 };
 const things = w => [...w.things.values()].filter(t => t.room && Object.keys(t.parts).length).map(t => ({ kind: 'thing', thing: t, part: Object.keys(t.parts)[0], at: { ...t.pos } }));

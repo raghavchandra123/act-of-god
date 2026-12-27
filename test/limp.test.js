@@ -1,3 +1,5 @@
+import { Meters } from '../src/play/meters.js';
+import { gear } from '../src/sim/upgrades.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,7 +19,7 @@ for (const b of BODIES) { const [head, attrs] = pack(`${b}_far`), tiny = { head:
 buildProps();
 const body = page('desk', 'hud'), { Hud } = await import('../src/play/hud.js'), { Session } = await import('../src/play/session.js'), H = new Hud(), hud = body.querySelector('#hud');
 const quiet = () => new Proxy({}, { get: () => () => {} }), c = fresh(1), o = offers(c)[0], k = makeContract(o.seed, { level: o.level });
-const session = (w, p) => { const a = createActor(p); p.target = true; const s = Object.assign(Object.create(Session.prototype), buildWorld(k), { world: w, target: p, stage: { props: quiet(), effects: quiet() }, crowd: { actors: new Map([[p, a]]), update: dt => a.update(dt, p, w), mark() {} }, view: {}, look: () => ({ kind: 'person', person: p, zone: 'chest' }), offer: o, career: c, contract: k, kit: [], tool: null, first: null, mode: 'live', acc: 0, reload: 0, slow: 0, lines: [], cursor: w.events.length, shots: 0, ended: null, filing: 0, hover: null, tick: 0, listeners: new Set() }); H.open(s); return s; };
+const session = (w, p) => { const a = createActor(p); p.target = true; const s = Object.assign(Object.create(Session.prototype), buildWorld(k), { world: w, target: p, stage: { props: quiet(), effects: quiet() }, crowd: { actors: new Map([[p, a]]), update: dt => a.update(dt, p, w), mark() {} }, view: {}, look: () => ({ kind: 'person', person: p, zone: 'chest' }), offer: o, career: c, contract: k, kit: [], meters: new Meters(), rifle: gear('rifle'), tool: null, first: null, mode: 'live', acc: 0, reload: 0, slow: 0, lines: [], cursor: w.events.length, shots: 0, ended: null, filing: 0, hover: null, tick: 0, listeners: new Set() }); H.open(s); return s; };
 const HIDDEN = { 'in the tank': DEATHS.suffocated.tank, 'in the closed wall bed': DEATHS.suffocated['wall bed'], 'behind the wall bed': DEATHS.crushed['wall bed'], 'under the ice': DEATHS.drowned.lake, 'under a chandelier': DEATHS.crushed.chandelier };
 
 for (const [where, make] of Object.entries(HIDDEN)) test(`dead, and ready to be filed, only once the body lies still: ${where}`, () => {
