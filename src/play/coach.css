@@ -5,6 +5,7 @@
 #lesson b { font-size: 23px; line-height: 1.15; font-weight: 700; font-stretch: 86%; color: var(--ribbon); } #lesson .pic { --s: 30px; } #lesson kbd { font-size: 17px; } #lesson kbd:last-of-type { margin-right: 4px; }
 #lesson ol { display: flex; gap: 7px; } #lesson li { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--carbon); } #lesson .done { background: var(--carbon); } #lesson .now { background: var(--carbon); outline: 1.5px solid var(--carbon); outline-offset: 2.5px; margin: 0 3px; }
 #lesson.bad b { color: var(--stamp); }
+#redo { position: absolute; right: 26px; top: 24px; display: flex; align-items: center; gap: 9px; padding: 7px 14px 7px 9px; color: #fff; background: linear-gradient(90deg, var(--carbon) calc(var(--held, 0) * 100%), rgba(7, 13, 32, .78) 0); } #redo b { font-size: 17px; font-weight: 600; }
 @keyframes slip { from { transform: translateY(9px); opacity: 0; } }
 @media (max-height: 640px) { #lesson { bottom: 108px; } }
 @media (prefers-reduced-motion: reduce) { #lesson p { animation: none; } #veil { transition: none; } }

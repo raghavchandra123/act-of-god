@@ -8,6 +8,7 @@ import { Sprites } from './marks.js';
 import { place } from './plan.js';
 
 const CHALK = new THREE.Color('#f4f7fb'), LOOK = 1, GLANCE = 7, NEAR = 0.2, ASK = 0.25, SAID = 1.9, GREETING = 7, STUCK = 8, EDGE = 0.8, REEL = 4, MISSED = 1.2;
+export const HOLD = 0.6;
 const press = (key, say, more) => ({ keys: [key], say, ...more }), click = (say, more) => ({ pic: 'mouse_left', keys: ['Click'], say, ...more });
 const shot = (role, part = c => c.roles[role].part) => c => c.world.events.some(e => e.kind === 'shot' && e.thing === c.roles[role].thing && [e.part, null].includes(part(c))), dead = c => !!c.target.dead, reeling = c => dead(c) || c.world.events.some(e => e.kind === 'gadget' && e.gadget === 'winch' && c.world.time - e.time < REEL);
 const scope = { pic: 'mouse_right', keys: ['Right click'], say: 'Look closer.', live: true, done: c => c.scoped };
@@ -38,7 +39,7 @@ export function next(steps, c, done) { for (const s of steps) { if (done.has(s))
 
 export class Coach {
   constructor(stage, view, art) {
-    this.stage = stage; this.view = view; this.root = document.getElementById('coach'); this.root.innerHTML = '<div id="veil"></div><div id="lesson" role="status"></div>'; this.card = this.root.querySelector('#lesson'); this.sprites = new Sprites(8, art); stage.scene.add(this.sprites.mesh); this.glow = new Glow(stage.scene); this.s = null; this.time = 0;
+    this.stage = stage; this.view = view; this.root = document.getElementById('coach'); this.root.innerHTML = '<div id="veil"></div><div id="lesson" role="status"></div><div id="redo"><kbd>Hold R</kbd> <b>Restart lesson</b></div>'; this.card = this.root.querySelector('#lesson'); this.chip = this.root.querySelector('#redo'); this.held = 0; this.sprites = new Sprites(8, art); stage.scene.add(this.sprites.mesh); this.glow = new Glow(stage.scene); this.s = null; this.time = 0;
   }
   open(session, i, tell) {
     Object.assign(this, { s: session, i, tell, id: LESSONS[i].id, roles: roles(session.world, LESSONS[i].id), done: new Set(), step: undefined, waited: 0, rested: 0, ask: 0, under: false, called: false, found: false, fate: null, told: false, tried: null }); this.root.hidden = false; this.root.classList.remove('dark'); this.last = null;
@@ -46,6 +47,8 @@ export class Coach {
   }
   close() { this.s = null; this.root.hidden = true; this.hide(); }
   dim() { this.root.classList.add('dark'); }
+  redo() { this.told = true; this.tell('again', 0); }
+  hold(dt, on) { const was = this.held; this.held = on ? Math.min(HOLD, was + dt) : 0; if (this.held !== was) this.chip.style.setProperty('--held', this.held / HOLD); if (this.held === HOLD && was < HOLD) this.redo(); }
   hide() { this.glow.hide(); this.sprites.begin(0); this.sprites.end(); }
   get world() { return this.s.world; } get target() { return this.s.target; } get mode() { return this.s.mode; } get scoped() { return this.view.scoped; } get tool() { return this.s.tool?.id ?? null; } get hooked() { return !!this.s.first; } get halt() { return !!this.s && this.under && !this.target.dead; }
 
@@ -57,8 +60,8 @@ export class Coach {
   now() { if (this.fate) return null; return dead(this) ? (this.s.limp() && !this.s.filing && !this.s.ended ? FILE : null) : next(STEPS[this.id], this, this.done); }
   follow() { const step = this.now(); if (step === this.step) return; if (this.step && !this.fate) this.tell('step'); this.step = step; this.waited = this.rested = 0; this.tried = null; }
   shows(step) { if (!step) return null; const late = this.waited > STUCK || this.tried !== null && this.time - this.tried > MISSED; return step.point ?? (late && step.hint || null); }
-  update(dt, s) {
-    if (this.s) this.root.hidden = !s; if (!s || s !== this.s) return this.hide(); this.time += dt; this.waited += dt; if ((this.ask -= dt) <= 0 || s.mode === 'fast') { this.ask = ASK; this.notice(); }
+  update(dt, s, redo = false) {
+    if (this.s) this.root.hidden = !s; if (!s || s !== this.s) return this.hide(); this.hold(dt, redo); this.time += dt; this.waited += dt; if ((this.ask -= dt) <= 0 || s.mode === 'fast') { this.ask = ASK; this.notice(); }
     if (!this.told && (this.fate || s.ended)) { this.told = true; this.left = this.fate ? SAID : 0; this.tell(this.fate ? 'again' : 'next', this.left); }
     this.follow(); const { step } = this; this.write(this.fate ? { say: FAILED[this.fate] } : step); const to = this.shows(step); this.point(to && !this.target.dead ? this.roles[to] : null, dt);
   }
