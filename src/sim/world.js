@@ -77,7 +77,7 @@ export class World {
     this.random = rng(seed); this.time = 0; this.ticks = 0; this.nextId = 1;
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); this.physics.timestep = DT;
     this.rooms = new Map(); this.links = []; this.things = new Map(); this.byCollider = new Map(); this.people = [];
-    this.puddles = []; this.embers = []; this.timers = []; this.events = []; this.circuits = new Map(); this.animals = []; this.rides = []; this.wires = []; this.crowd = new Crowd(this); this.looks = []; this.listeners = [e => this.crowd.hear(e), e => answer(this, e)];
+    this.puddles = []; this.embers = []; this.timers = []; this.events = []; this.circuits = new Map(); this.animals = []; this.rides = []; this.wires = []; this.flights = []; this.alarm = null; this.crowd = new Crowd(this); this.looks = []; this.listeners = [e => this.crowd.hear(e), e => answer(this, e)];
     this.unbuilt = false; this.shell = []; this.built = { boxes: [], panes: [] }; this.walls = new Set(); this.byPane = new Map(); this.draughts = []; this.thrown = new Map(); this.moving = new Map(); this.swaying = new Map(); this.tipping = new Map();
   }
 

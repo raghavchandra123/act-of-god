@@ -10,6 +10,7 @@ import { soak } from './fields.js';
 import { takes } from './habits-public.js';
 import { drop, storms } from './quarrel.js';
 import { WIDEST, bent, swung } from './swing.js';
+import { flies, yanked } from './attention.js';
 
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const GRUDGE = -0.25, FOOD = new Set(['nuts', 'shellfish']);
@@ -163,7 +164,7 @@ const along = (from, to) => { const x = to.x - from.x, z = to.z - from.z, n = Ma
 const above = (t, p) => { const c = t.pos, x = p.x - c.x, z = p.z - c.z, k = Math.cos(t.yaw), s = Math.sin(t.yaw); return Math.abs(x * k - z * s) <= t.half.x && Math.abs(x * s + z * k) <= t.half.z; };
 const laden = (w, t) => [...w.things.values()].filter(o => o !== t && !o.gone && !o.fixed && Math.abs(o.pos.y - o.half.y - t.pos.y - t.half.y) < 0.12 && above(t, o.pos));
 
-function hook(w, p, to, cause) { const u = p.using, e = w.emit('hooked', { at: p.pos, room: p.room, who: p, loud: 0.4, cause }); reel(w, () => chest(p), to, 0.9); p.trip(e); if (u?.thing.def.bathes) p.knock(5, e, null); return e; }
+function hook(w, p, to, cause) { const u = p.using, e = w.emit('hooked', { at: p.pos, room: p.room, who: p, loud: 0.4, cause }); reel(w, () => chest(p), to, 0.9); p.trip(e); if (u?.thing.def.bathes) p.knock(5, e, null); yanked(w, p, e); return e; }
 
 function strip(w, t, p, to, cause) {
   p.broken = true; p.role = 'loose'; const load = laden(w, t), e = w.emit('pulled_off', { thing: t, part: p.name, to: { ...to }, load: load.length, loud: 0.35, cause }), d = along(t.pos, to), top = t.pos.y + t.half.y; reel(w, () => t.pos, to, 0.9);
@@ -179,7 +180,7 @@ function whip(w, t, to, cause) {
 }
 
 function drag(w, t, to, cause) {
-  const e = w.emit('dragged', { thing: t, loud: 0.45, cause }); if (wielded(t)) drop(w, t.carrier, e); for (const s of t.supports()) if (t.fixed) w.breakPart(t, s, { dir: { x: to.x - t.pos.x || 0.01, y: 0, z: to.z - t.pos.z || 0.01 }, cause: e, how: 'strain' });
+  const e = w.emit('dragged', { thing: t, loud: 0.45, cause }); flies(w, t, e); if (wielded(t)) drop(w, t.carrier, e); for (const s of t.supports()) if (t.fixed) w.breakPart(t, s, { dir: { x: to.x - t.pos.x || 0.01, y: 0, z: to.z - t.pos.z || 0.01 }, cause: e, how: 'strain' });
   if (t.fixed) w.release(t, e); if (t.joint) w.release(t, e); w.line = { thing: t, to: { ...to }, until: w.time + 1.6 }; t.cause = e; const o = basin(w, t, to); if (!t.within) haul(w, t, to, o, e); else if (o === t.within) dunk(w, t, o, to, e); else fish(w, t, to, () => haul(w, t, to, o, e)); return e;
 }
 

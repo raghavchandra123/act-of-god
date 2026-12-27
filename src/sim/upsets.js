@@ -20,6 +20,7 @@ export function upsets(w, e) {
 }
 
 export function startles(w, e, p) { const head = { ...p.pos, y: p.pos.y + 1.2 }, by = passing(w, e, p.room, head); return by && dist(by, head) < PASS ? by : hearing(w, e, p.room, head) > NEAR ? e.at : null; }
+export function whizzes(w, e, p) { const head = { ...p.pos, y: p.pos.y + 1.2 }, by = passing(w, e, p.room, head); return !!by && dist(by, head) < PASS; }
 function nearMiss(w, e) {
   if (!e.at) return; const close = []; for (const p of w.people) { if (!p.able || !p.room) continue; const at = startles(w, e, p); if (at) close.push([p, at]); } if (!close.length) return;
   w.after(0.12, () => { for (const [p, at] of close) if (p.able && !p.fleeing) jump(w, p, at, e, p !== e.who); });

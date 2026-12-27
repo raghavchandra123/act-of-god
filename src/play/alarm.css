@@ -1,0 +1,11 @@
+#who .alarm { display: inline-flex; align-items: center; gap: 4px; height: 24px; vertical-align: bottom; margin-left: 6px; } #who .alarm .pic { --s: 22px; margin-right: 3px; opacity: .55; }
+#who .alarm i { width: 13px; height: 13px; border: 1.5px solid #ffffffa8; border-radius: 50%; } #who .alarm i.half { background: linear-gradient(90deg, #ffb35c 50%, #0000 0); border-color: #ffb35c; } #who .alarm i.full { background: #ffb35c; border-color: #ffb35c; }
+#who .alarm.up .pic { opacity: 1; color: #ffb35c; } #who .alarm.top .pic { color: #ff7f7f; } #who .alarm.top i { background: #ff7f7f; border-color: #ff7f7f; }
+#who .alarm.new { animation: noticed .6s; } @keyframes noticed { 30% { transform: scale(1.45); } }
+#what .watched { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; color: #ffb35c; } #what .watched i { font: 700 21px/1 var(--typed); }
+.failed { min-height: 100%; display: grid; place-items: center; padding: 24px 30px; } .failed .sheet { position: relative; width: min(760px, 100%); padding: 32px 38px 28px; background: var(--pink); --paper: var(--pink); }
+.failed header { display: flex; align-items: center; gap: 22px; padding-right: 300px; min-height: 124px; } .failed .photo { width: 96px; height: 120px; flex: none; transform: rotate(-2deg); } .failed h2 { font-size: 38px; } .failed p { margin-top: 8px; font: 400 20px/1.3 var(--typed); }
+.failed ul { display: flex; flex-wrap: wrap; gap: 16px 34px; margin: 26px 0 8px; } .failed li { display: flex; align-items: center; } .failed li .seen { display: flex; align-items: center; gap: 10px; } .failed li b { font-size: 21px; } .failed li i { font: 700 20px/1 var(--typed); } .failed li .pic { --s: 36px; }
+.failed .row { margin-top: 24px; }
+@media (max-width: 760px) { .failed header { padding-right: 0; padding-top: 80px; } }
+@media (prefers-reduced-motion: reduce) { #who .alarm.new { animation: none; } }

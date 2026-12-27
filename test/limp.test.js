@@ -24,5 +24,5 @@ for (const [where, make] of Object.entries(HIDDEN)) test(`dead, and ready to be 
   const { w, p } = make(), s = session(w, p), step = () => { s.update(1 / 30); H.update({ scoped: true, t: (clock += 1) }); }, who = () => said(hud.querySelector('#who')), slip = () => !hud.querySelector('#file').hidden; let wait = 0, clock = 0;
   for (let i = 0; i < 3600 && !p.dead; i++) step(); assert.ok(p.dead); assert.ok(!s.limp()); s.file(); assert.equal(s.filing, 0);
   for (; !s.limp() && wait < 200; wait++) { assert.match(who(), /Dying/); assert.doesNotMatch(who(), /Dead/); assert.ok(!seen(hud).includes('Dead')); assert.ok(!slip()); s.file(); assert.equal(s.filing, 0); step(); }
-  assert.ok(s.limp()); assert.ok(wait > 0 && wait < 30 * 4.2, `${wait} frames`); H.update({ scoped: true, t: (clock += 1) }); assert.match(who(), /Dead/); assert.ok(slip()); s.file(); assert.ok(s.filing > 0); H.close(); clearTimeout(H.timer);
+  assert.ok(s.limp()); assert.ok(wait > 0 && wait < 30 * 4.2, `${wait} frames`); H.update({ scoped: true, t: (clock += 1) }); assert.match(who(), /Dead/); assert.ok(slip()); s.file(); assert.ok(s.filing > 0); assert.equal(w.filed, w.time); H.close(); clearTimeout(H.timer);
 });

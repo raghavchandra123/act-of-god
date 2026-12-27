@@ -1,5 +1,6 @@
 import './style.css';
 import './play/coach.css';
+import './play/alarm.css';
 import * as THREE from 'three';
 import { Stage } from './world/stage.js';
 import { THINGS } from './sim/things.js';
@@ -44,7 +45,7 @@ function enter(offer, career, kit, again = null) {
 }
 function hunt(offer, kit, again = null) {
   prepare(desk.contract(offer)); const s = enter(offer, again?.before ?? game.career, kit, again); hud.say(`Somewhere in there is ${s.target.name}, in crimson.`, 5200, true);
-  s.on((kind, d) => { if (kind === 'report') { game.career = d.career; save(game.career); game.state = 'report'; hud.close(); unlock(); prepare(desk.contract(offer), s.start); desk.report(s, { desk: home, again: () => hunt(offer, kit, { before: s.career, career: d.career, best: d.best }) }); } });
+  s.on((kind, d) => { if (kind === 'report') { game.career = d.career; save(game.career); game.state = 'report'; hud.close(); unlock(); prepare(desk.contract(offer), s.start); desk.report(s, { desk: home, again: () => hunt(offer, kit, { before: s.career, career: d.career, best: d.best }) }); } if (kind === 'failed') { game.state = 'report'; hud.close(); unlock(); prepare(desk.contract(offer), s.start); desk.failed(s, { desk: home, again: () => hunt(offer, kit, again) }); } });
 }
 function teach(i) {
   prepare(lessons[i], 0); setWeather(stage, lessons[i].weather); const s = enter({ lesson: i }, fresh(), LESSONS[i].kit); if (lessons[i + 1]) prepare(lessons[i + 1], 0);

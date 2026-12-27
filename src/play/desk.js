@@ -5,7 +5,7 @@ import { soFar, inspect } from '../sim/inspector.js';
 import { RANKS, CAUSES, VERDICTS, offers, rankOf, nextRank, loadout, payout, strictness, clauseMet, toolName, mood, habits, keeping } from './career.js';
 import { glyph, dummy } from './glyphs.js';
 import { portrait } from './portrait.js';
-import { crime, clause, facts, began, happened, ending, noted, holes, fallen } from './short.js';
+import { crime, clause, facts, began, happened, ending, noted, holes, fallen, causes } from './short.js';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return e; };
 const money = n => `£${Math.round(n).toLocaleString('en-GB')}`, cap = s => s[0].toUpperCase() + s.slice(1), low = s => s[0].toLowerCase() + s.slice(1), a = s => `${/^[aeiou]/i.test(s) ? 'an' : 'a'} ${low(s)}`, size = s => s.split(' ').length;
@@ -21,13 +21,13 @@ const fact = f => stop(tip(el('li', { className: `fact ${f.danger ? 'danger' : '
 const rider = (o, whole) => { const c = clause(o.clause); return el('div', { className: 'rider' }, pic(c.icon), el('b', { textContent: c.text }), whole && c.room && pic(c.room, 'where'), el('i', { textContent: `×${o.clause.pays}` })); };
 
 const thin = e => /^Only one thing/.test(e.text);
-export const advice = r => { const worst = [...r.evidence].sort((x, y) => y.points - x.points)[0]?.text ?? ''; return / died too/.test(worst) ? 'Kill only one.' : /^(The same kind|Another guest)/.test(worst) ? 'Try something new.' : / was hit by /.test(worst) ? 'Never shoot guests.' : 'Fewer holes. Longer chain.'; };
+export const advice = r => { const worst = [...r.evidence].sort((x, y) => y.points - x.points)[0]?.text ?? ''; return / saw .* (all by itself|off their feet)/.test(worst) ? 'Somebody saw that.' : /^(The same kind|Another guest)/.test(worst) ? 'Try something new.' : / was hit by /.test(worst) ? 'Never shoot guests.' : r.evidence.some(e => / died too/.test(e.text)) ? 'Kill only one.' : 'Fewer holes. Longer chain.'; };
 const gains = n => list([...n.gadgets.map(g => `the ${toolName(g)}`), n.slots && 'room for one more gadget'].filter(Boolean)), towards = n => `${money(n.needs)} more makes you ${a(n.name)}, with ${gains(n)}.`;
 const TROUBLE = { blocked: ['Not saving.', 'This browser will not keep your career. Carry on by all means, but whatever you earn from now on will be gone once you close the page.'], unreadable: ['Old file lost.', 'Your old file was too damaged to read, so we have opened a new one.'] };
 export const CONTROLS = [['Mouse', 'Aim'], ['Right click', 'Scope'], ['Wheel', 'Zoom'], ['Click', 'Fire'], ['1 to 5', 'Gadgets'], ['Space', 'Stop time'], ['Shift', 'Steady hand'], ['Hold F', 'Skip ahead'], ['A and D', 'Move'], ['T', 'Find target'], ['Enter', 'File claim']];
 export const LEARNED = [
   { icons: ['shot cross'], full: 'Never shoot the person. Nobody can claim for a murder.' }, { icons: ['hung', 'snap', 'crushed'], full: 'Whatever hangs is held up by something small. Shoot that, and it falls.' }, { icons: ['wall', 'curious', 'walk'], full: 'A shot into the wall makes people come and look.' },
-  { icons: ['spill', 'spark', 'electrocuted'], full: 'One thing sets off the next. A longer chain pays more.' }, { icons: ['winch whistler thumb', 'unshot'], full: 'Gadgets leave no bullet holes.' }
+  { icons: ['spill', 'spark', 'electrocuted'], full: 'One thing sets off the next. A longer chain pays more.' }, { icons: ['winch whistler thumb', 'unshot'], full: 'Gadgets leave no bullet holes.' }, { icons: ['eye', 'run', 'station'], full: 'Do not be noticed. Three alarms, and they run for the cable car.' }
 ];
 const CAPTIONS = 16, mishaps = n => Array.from({ length: n }, (_, i) => ({ kind: 'gong', thing: { id: `slot ${i}` } }));
 const paying = web => { const count = n => soFar({ web: () => [...mishaps(1), ...web.slice(0, n)], events: [] }, { dead: { event: null } }).links, found = new Set(); web.forEach((e, i) => { if (count(i + 1) > count(i)) found.add(e); }); return found; };
@@ -91,6 +91,11 @@ export class Desk {
 
   pause({ resume, leave, redo, lesson = false }) { const on = button('go', 'Carry on', resume), file = !lesson && this.file; this.show(el('div', { className: `pause ${lesson ? 'lesson' : ''}` }, file && this.sheet(file.offer), el('div', {}, h(2, 'On hold'), file && el('ul', { className: 'kitlist' }, ...this.kit.map(id => stop(tip(el('li', {}, mute(pic(id)), sr(`${GADGETS[id].name}. ${GADGETS[id].text}`)), `${GADGETS[id].name}. ${GADGETS[id].text}`)))), el('dl', { className: 'keys' }, ...CONTROLS.flatMap(([k, d]) => [el('dt', {}, el('kbd', { textContent: k })), el('dd', { textContent: d })])), el('div', { className: 'row' }, on, lesson && button('plain', 'Restart lesson', redo), lesson ? tip(button('plain', 'Skip training', leave), 'It stays on the desk, if you want it later.') : tip(button('plain', 'Drop the case', leave), 'Dropping a case costs nothing.'))))); on.focus({ preventScroll: true }); }
 
+  failed(session, { desk, again }) {
+    const { target: t, world: w, ended: { failed } } = session, gone = failed === 'away', dead = fallen(w, t), rows = gone ? causes(w) : dead, word = gone ? 'Got away' : 'Case lost', reason = gone ? 'Scared off.' : dead.length === 2 ? 'Two bystanders died.' : `${dead.length} bystanders died.`, why = gone ? `${t.name} took the cable car. ${rows.map(r => r.full).join(' ')}` : `${dead.map(d => d.full).join(' ')}`;
+    const back = button('go', 'Try again', again), stamp = el('div', { className: 'stamp bad', textContent: word }); this.show(el('div', { className: 'failed' }, el('div', { className: 'sheet' }, el('header', {}, photo(t), el('div', {}, h(2, t.name), el('p', { textContent: reason }), sr(`${word}. ${why}`))), stamp, el('ul', {}, ...rows.map(r => stop(tip(el('li', {}, mute(el('span', { className: 'seen' }, pic(r.icon), el('b', { textContent: r.text }), r.n > 1 && el('i', { textContent: `×${r.n}` }))), sr(r.full)), r.full)))), el('div', { className: 'row' }, back, button('plain', 'Next case', desk))))); back.focus({ preventScroll: true });
+    this.typing = setTimeout(() => { stamp.classList.add('down'); this.sound?.stamp(); }, 350);
+  }
   graduate({ go, first }) {
     const on = button('go', first ? 'First case' : 'Next case', go), stamp = el('div', { className: 'stamp', textContent: 'Hired' }), rows = LEARNED.map(({ icons, full }) => stop(tip(el('li', {}, mute(el('span', { className: 'seen' }, ...icons.map(ids => el('span', { className: 'beat' }, ...ids.split(' ').map(id => pic(id, 'disc')))))), sr(full)), full)));
     this.show(el('div', { className: 'graduate' }, el('div', { className: 'sheet' }, el('div', { className: 'photo', innerHTML: dummy(true) }), el('div', {}, h(2, 'First day'), stamp, el('ol', { className: 'learned' }, ...rows)), el('div', { className: 'row' }, on)))); on.focus({ preventScroll: true });

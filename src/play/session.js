@@ -9,16 +9,17 @@ import { LANE } from './view.js';
 import { missed } from './describe.js';
 import { zoneOf } from './body.js';
 import { holding } from '../sim/uses.js';
+import { over, wouldSee } from '../sim/attention.js';
 import { strictness, clauseMet, record, improve } from './career.js';
 
 const THINGS_ONLY = new Set(['thumb', 'seasoning', 'nightcap']), SERVED = new Set(['seasoning', 'nightcap']), BITES = new Set(['glass', 'plate', 'canape']);
 const SPLINTERS = { glass: 'glass', plate: 'ceramic', bauble: 'glass' };
-const AHEAD = 2.5, RATE = { live: 1, focus: 0.22, fast: 5, still: 0 };
+const AHEAD = 2.5, GONE = 2.8, RATE = { live: 1, focus: 0.22, fast: 5, still: 0 };
 
 export class Session {
   constructor(stage, view, offer, career, loadout, { ready, again = null }) {
     Object.assign(this, { stage, view, offer, career, again, lesson: offer.lesson !== undefined }, ready.finish()); stage.open(this.world); this.ahead = new Foresight(this.world); this.pull = null;
-    this.crowd = new Crowd(stage, this.world); this.aim = new Aim(stage, view, this.crowd.actors, this.crowd.animals); this.kit = loadout.map(id => ({ id, ...GADGETS[id], left: GADGETS[id].uses })); this.tool = null; this.first = null; this.mode = 'live'; this.acc = 0; this.reload = 0; this.slow = 0; this.lines = []; this.cursor = this.world.events.length; this.shots = 0; this.ended = null; this.filing = 0; this.listeners = new Set(); this.hover = null; this.tick = 0; this.known = false;
+    this.crowd = new Crowd(stage, this.world); this.aim = new Aim(stage, view, this.crowd.actors, this.crowd.animals); this.kit = loadout.map(id => ({ id, ...GADGETS[id], left: GADGETS[id].uses })); this.tool = null; this.first = null; this.mode = 'live'; this.acc = 0; this.reload = 0; this.slow = 0; this.lines = []; this.cursor = this.world.events.length; this.shots = 0; this.ended = null; this.filing = 0; this.listeners = new Set(); this.hover = null; this.tick = 0; this.known = false; this.seers = []; this.fate = null;
   }
   on(f) { this.listeners.add(f); } tell(kind, data = {}) { for (const f of this.listeners) f(kind, data); }
 
@@ -44,12 +45,12 @@ export class Session {
   pick(i) { const g = i === null ? null : this.kit[i]; if (g && !g.left) return this.tell('refused', { why: `No ${g.name.toLowerCase()} left.` }); this.tool = g === this.tool ? null : g ?? null; this.first = null; this.tell('tool', { tool: this.tool }); }
   still() { if (this.ended) return; this.mode = this.mode === 'still' ? 'live' : 'still'; this.tell('mode', { mode: this.mode }); }
   limp(p = this.target) { return !!p.dead && this.crowd.actors.get(p).limp; }
-  file() { if (this.filing || this.ended || !this.limp()) return; this.filing = this.lesson ? 0.8 : 3.2; this.mode = 'live'; this.tell('filing', {}); }
+  file() { if (this.filing || this.ended || !this.limp()) return; this.filing = this.lesson ? 0.8 : 3.2; this.world.filed = this.world.time; this.mode = 'live'; this.tell('filing', {}); }
 
   // What the second point would do is worked out a little in every frame.
   foresee() {
-    if (!this.tool?.two || !this.first || !this.hover || this.ended || this.filing) { if (this.pull) this.ahead.clear(); return (this.pull = null); }
-    this.pull = this.ahead.ask({ ...this.first, to: this.aimed(this.hover) }); const until = performance.now() + AHEAD; while (this.ahead.step(4) && performance.now() < until);
+    if (!this.tool?.two || !this.first || !this.hover || this.ended || this.filing) { if (this.pull) this.ahead.clear(); this.seers = []; return (this.pull = null); }
+    this.pull = this.ahead.ask({ ...this.first, to: this.aimed(this.hover) }); const until = performance.now() + AHEAD; while (this.ahead.step(4) && performance.now() < until); this.seers = wouldSee(this.world, this.pull);
   }
 
   rate() { if (this.filing) return 9; if (this.mode === 'still') return 0; return this.slow > 0 ? 0.28 : RATE[this.mode]; }
@@ -58,8 +59,9 @@ export class Session {
     while (this.acc >= DT && n < 14) { if (this.acc < DT * 2 || n === 13) this.mark(); w.step(); this.acc -= DT; n++; } if (n === 14) this.acc = 0; const k = this.acc / DT; this.stage.props.blend = k;
     if (this.target.dead && !this.known) { this.known = true; if (this.target.dead.how !== 'shot') this.slow = 1.5; this.tell('killed', { how: this.target.dead.how }); }
     const ds = dt * rate; this.crowd.update(ds, k, this.view);
-    this.listen(dt); if (++this.tick % 2 === 0) { this.hover = this.look(); if (Math.abs(this.view.wantX - this.view.x) < 0.05) this.view.far = LANE.z - (this.hover?.point?.z ?? 0); } this.foresee(); if (this.filing && (this.filing -= dt) <= 0) this.finish(); return ds;
+    this.listen(dt); if (++this.tick % 2 === 0) { this.hover = this.look(); if (Math.abs(this.view.wantX - this.view.x) < 0.05) this.view.far = LANE.z - (this.hover?.point?.z ?? 0); } this.foresee(); if (this.filing && (this.filing -= dt) <= 0) this.finish(); this.judge(dt); return ds;
   }
+  judge(dt) { const why = this.ended ? null : over(this.world); if (!why) return void (this.fate = null); if (this.fate?.why !== why) this.fate = { why, left: GONE }; if ((this.fate.left -= dt) <= 0) { this.ended = { failed: why }; this.tell('failed', this.ended); } }
   whereabouts(p = this.target, bone = 'chest') { return this.crowd.actors.get(p).human.bones[bone].getWorldPosition(new THREE.Vector3()); }
   vantage(p = this.target) {
     const spots = ['head', 'chest', 'hips'].map(n => this.whereabouts(p, n)), sees = (x, need) => { const o = this.view.eye(x); return spots.filter(q => this.aim.cast(o, q.clone().sub(o).normalize())?.person === p).length >= need; };

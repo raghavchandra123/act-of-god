@@ -26,13 +26,13 @@ export const STEPS = {
     click('One thing sets off the next. Spill the champagne.', { hint: 'first', done: c => shot('first', () => null)(c) || soaked(c.world) || dead(c) }), click('Wet floor. Now the heat lamp.', { hint: 'second', done: c => shot('second')(c) || dead(c) })
   ],
   tools: [
-    press('1', 'The winch leaves no hole.', { live: true, done: c => c.tool === 'winch' || reeling(c) }), click(c => `Hook the ${name(c.roles.pull)}.`, { hint: 'pull', live: true, done: c => c.hooked || reeling(c) }), click('Pull it into them.', { hint: 'to', live: true, done: reeling })
+    press('1', 'The winch leaves no hole.', { live: true, done: c => c.tool === 'winch' || reeling(c) }), click(c => `Hook the ${name(c.roles.pull)}.`, { hint: 'pull', live: true, done: c => c.hooked === c.roles.pull.thing || reeling(c) }), click('Tip it onto them. Short pulls look natural.', { hint: 'to', live: true, done: reeling })
   ],
-  free: [{ say: 'Your turn. Anything goes.', done: c => c.waited > GREETING }]
+  free: [{ say: 'Your turn. Stay unnoticed.', done: c => c.waited > GREETING }]
 };
 const name = r => (r.part && r.thing.def.parts.length > 1 ? r.part : words(r.thing.type));
 const FILE = press('Enter', 'Now file the claim.');
-export const FAILED = { missed: 'Missed. Again.', murder: 'That is murder. Again.' };
+export const FAILED = { missed: 'Missed. Again.', murder: 'That is murder. Again.', away: 'Got away. Again.', toll: 'Too many dead. Again.' };
 
 // The first step that is not done yet. A step stays done, unless it is one the player can slip out of again.
 export function next(steps, c, done) { for (const s of steps) { if (done.has(s)) continue; if (!s.done(c)) return s; if (!s.live) done.add(s); } return null; }
@@ -50,7 +50,7 @@ export class Coach {
   redo() { this.told = true; this.tell('again', 0); }
   hold(dt, on) { const was = this.held; this.held = on ? Math.min(HOLD, was + dt) : 0; if (this.held !== was) this.chip.style.setProperty('--held', this.held / HOLD); if (this.held === HOLD && was < HOLD) this.redo(); }
   hide() { this.glow.hide(); this.sprites.begin(0); this.sprites.end(); }
-  get world() { return this.s.world; } get target() { return this.s.target; } get mode() { return this.s.mode; } get scoped() { return this.view.scoped; } get tool() { return this.s.tool?.id ?? null; } get hooked() { return !!this.s.first; } get halt() { return !!this.s && this.under && !this.target.dead; }
+  get world() { return this.s.world; } get target() { return this.s.target; } get mode() { return this.s.mode; } get scoped() { return this.view.scoped; } get tool() { return this.s.tool?.id ?? null; } get hooked() { return this.s.first?.thing ?? null; } get halt() { return !!this.s && this.under && !this.target.dead; }
 
   notice() {
     const { target: t, world: w, roles: R } = this; this.fate ??= lost(w, this.id, t); if (this.id !== 'lure' || t.dead) return;

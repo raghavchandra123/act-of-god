@@ -4,7 +4,7 @@ import { nearest } from './seats.js';
 
 const AROUND = 10, WAIT = 2, LONGEST = 6, LOOK = 0.1, CLOSE = 3, NEAR = 2, SLOW = 0.3, HOOKS = new Set(['thumb', 'winch']);
 const HOLDS = new Set(['support', 'brake', 'valve', 'vent', 'vessel', 'switch', 'cable', 'latch', 'grip', 'step', 'safety', 'pin', 'winch', 'tether', 'holdback', 'clutch']);
-const MILD = new Set(['startled', 'near_miss', 'uses', 'flees', 'investigates', 'answers', 'gathers', 'wary', 'beckons', 'foretold', 'summoned', 'slinks_off', 'flocks', 'paged', 'drawn', 'body_found', 'dozes_off', 'argument', 'smells_gas', 'delivers', 'chases', 'lured', 'alarmed']);
+const MILD = new Set(['startled', 'near_miss', 'uses', 'flees', 'investigates', 'answers', 'gathers', 'wary', 'beckons', 'foretold', 'summoned', 'slinks_off', 'flocks', 'paged', 'drawn', 'body_found', 'dozes_off', 'argument', 'smells_gas', 'delivers', 'chases', 'lured', 'alarmed', 'noticed', 'escapes', 'away']);
 const PLAIN = new Set(['shot', 'gadget', 'snap', 'weaken', 'opened', 'stuck', 'switched_on', 'switched_off', 'lights_on', 'brake_gone', 'grip_lost', 'burst_open', 'leak', 'shatter', 'tear', 'ping', 'rattle', 'crash', 'swing', 'askew', 'draught', 'dragged', 'held', 'missed_by', ...MILD]);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), noun = p => p.name.split(' ').at(-1), gap = (t, p) => t.gap(nearest(t, p));
 const place = t => ({ thing: t, from: { ...t.pos }, up: t.up }), moved = m => m.thing.gone || Math.hypot(m.thing.pos.x - m.from.x, m.thing.pos.y - m.from.y, m.thing.pos.z - m.from.z) > 0.3 || m.up - m.thing.up > 0.2;

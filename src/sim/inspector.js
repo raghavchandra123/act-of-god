@@ -1,6 +1,7 @@
 import { MATERIALS, FLUIDS } from './materials.js';
 import { GADGETS } from './gadgets.js';
 import { footage } from './footage.js';
+import { TOLL, TOP, believes, bystanders, strange, unaided } from './attention.js';
 import { THINGS, armed, words, where } from './things.js';
 
 const label = t => words(t.type), under = on => (on === 'water' ? 'wet floor' : on === 'ice' || on in THINGS ? words(on) : `${FLUIDS[on] ? 'spilled' : 'scattered'} ${on}`);
@@ -65,6 +66,8 @@ Object.assign(SAY, {
 Object.assign(LIVE, {
   takes_weapon: e => (e.part ? `${e.who.name} has taken ${armed(e)} from the ${label(e.thing)}.` : `${e.who.name} has picked up the ${label(e.thing)}.`), stabs: e => `${e.who.name} has gone for ${e.with.name} with ${armed(e)}.`, clubs: e => `${e.who.name} has hit ${e.with.name} with ${armed(e)}.`, drops_weapon: e => `${e.who.name} has let go of ${armed(e)}.`
 });
+Object.assign(SAY, { escapes: e => `${e.who.name} made for the cable car.` });
+MOVED.add('escapes');
 const COUNT = ['', 'One', 'Two', 'Three', 'Four'], HELD = {
   part: ({ part, by: { name, count } }) => (count > 1 ? `${COUNT[count] ?? count} ${name}s still hold it.` : `${part?.endsWith(name) ? 'One' : 'The'} ${name} still holds it.`), thing: ({ by: { thing } }) => `${cap(label(thing).split(' ').length > 2 ? label(thing) : the(thing))} caught it.`,
   power: () => 'There is no power.', off: () => 'It is switched off.', on: () => 'The power is already on.', empty: () => 'Nothing left in it.', way: () => 'Something is in the way.', nobody: ({ by }) => (by.near ? `It is ${by.how} now.` : `${cap(by.how)}, but nobody near it.`)
@@ -98,12 +101,16 @@ export function inspect(world, victim, past = [], { strictness = 1 } = {}) {
   for (const id of new Set(world.events.filter(e => e.kind === 'gadget' && !e.who?.dead).map(e => e.gadget))) { const g = GADGETS[id].trace; if (g) add(g[0], g[1]); }
   if (d.how !== 'shot') for (const f of footage(world, victim, chain, blamed(chain))) { const s = f.shot, text = s ? `${f.text} ${s.thing ? `the ${label(s.thing)} jump all by itself` : s.who ? `${s.who.name} flinch for no reason` : 'a hole appear in the wall all by itself'}.` : f.text; if (f.points > 0) add(f.points, text); else { suspicion += f.points; evidence.push({ points: f.points, text }); } }
   const same = past.filter(p => sameTool(p, sig)).length, alike = past.filter(p => p.how === sig.how).length; if (same) add(same * 26, `The same kind of accident has happened ${same === 1 ? 'once' : `${same} times`} before.`); else if (alike > 1) add(alike * 6, `Another guest ${ENDS[sig.how]}. That makes ${alike + 1}.`);
-  const others = world.people.filter(p => p.dead && p !== victim).length; if (others) add(others * 22, others === 1 ? 'Someone else died too.' : `${others} other people died too.`);
+  const weird = d.how === 'shot' ? [] : strange(world, chain, d), seers = believes(weird, victim), flown = d.how !== 'shot' && unaided(chain, d.event.thing); if (flown && !seers.length) add(6, `Nobody can say how the ${label(flown.thing)} got there.`);
+  const others = bystanders(world, victim).length; if (others && others < TOLL) add(others * 8, 'Someone else died too.');
   const guilty = blamed(chain); if (guilty) { suspicion *= 0.4; evidence.push({ points: -20, text: `${guilty.who.name} has some explaining to do.` }); }
   const links = Math.max(1, steps(chain).size); if (d.how !== 'shot') { if (links === 1) add(12, 'Only one thing led to the death, and it happened next to the policyholder.'); else if (links >= 3) { suspicion -= links * 5; evidence.push({ points: -links * 5, text: links >= 4 ? 'Nobody could possibly have planned all that.' : 'A run of bad luck.' }); } }
-  if (!d.found) { suspicion *= 0.6; evidence.push({ points: -10, text: 'The body was not found until morning.' }); }
+  if (!d.found && d.hidden) { suspicion *= 0.6; evidence.push({ points: -10, text: 'The body was not found until morning.' }); }
+  const least = (points, text) => { suspicion = Math.max(suspicion, points); evidence.push({ points, text }); }, odd = weird.findLast(e => e.seen.has(seers[0])), what = odd?.kind === 'hooked' ? `${odd.who === victim ? victim.name : odd.who.name} fly off their feet` : odd && `the ${label(odd.thing)} move all by itself`;
+  if (seers.length && guilty) add(10, `${seers[0].name} swears they saw ${what}.`); else if (seers.length > 1) least(85, `${seers.length} people saw ${what}.`); else if (seers.length) least(45, `${seers[0].name} saw ${what}.`);
+  if (others >= TOLL) least(85, `${others} other people died too.`); if (world.alarm?.level >= TOP) least(40, `${victim.name} was already running for the cable car.`);
   suspicion = Math.min(100, Math.max(0, Math.round(suspicion))); const verdict = d.how === 'shot' || suspicion >= 70 ? 'murder' : suspicion >= 35 ? 'suspicious' : 'accident', fresh = !past.some(p => sameTool(p, sig));
-  const pay = verdict === 'murder' ? 0 : Math.round((300 + (links - 1) * 1400 + (links - 1) ** 2 * 300 + (fresh ? 400 : 0) + (guilty ? 800 : 0) + (shots.length === 1 ? 200 : 0)) * (verdict === 'accident' ? 1 : 0.45) * (1 - others * 0.15) / (1 + same));
+  const pay = verdict === 'murder' ? 0 : Math.round((300 + (links - 1) * 1400 + (links - 1) ** 2 * 300 + (fresh ? 400 : 0) + (guilty ? 800 : 0) + (shots.length === 1 ? 200 : 0)) * (verdict === 'accident' ? 1 : 0.45) * (others ? 0.5 : 1) / (1 + same));
   const clear = chain.filter((e, i) => plain(e) && !(e.kind === 'crash' && chain.slice(0, i).some(x => x.thing === e.thing && plain(x)))), known = clear.length ? clear : chain.filter(e => faint(e) && e.kind !== 'shot'), told = []; for (const event of known.length ? known : chain) { const text = say(event), same = told.find(t => t.text === text); if (same) same.events.push(event); else if (text) told.push({ text, events: [event] }); } if (!told.length && d.how !== 'shot') told.push({ text: 'Nobody could say how it started.', events: [] }); told.push({ text: `${victim.name} ${d.event.thing && BLOWS.includes(d.how) ? `was ${d.how} by ${the(d.event.thing)}` : ENDS[sig.how]}.`, events: [d.event] });
   return { verdict, framed: guilty && guilty.who !== victim ? guilty.who.name : null, suspicion, evidence, told, story: told.map(t => t.text), links, fresh, pay: Math.max(0, pay), shots: shots.length, signature: sig };
 }

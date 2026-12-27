@@ -19,6 +19,7 @@ import { culprit, own, unfinished } from './faults.js';
 import { defies, quarrels, rage, stepQuarrels } from './quarrel.js';
 import { alarms, stepNerves } from './panic.js';
 import { comeDown, overEdge } from './plunge.js';
+import { attend, stepAttention } from './attention.js';
 
 export const WALK = 1.35; const RUN = 3.8, HURRIES = 2.4;
 const reeks = r => (r.air.gas + r.air.flour * 0.2) / r.volume > 0.04, smoky = r => r.air.smoke / r.volume > 0.02, choking = r => reeks(r) || smoky(r);
@@ -234,7 +235,7 @@ export class Crowd {
   constructor(world) { this.world = world; this.jobs = []; this.fallen = []; this.tick = 0; setup(world); }
 
   hear(e) {
-    const w = this.world; if (['slipped', 'trips'].includes(e.kind) && e.who) this.fallen.push(e); upsets(w, e); quarrels(w, e); alarms(w, e); if (e.kind === 'fall' && e.thing?.def.drapes && e.thing.def.mount === 'ceiling') enfold(w, e); rules(w, e); mishaps(w, e); heed(w, e); if (e.kind === 'shot' || e.kind === 'whistle' || e.kind === 'switched_on' && e.thing.type === 'telephone' && e.cause?.kind === 'gadget') lure(w, e); if (e.kind === 'animal_loose') return void w.animals.push(new Animal(w, e.animal, e.thing.pos, e)); if (['uses', 'flees', 'shot', 'startled', 'investigates', 'answers', 'dozes_off', 'freed', 'gadget', 'paged', 'seasoned', 'strung', 'lured', 'alarmed', 'tells', 'shouts'].includes(e.kind) || FLUIDS[e.fluid]?.unnoticed || !e.at && !e.room) return;
+    const w = this.world; if (['slipped', 'trips'].includes(e.kind) && e.who) this.fallen.push(e); attend(w, e); upsets(w, e); quarrels(w, e); alarms(w, e); if (e.kind === 'fall' && e.thing?.def.drapes && e.thing.def.mount === 'ceiling') enfold(w, e); rules(w, e); mishaps(w, e); heed(w, e); if (e.kind === 'shot' || e.kind === 'whistle' || e.kind === 'switched_on' && e.thing.type === 'telephone' && e.cause?.kind === 'gadget') lure(w, e); if (e.kind === 'animal_loose') return void w.animals.push(new Animal(w, e.animal, e.thing.pos, e)); if (['uses', 'flees', 'shot', 'startled', 'investigates', 'answers', 'dozes_off', 'freed', 'gadget', 'paged', 'seasoned', 'strung', 'lured', 'alarmed', 'tells', 'shouts', 'noticed', 'escapes', 'away'].includes(e.kind) || FLUIDS[e.fluid]?.unnoticed || !e.at && !e.room) return;
     if (e.kind === 'alarm') return void w.after(1, () => { for (const p of w.people) if (p.able) { p.goTo({ ...(w.exit ?? { x: 0, y: 0, z: 0 }), x: (w.exit?.x ?? 0) + (w.random() - 0.5) * 4 }, { run: p.traits.nervous > 0.5, why: e }); p.idle = 30; p.bring(e, w.roomAt(p.goal?.at ?? p.pos)); } });
     const at = e.at ?? { x: (e.room.min.x + e.room.max.x) / 2, y: e.room.min.y, z: (e.room.min.z + e.room.max.z) / 2 };
     const aware = w.people.filter(p => p.able && p !== e.who && notices(w, p, e, at));
@@ -256,7 +257,7 @@ export class Crowd {
   argue(a, b, cause) { rage(a, b, cause, { off: true, patience: 30 }); }
 
   step(dt) {
-    const w = this.world; stepRides(w, dt); stepDoors(w, dt); stepHoists(w, dt); stepBackrooms(w, dt); stepOutside(w, dt); stepQuarrels(w); stepNerves(w); if (this.tick % 6 === 0) thinIce(w); for (const p of w.people) p.step?.(dt); for (const a of w.animals) a.step(dt); if (++this.tick % 12) return;
+    const w = this.world; stepRides(w, dt); stepDoors(w, dt); stepHoists(w, dt); stepBackrooms(w, dt); stepOutside(w, dt); stepQuarrels(w); stepNerves(w); if (this.tick % 6 === 0) thinIce(w); for (const p of w.people) p.step?.(dt); for (const a of w.animals) a.step(dt); if (this.tick % 6 === 0) stepAttention(w); if (++this.tick % 12) return;
     const fires = blazes(w); for (const p of w.people) { if (p.dead || !p.sees) continue; const r = p.room; if (r.air.smoke / r.volume > 0.12) { p.exposure += 0.25; if (p.exposure > 8) p.die('smoke', r.smokeBy); } p.stifled = r.air.gas / r.volume > 0.12 ? (p.stifled ?? 0) + (p.able ? 0.05 : 0.2) : 0; if (p.stifled > 12) p.die('poisoned', w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas')); if (!p.able) continue; if (reeks(r) && !p.traits.noNose && !p.fleeing) { const e = w.emit('smells_gas', { at: p.pos, who: p, cause: w.events.findLast(x => x.kind === 'leak' && x.fluid === 'gas') }); p.flee(p.pos, e); } if (smoky(r) && !p.fleeing) p.flee(p.pos, r.smokeBy); const f = !p.fleeing && dreads(w, p, fires); if (f) p.flee(f.at, f.cause);
       for (const d of w.people) if (d.dead && !d.dead.found && !d.dead.hidden && d !== p && p.sees(d.pos)) { d.dead.found = true; d.dead.foundBy = p; w.emit('body_found', { at: d.pos, who: p, body: d, loud: 1, cause: d.dead.event }); } }
     learn(w, this);

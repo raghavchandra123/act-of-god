@@ -1,3 +1,4 @@
+import { over } from './attention.js';
 import { makeContract } from './contract.js';
 import { FLUIDS } from './materials.js';
 import { chest } from './seats.js';
@@ -12,7 +13,7 @@ const HALLS = {
   drop: { seed: 8, name: 'Casimir Quill', cover: 'opera patron', crime: 'runs a charity for orphans who do not exist', verb: 'play', line: 'Plays the cello in the great hall, to nobody.', set: [P('cello', 1.2, -6), P('chandelier', 1.2, -6.2, LAMP), P('christmas_tree', 7.6, -6.5), P('fireplace', 6.9, HEARTH), art(1), art(1, 1.9), art(6.6), drape(8.7), P('grandfather_clock', -1.4, -13.7)] },
   lure: { seed: 3, name: 'Beatrix Strand', cover: 'art dealer', crime: 'swapped a national museum\'s collection for copies', verb: 'admire', line: 'Admires a painting in the great hall. The copy hangs in a museum.', wall: { x: 1.4, y: 1.6, z: -14 }, set: [art(8.1, 1.5), P('chandelier', 1.8, -12.72, LAMP), P('leather_armchair', 6, -10.5), P('grandfather_clock', -1.6, -13.7), P('christmas_tree', -0.9, -6.5), art(6.1)] },
   chain: { seed: 9, name: 'Anton Rothmere', cover: 'celebrity chef', crime: 'sells fake smoke alarms to hospitals', verb: 'sleep', deep: true, line: 'Falls asleep in the armchair in the great hall, usually mid-sentence.', set: [P('leather_armchair', 1.2, -12.7), P('writing_desk', -0.08, -11.8), P('champagne_tower', 0.22, -11.8, 0.8), P('carving_station', -1.32, -13.55), P('christmas_tree', 7.6, -6.5), P('fireplace', 6.9, HEARTH), art(2.45), art(2.45, 1.9), art(6.6), drape(8.7)] },
-  tools: { seed: 2, name: 'Ingrid Whitlock', cover: 'luxury developer', crime: 'built a ski resort on a village that was still in it', verb: 'warm', line: 'Always cold. Always back at the fire in the great hall.', set: [P('fireplace', 7.4, HEARTH), P('stuffed_bear', 8.2, -3.2), P('grandfather_clock', -1.4, -13.7), art(1), art(1, 1.9), P('christmas_tree', 0.2, -8.5)] }
+  tools: { seed: 2, name: 'Ingrid Whitlock', cover: 'luxury developer', crime: 'built a ski resort on a village that was still in it', verb: 'warm', line: 'Always cold. Always back at the fire in the great hall.', set: [P('fireplace', 7.4, HEARTH), P('stuffed_bear', 8.8, -12.4), P('grandfather_clock', -1.4, -13.7), art(1), art(1, 1.9), P('christmas_tree', 0.2, -8.5)] }
 };
 let house = null;
 
@@ -48,10 +49,10 @@ const OPEN = {
   drop: (w, p) => whole(hang(w).thing) && hang(w).thing.fixed && (flat(p.pos, hang(w).thing.pos) < UNDER || comes(w, 'drop', p)),
   lure: (w, p) => whole(hang(w).thing) && hang(w).thing.fixed && comes(w, 'lure', p),
   chain: (w, p) => shorts(w) && comes(w, 'chain', p),
-  tools: (w, p) => { const { thing: b } = roles(w, 'tools').pull; return whole(b) && b.up > 0.9 && flat(b.pos, post(w).thing.pos) > 4 && w.events.filter(e => e.kind === 'gadget' && e.gadget === 'winch').length < 3 && comes(w, 'tools', p); }
+  tools: (w, p) => { const { thing: b } = roles(w, 'tools').pull; return whole(b) && b.up > 0.9 && flat(b.pos, post(w).thing.pos) > 1.6 && w.events.filter(e => e.kind === 'gadget' && e.gadget === 'winch').length < 3 && comes(w, 'tools', p); }
 };
 // It has to be asked all the time: a lesson is lost when it could not have been finished for some seconds on end.
 export function lost(w, id, p) {
-  if (p.dead?.how === 'shot' || id !== 'free' && w.events.some(e => e.kind === 'shot' && e.who === p)) return 'murder'; if (p.dead || id === 'free' || OPEN[id](w, p)) { since.delete(w); return null; }
+  if (p.dead?.how === 'shot' || id !== 'free' && w.events.some(e => e.kind === 'shot' && e.who === p)) return 'murder'; const end = over(w); if (end) return end; if (p.dead || id === 'free' || OPEN[id](w, p)) { since.delete(w); return null; }
   if (!since.has(w)) since.set(w, w.time); return w.time - since.get(w) > PATIENCE ? 'missed' : null;
 }
