@@ -7,7 +7,7 @@ import { Glow } from './glow.js';
 import { Sprites } from './marks.js';
 import { place } from './plan.js';
 
-const CHALK = new THREE.Color('#f4f7fb'), LOOK = 1, GLANCE = 7, NEAR = 0.2, ASK = 0.25, SAID = 1.9, GREETING = 7, STUCK = 8, EDGE = 0.8, REEL = 4;
+const CHALK = new THREE.Color('#f4f7fb'), LOOK = 1, GLANCE = 7, NEAR = 0.2, ASK = 0.25, SAID = 1.9, GREETING = 7, STUCK = 8, EDGE = 0.8, REEL = 4, MISSED = 1.2;
 const press = (key, say, more) => ({ keys: [key], say, ...more }), click = (say, more) => ({ pic: 'mouse_left', keys: ['Click'], say, ...more });
 const shot = (role, part = c => c.roles[role].part) => c => c.world.events.some(e => e.kind === 'shot' && e.thing === c.roles[role].thing && [e.part, null].includes(part(c))), dead = c => !!c.target.dead, reeling = c => dead(c) || c.world.events.some(e => e.kind === 'gadget' && e.gadget === 'winch' && c.world.time - e.time < REEL);
 const scope = { pic: 'mouse_right', keys: ['Right click'], say: 'Look closer.', live: true, done: c => c.scoped };
@@ -30,6 +30,7 @@ export const STEPS = {
   free: [{ say: 'Your turn. Anything goes.', done: c => c.waited > GREETING }]
 };
 const name = r => (r.part && r.thing.def.parts.length > 1 ? r.part : words(r.thing.type));
+const FILE = press('Enter', 'Now file the claim.');
 export const FAILED = { missed: 'Missed. Again.', murder: 'That is murder. Again.' };
 
 // The first step that is not done yet. A step stays done, unless it is one the player can slip out of again.
@@ -40,8 +41,8 @@ export class Coach {
     this.stage = stage; this.view = view; this.root = document.getElementById('coach'); this.root.innerHTML = '<div id="veil"></div><div id="lesson" role="status"></div>'; this.card = this.root.querySelector('#lesson'); this.sprites = new Sprites(8, art); stage.scene.add(this.sprites.mesh); this.glow = new Glow(stage.scene); this.s = null; this.time = 0;
   }
   open(session, i, tell) {
-    Object.assign(this, { s: session, i, tell, id: LESSONS[i].id, roles: roles(session.world, LESSONS[i].id), done: new Set(), step: undefined, waited: 0, rested: 0, ask: 0, under: false, called: false, found: false, fate: null, told: false }); this.root.hidden = false; this.root.classList.remove('dark'); this.last = null;
-    session.on(kind => { if (kind === 'find') this.found = true; });
+    Object.assign(this, { s: session, i, tell, id: LESSONS[i].id, roles: roles(session.world, LESSONS[i].id), done: new Set(), step: undefined, waited: 0, rested: 0, ask: 0, under: false, called: false, found: false, fate: null, told: false, tried: null }); this.root.hidden = false; this.root.classList.remove('dark'); this.last = null;
+    session.on(kind => { if (kind === 'find') this.found = true; else if (kind === 'crack') this.tried = this.time; });
   }
   close() { this.s = null; this.root.hidden = true; this.hide(); }
   dim() { this.root.classList.add('dark'); }
@@ -52,10 +53,14 @@ export class Coach {
     const { target: t, world: w, roles: R } = this; this.fate ??= lost(w, this.id, t); if (this.id !== 'lure' || t.dead) return;
     const d = dangers(w).find(d => d.thing === R.hang.thing && d.part === R.hang.part); this.under = !!d && covers(d, t.pos) && !t.path.length; this.called = !!(t.lure || t.goal?.why);
   }
+  // Nothing while they are still dying or the claim is on its way.
+  now() { if (this.fate) return null; return dead(this) ? (this.s.limp() && !this.s.filing && !this.s.ended ? FILE : null) : next(STEPS[this.id], this, this.done); }
+  follow() { const step = this.now(); if (step === this.step) return; if (this.step && !this.fate) this.tell('step'); this.step = step; this.waited = this.rested = 0; this.tried = null; }
+  shows(step) { if (!step) return null; const late = this.waited > STUCK || this.tried !== null && this.time - this.tried > MISSED; return step.point ?? (late && step.hint || null); }
   update(dt, s) {
     if (this.s) this.root.hidden = !s; if (!s || s !== this.s) return this.hide(); this.time += dt; this.waited += dt; if ((this.ask -= dt) <= 0 || s.mode === 'fast') { this.ask = ASK; this.notice(); }
     if (!this.told && (this.fate || s.ended)) { this.told = true; this.left = this.fate ? SAID : 0; this.tell(this.fate ? 'again' : 'next', this.left); }
-    const step = this.fate ? null : next(STEPS[this.id], this, this.done); if (step !== this.step) { if (this.step && !this.fate) this.tell('step'); this.step = step; this.waited = this.rested = 0; } this.write(this.fate ? { say: FAILED[this.fate] } : step); const to = step && (step.point ?? (this.waited > STUCK && step.hint)); this.point(to && !this.target.dead ? this.roles[to] : null, dt);
+    this.follow(); const { step } = this; this.write(this.fate ? { say: FAILED[this.fate] } : step); const to = this.shows(step); this.point(to && !this.target.dead ? this.roles[to] : null, dt);
   }
   write(step) {
     const say = step && (typeof step.say === 'function' ? step.say(this) : step.say), html = step ? `<ol aria-hidden="true">${LESSONS.map((_, i) => `<li class="${i < this.i ? 'done' : i === this.i ? 'now' : ''}"></li>`).join('')}</ol><p>${step.pic ? `<span class="pic">${glyph(step.pic)}</span>` : ''}${(step.keys ?? []).map(k => `<kbd>${k}</kbd>`).join('')}<b>${say}</b></p>` : ''; if (html === this.last) return; this.last = this.card.innerHTML = html; this.card.classList.toggle('bad', !!this.fate);

@@ -32,3 +32,13 @@ test('one shot anywhere in the hall never leaves the player without a word: they
   for (const id of ['chain', 'tools']) { const seen = pupil(id), shots = inHall(seen.w).flatMap(t => parts(t).map(part => [t.id, part])); seen.w.physics.free();
     for (const [at, part] of shots) { const { w, says, on, over, s } = pupil(id), t = w.things.get(at); if (id === 'tools') s.tool = { id: 'winch' }; hit(w, t, part); on(12, over); assert.ok(over() || says() !== null, `${id}: ${t.type} ${part}`); w.physics.free(); } }
 });
+test('after the kill the guide asks for the claim, also when the scope is down, and for nothing else', () => {
+  for (const scoped of [true, false]) {
+    const { w, p, r, s, c, on, over } = pupil('drop'), file = { limp: false, filing: 0, ended: null }; Object.assign(s, { limp: () => file.limp, filing: 0, ended: null }); hit(w, r.hang.thing, 'chain'); on(8, over); assert.ok(p.dead); c.view.scoped = scoped;
+    assert.equal(c.now(), null); file.limp = true; const n = c.now(); assert.deepEqual(n.keys, ['Enter']); assert.match(n.say, /claim/i); s.filing = 0.5; assert.equal(c.now(), null); s.filing = 0; s.ended = {}; assert.equal(c.now(), null); w.physics.free();
+  }
+});
+test('the arrow comes at once after a shot that did not do it, and else only after a while', () => {
+  for (const [id, hint] of [['chain', 'first'], ['tools', 'pull']]) { const { w, s, c } = pupil(id); if (id === 'tools') s.tool = { id: 'winch' }; c.time = 100; const step = c.now(); assert.equal(c.shows(step), null); for (const f of s.heard) f('crack'); c.time += 0.5; assert.equal(c.shows(step), null); c.time += 1; assert.equal(c.shows(step), hint); c.tried = null; c.waited = 9; assert.equal(c.shows(step), hint); w.physics.free(); }
+  const { w, r, s, c } = pupil('chain'); c.time = 100; c.step = c.now(); for (const f of s.heard) f('crack'); hit(w, r.first.thing, 'bottom glass'); c.follow(); c.time += 3; assert.match(c.step.say, /heat lamp/); assert.equal(c.shows(c.step), null); w.physics.free();
+});
