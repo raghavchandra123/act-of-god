@@ -35,14 +35,16 @@ void main(){
   vec4 n=texture2D(uNoise,vCrack.xy*.73);
   float grain=smoothstep(.23,.77,.68*n.b+.32*n.a);
   vec3 px=vB/max(fwidth(vB),vec3(.00001));
-  float rim=(1.-smoothstep(.0,.98,min(min(px.x,px.y),px.z)))*(.15+.85*grain);
+  float edge=min(min(px.x,px.y),px.z);
+  float rim=(1.-smoothstep(.0,.98,edge))*(.15+.85*grain);
+  float free=smoothstep(.025,.26,vCrack.z);
 
   // Only the impact site is pulverised. Finer branches follow the break
   // and quickly lose their sparkle as the pieces separate.
   float radius=length(vCrack.xy), angle=atan(vCrack.y,vCrack.x+1e-6)*2.7+.35*n.b;
   float width=clamp(fwidth(angle),.01,.26);
   float rays=(1.-smoothstep(0.,width*.8,abs(fract(angle)-.5)))*(1.-smoothstep(.06,.2+.25*n.r,radius));
-  float crush=(rays+.8*exp(-radius*18.))*(1.-smoothstep(.015,.34,vCrack.z));
+  float crush=(rays+1.4*exp(-radius*16.))*(1.-free);
 
   // Vary the reflection across a facet to keep glints local on long pieces.
   vec3 radial=vO/(.48+length(vO));
@@ -53,7 +55,16 @@ void main(){
   float ld=length(L), near=vL.w/(1.+.10*ld*ld); L/=max(ld,.01);
   float s=clamp(dot(N,normalize(L+V+1e-4)),0.,1.), flash=pow(s,350.)*1.5+pow(s,22.)*.075;
   float out1=.5+.5*dot(radial,L), lit=.24+.78*out1*out1;
-  vec3 warm=vT*near, c=mix(night(R),warm*.43,1.-smoothstep(-.40,.10,R.z))*F;
+  // An intact crack scatters light along both edges. Once the pieces
+  // separate, the bevel only catches the light when it turns towards us.
+  float grazing=(1.-nv)*(1.-nv);
+  rim*=mix(1.,.085+.52*grazing+.31*grain*grain,free);
+  vec3 warm=vT*near;
+  vec3 sky=night(R)+vec3(.16,.23,.32)*free*(.2+.8*grazing);
+  vec3 c=mix(sky,warm*.43,1.-smoothstep(-.40,.10,R.z))*F;
+  // A narrow band of cool sky reflects off the rotating cut faces.
+  float band=1.-smoothstep(.02,.24,abs(R.y-.11));
+  c+=vec3(.12,.19,.25)*free*band*(.13+grazing)*smoothstep(-.35,.32,R.z);
   vec3 glint=warm*flash+vec3(.52,.72,.94)*pow(clamp(dot(R,MOONWARD),0.,1.),290.);
   c+=glint/(1.+.8*max(glint.r,glint.b))+(vec3(.16,.22,.27)+warm*.48)*rim*lit+vec3(.18,.22,.25)*crush;
   gl_FragColor=vec4(c,clamp(.03+F*.55+rim*lit*.43+crush*.25+min(1.,flash*near)*.36,0.,1.));

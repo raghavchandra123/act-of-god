@@ -164,6 +164,55 @@ test('music comes from the thing that plays it, and stops when that thing is sho
   tick(s, w, 1); assert.ok(playing(stack)); assert.ok(!playing(horn)); w.shoot(stack, 'cone'); tick(s, w, 1); assert.ok(playing(stack) === false); fire(w, 'thumb', { thing: horn, at: horn.pos }); tick(s, w, 1); assert.ok(playing(horn)); w.shoot(horn, 'horn'); tick(s, w, 1); assert.ok(!playing(horn));
 });
 
+test('the loop budget keeps the audible performance, nearby machinery and an alarm', async t => {
+  const [s, ctx] = await begin(), w = lab(), at = spot(0, 2, -5), view = look(at);
+  t.after(() => w.physics.free());
+  let other = 0.82;
+  s.life.wants = () => [
+    ...Array.from({ length: 11 }, (_, i) => ({ key: 'fire' + i, loop: 'fire', level: 0.7, at })),
+    { key: 'first', style: 'piano', level: 0.85, at },
+    { key: 'second', style: 'piano', level: other, at },
+    { key: 'crowd', loop: 'talk', level: 0.85, at },
+    { key: 'machine', loop: 'motor', level: 0.3, at },
+    { key: 'warning', loop: 'alarm', level: 0.05, at }
+  ];
+  const check = (level, lead) => {
+    other = level;
+    ctx.advance(0.12);
+    s.update({ view, world: w });
+    assert.equal(s.life.on.size, 14);
+    assert.equal(s.life.lead, lead);
+    assert.ok(s.life.on.has(lead) && s.life.on.has('machine') && s.life.on.has('warning'));
+    assert.ok(!s.life.on.has('crowd') && !s.life.on.has(lead === 'first' ? 'second' : 'first'));
+  };
+  check(0.82, 'first');
+  check(0.88, 'first'); // A tiny shift of aim does not switch performances.
+  check(1.1, 'second');
+  // After the motor fades, losing its slot must not reset it to full gain.
+  for (const dt of [45, 0.12]) {
+    ctx.advance(dt);
+    s.update({ view, world: w });
+    assert.ok(s.life.on.has('crowd') && !s.life.on.has('machine'));
+  }
+});
+
+test('opening the pane in front of a speaker brightens the same playing loop', async t => {
+  const [s, ctx] = await begin(), w = lab({ max: spot(14, 10, 0) });
+  t.after(() => w.physics.free());
+  w.addRoom({ id: 'terrace', min: spot(-14, 0, 0), max: spot(14, 10, 10), outdoors: true });
+  const speaker = w.add('speaker_stack', spot(1.5, 0, -4)), view = look(speaker.pos);
+  const pane = w.panes.find(p => p.x0 < speaker.pos.x && p.x1 > speaker.pos.x);
+  const playing = () => {
+    ctx.advance(0.12);
+    s.update({ view, world: w });
+    return s.life.on.get('m' + speaker.id);
+  };
+  const voice = playing(), closed = voice.gain.gain.value;
+  w.breakPane(pane, null, 1, null, spot(1.5, 1.5, 0), 5);
+  assert.equal(playing().source, voice.source);
+  assert.ok(voice.gain.gain.value > closed * 1.2, 'the opening lets more of the music through');
+});
+
 test('water through a ceiling plinks at the pace of the leak, and only close to the crosshair', async () => {
   const plinks = async (rate, aim) => { const [s, c] = await begin(), w = new World(); w.addRoom({ id: 'hall', min: { x: -4, y: 0, z: -14 }, max: { x: 11, y: 9, z: 0 } }); const room = w.rooms.get('hall'); let n = 0; const sample = s.synth.sample.bind(s.synth); s.synth.sample = (...a) => { if (a[2] === 'drop') n++; return sample(...a); }; for (let t = 0; t < 12; t += 0.1) { w.drips = [{ at: { x: 3, y: 9, z: -5 }, room, fluid: 'water', rate, puddle: null, event: null }]; s.update({ view: look(aim, 8), world: w, wind: 0.4, rate: 1 }); c.advance(0.1); } return n; };
   const slow = await plinks(0.02, { x: 3, y: 0, z: -5 }), fast = await plinks(1.25, { x: 3, y: 0, z: -5 }); assert.ok(slow >= 6 && slow <= 22, `${slow} slow`); assert.ok(fast > slow * 3, `${fast} fast`); assert.equal(await plinks(1.25, { x: -35, y: 0, z: -5 }), 0);

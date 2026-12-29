@@ -13,6 +13,7 @@ export class Life {
   constructor(sound) {
     this.sound = sound; this.on = new Map(); this.plinks = new Map(); this.stopped = new Set(); this.rings = []; this.hush = new Map();
     this.quiet = 0; this.due = 0; this.lulled = 0; this.playhead = 0;
+    this.runningSince = new Map();
     const { ctx, out } = sound;
     this.gale = ctx.createGain(); this.gale.connect(out);
     this.wind = []; this.howl = null;
@@ -119,23 +120,39 @@ export class Life {
     if (w && rate > 0 && inside > 0.05 && sound.buffers.has('air')) {
       list.push({ key: 'air', loop: 'air', at: sound.mark(view), room: null, level: 0.3 * inside, indoors: true });
     }
-    for (const n of list) {
-      n.ear = sound.hear(n.at, n.indoors ?? !n.room?.outdoors, n.loop ? n.room : null);
-      n.loud = n.level * n.ear.gain * (1 - (n.shy ?? 0) * (1 - n.ear.focus) * 0.9) * (n.calm ? 1 - 0.2 * n.ear.focus : 1);
-    }
-    const active = list.sort((a, b) => b.loud - a.loud).slice(0, KEEP);
-    const keep = new Set(active.map(n => n.key));
-    for (const [key, v] of this.on) {
-      if (!keep.has(key)) this.stop(key, v, v.style && w && rate > 0 && music ? 0.7 : 0.25);
-    }
-
     // Different rooms may be playing unrelated pieces. Favor the closest
     // performance, with a small margin to prevent rapid switches as we pan.
     const score = n => n.loud * (n.drunk != null ? 1.25 : 1) * (n.key === this.lead ? 1.1 : 1);
     let lead;
-    for (const n of active) if (n.style && (!lead || score(n) > score(lead))) lead = n;
+    for (const n of list) {
+      n.ear = sound.hear(n.at, n.indoors ?? !n.room?.outdoors, n.room);
+      n.loud = n.level * n.ear.gain * (1 - (n.shy ?? 0) * (1 - n.ear.focus) * 0.9) * (n.calm ? 1 - 0.2 * n.ear.focus : 1);
+      if (n.style && (!lead || score(n) > score(lead))) lead = n;
+    }
     if (this.lead) this.playhead += t - this.lastMusic;
     this.lastMusic = t; this.lead = lead?.key;
+
+    // Rank by the gain we will actually send to the mixer. Keep a running
+    // machine's age across culls so it cannot return at full volume next tick.
+    const running = new Map();
+    for (const n of list) {
+      n.gain = n.loud * (n.style ? PLAYS[n.style] * (n === lead ? 1 : 0.05) : SETS[n.loop]);
+      if (WEARY.has(n.loop)) {
+        const since = this.runningSince.get(n.key) ?? t;
+        running.set(n.key, since);
+        const worn = 0.3 + 0.7 * Math.exp((since - t) / 15);
+        n.gain *= worn + (1 - worn) * n.ear.focus;
+      }
+    }
+    this.runningSince = running;
+    const active = list.sort((a, b) => b.gain - a.gain).slice(0, KEEP);
+    // Keep one warning audible even when an entire room catches fire.
+    const alarm = list.find(n => n.loop === 'alarm');
+    if (alarm && !active.includes(alarm)) active[KEEP - 1] = alarm;
+    const keep = new Set(active.map(n => n.key));
+    for (const [key, v] of this.on) {
+      if (!keep.has(key)) this.stop(key, v, v.style && w && rate > 0 && music ? 0.7 : 0.25);
+    }
 
     for (const n of active) {
       let v = this.on.get(n.key);
@@ -151,9 +168,7 @@ export class Life {
         v.source.playbackRate.setTargetAtTime(v.pitch * speed, t, 0.12);
       }
       v.spot.aim(n.ear, t);
-      const worn = WEARY.has(n.loop) ? 0.3 + 0.7 * Math.exp((v.born - t) / 15) : 1;
-      const level = n.style ? PLAYS[n.style] * (n === lead ? 1 : 0.05) : SETS[n.loop];
-      v.gain.gain.setTargetAtTime(n.loud * (worn + (1 - worn) * n.ear.focus) * level, t, 0.2);
+      v.gain.gain.setTargetAtTime(n.gain, t, 0.2);
     }
     this.drip(w, rate, t);
   }
@@ -196,7 +211,7 @@ export class Life {
     // A record heard from two places stays in phase, even after a slot change.
     const duration = source.buffer.duration;
     source.start(born, n.style ? this.playhead % duration : any(0, duration));
-    return { spot, gain, born, source, pitch, speed, style: n.style, lid };
+    return { spot, gain, source, pitch, speed, style: n.style, lid };
   }
 
   stop(key, v, fade) {
@@ -221,7 +236,7 @@ export class Life {
       this.gale.gain.cancelScheduledValues(t); this.gale.gain.setTargetAtTime(1, t, 0.07); this.lulled = 0;
     }
     for (const [key, v] of this.on) this.stop(key, v, 0.25);
-    this.stopped.clear(); this.plinks.clear(); this.hush.clear(); this.rings = [];
+    this.stopped.clear(); this.plinks.clear(); this.hush.clear(); this.runningSince.clear(); this.rings = [];
     this.quiet = 0; this.over = false; this.lead = null; this.playhead = 0; this.due = 0;
   }
 }
