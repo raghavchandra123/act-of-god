@@ -10,7 +10,7 @@ import { Pieces } from './pieces.js';
 import { cords } from '../sim/habits-outside.js';
 import { flexes } from '../sim/habits-backrooms.js';
 import { loadPerch } from './perch.js';
-import panes from './panes.json';
+import panes from './panes.json' with { type: 'json' };
 import { windows } from './windows.js';
 import { chimneys } from './chimneys.js';
 
@@ -85,8 +85,8 @@ export class Stage {
     const all = [...rails, ...H].slice(0, RODS); all.forEach((r, i) => { probe.position.set(r.x, r.y0, r.z); probe.rotation.set(-Math.PI / 2, 0, 0); probe.scale.set(r.thick, r.thick, r.y1 - r.y0); if (r.to) { probe.lookAt(r.to.x, r.to.y, r.to.z); probe.scale.z = probe.position.distanceTo(r.to); } probe.updateMatrix(); this.rods.setMatrixAt(i, probe.matrix); }); this.rods.count = all.length; this.rods.instanceMatrix.needsUpdate = true;
     const lake = (this.ice ??= [...this.world.things.values()].find(t => t.type === 'frozen_lake')), holes = this.lake.userData.holes; holes.forEach((h, i) => { const q = lake?.holes?.at(-1 - i); if (q) h.set(q.at.x, q.at.z, q.size * 1.1, lake.holes.reduce((s, o) => s + (Math.hypot(o.at.x - q.at.x, o.at.z - q.at.z) < 2.6 ? o.size : 0), 0) >= 2 ? 2 : 1); else h.w = 0; });
   }
-  update(dt, session = null) {
-    const { world: w, lighting: L } = this; if (!w) return; retain(this.renderer.info.programs, this.held); this.lines(session); this.time += dt; const T = this.time; this.surfaces.uniforms.uTime.value = this.sky.uniforms.uTime.value = this.snow.uniforms.uTime.value = T; this.props.update(w, T); this.pieces.update(dt); this.hangings(); const list = []; this.effects.step(w, dt, list); this.reflections(); const per = ROOMS.map(() => []); for (const l of list) per[INDEX[l.room.id]]?.push({ base: Math.max(l.reach, l.power / 10), ...l });
+  update(dt) {
+    const { world: w, lighting: L } = this; if (!w) return; retain(this.renderer.info.programs, this.held); this.time += dt; const T = this.time; this.surfaces.uniforms.uTime.value = this.sky.uniforms.uTime.value = this.snow.uniforms.uTime.value = T; this.props.update(w, T); this.pieces.update(dt); this.hangings(); const list = []; this.effects.step(w, dt, list); this.reflections(); const per = ROOMS.map(() => []); for (const l of list) per[INDEX[l.room.id]]?.push({ base: Math.max(l.reach, l.power / 10), ...l });
     this.mains(); for (const t of w.things.values()) if (!t.gone) this.lamps(t, per); const sky = this.sky.uniforms.uSky.value, open = ROOMS.flatMap((r, i) => r.outdoors ? per[i] : []);
     const dusk = 1 - this.fade.slice(0, INDOORS).reduce((s, f) => s + f, 0) / INDOORS;
     ROOMS.forEach((r, i) => {

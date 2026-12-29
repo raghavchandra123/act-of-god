@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Session } from '../src/play/session.js';
+import { Scene, Vector3 } from 'three';
+import { Stage } from '../src/world/stage.js';
 import { LANE } from '../src/play/view.js';
 
 const session = () => Object.assign(Object.create(Session.prototype), {
@@ -39,4 +41,25 @@ test('a stationary reticle still tracks the scene and keeps the prediction job r
   s.preview(0);
   assert.equal(s.reads, 31);
   assert.equal(s.view.far, 92);
+});
+
+test('the 3D winch wire meets the current preview and disappears when cancelled', () => {
+  const stage = Object.assign(Object.create(Stage.prototype), {
+    scene: new Scene(), world: { things: new Map(), wires: [] }
+  });
+  const s = session();
+  s.first = { at: new Vector3(1, 3, -5) };
+  s.look = () => ({ at: new Vector3(s.view.yaw * 100, 1, -2) });
+  for (const yaw of [.03, -.25, .05]) {
+    s.view.yaw = yaw;
+    s.preview(1 / 144);
+    stage.lines(s);
+    assert.equal(stage.wires.length, 1);
+    const wire = stage.wires[0];
+    assert.ok(wire.visible);
+    assert.ok(wire.localToWorld(new Vector3(0, 0, 1)).distanceTo(s.hover.at) < 1e-5);
+  }
+  s.first = null;
+  stage.lines(s);
+  assert.equal(stage.wires[0].visible, false);
 });

@@ -122,9 +122,10 @@ game.tick = dt => {
   game.ready?.work(SLICE);
   const s = game.session, live = game.state === 'hunt'; let ds = dt; if (s) { if (live) { const breath = BREATH.some(k => held.has(k)); if (s.mode !== 'still') s.mode = breath && s.meters.can('focus') ? 'focus' : held.has('KeyF') && !coach.halt ? 'fast' : 'live'; const go = (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0); view.wantX = Math.min(LANE.max, Math.max(LANE.min, view.wantX + go * dt * 11)); if (game.swing) swing(dt); ds = s.update(dt); } else ds = 0; } else if (game.idle) { acc += dt; while (acc >= DT) { game.idle.step(); acc -= DT; } game.crowd.update(dt, 1); view.yaw = -0.13 + Math.sin(stage.time * 0.05) * 0.03; }
   const cameraDt = game.state === 'pause' ? 0 : dt;
-  stage.update(ds, s);
+  stage.update(ds);
   view.update(cameraDt, { still: s?.mode === 'focus' || s?.mode === 'still', stopped: s?.mode === 'still', sway: s ? s.rifle.sway : 1 });
   if (live) s.preview(dt);
+  stage.lines(s);
   plan.update(dt, live ? s : null); line.update(dt, live ? s : null); coach.update(dt, live ? s : null, held.has('KeyR')); stage.perch.shown = !['home', 'brief'].includes(game.state); stage.perch.update(cameraDt, view, s?.rifle.reload); stage.shadows(s && live ? [...new Set([(s.hover?.thing ?? s.hover?.person)?.room?.id, s.target.room?.id].filter(Boolean))].map(id => stage.roomIndex(id)) : null); view.render(dt); pausedFrame = game.state === 'pause'; hud.update(view, !live); if (live && game.turn) turn(dt); const w = stage.world;
   sound.update({ view, world: w, music: !!w && ['home', 'brief', 'hunt'].includes(game.state) && w.circuits.get('hall').on && !w.events.some(e => e.kind === 'alarm' || e.kind === 'explosion'), wind: stage.weather?.wind ?? 0.4, rate: game.state === 'pause' ? 0 : s && live ? s.rate() : 1 }); game.frames++;
 };
