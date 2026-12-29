@@ -1,3 +1,4 @@
+import { preferences, SLIDERS } from './controls.js';
 import { makeContract } from '../sim/contract.js';
 import { GADGETS } from '../sim/gadgets.js';
 import { KIT, gear } from '../sim/upgrades.js';
@@ -30,7 +31,12 @@ const thin = e => /^Only one thing/.test(e.text);
 export const advice = r => { const worst = [...r.evidence].sort((x, y) => y.points - x.points)[0]?.text ?? ''; return / saw .* (all by itself|off their feet)/.test(worst) ? 'Somebody saw that.' : /^(The same kind|Another guest)/.test(worst) ? 'Try something new.' : / was hit by /.test(worst) ? 'Never shoot guests.' : r.evidence.some(e => / died too/.test(e.text)) ? 'Kill only one.' : 'Fewer holes. Longer chain.'; };
 const gains = n => list([...n.gadgets.map(g => `the ${toolName(g)}`), n.slots && 'room for one more gadget'].filter(Boolean)), towards = n => `${money(n.needs)} more makes you ${a(n.name)}, with ${gains(n)}.`;
 const TROUBLE = { blocked: ['Not saving.', 'This browser will not keep your career. Carry on by all means, but whatever you earn from now on will be gone once you close the page.'], unreadable: ['Old file lost.', 'Your old file was too damaged to read, so we have opened a new one.'] };
-export const CONTROLS = [['Mouse', 'Aim'], ['Right click', 'Scope'], ['Wheel', 'Zoom'], ['Click', 'Fire'], ['1 to 5', 'Gadgets'], ['Space', 'Stop time'], ['Shift', 'Steady hand'], ['Hold F', 'Skip ahead'], ['A and D', 'Move'], ['T', 'Find target'], ['Enter', 'File claim']];
+export const CONTROLS = [
+  ['Mouse', 'Aim'], ['Right click', 'Scope'], ['Wheel', 'Zoom'], ['Click', 'Fire'],
+  ['Shift', 'Steady hand'], ['A and D', 'Move'], ['T', 'Find target'],
+  ['1 to 5', 'Gadgets'], ['Q', 'Rifle'], ['E', 'Special'], ['G', 'Release'],
+  ['Space', 'Stop time'], ['Hold F', 'Skip ahead'], ['Enter', 'File claim']
+];
 export const LEARNED = [
   { icons: ['shot cross'], full: 'Never shoot the person. Nobody can claim for a murder.' }, { icons: ['hung', 'snap', 'crushed'], full: 'Whatever hangs is held up by something small. Shoot that, and it falls.' }, { icons: ['wall', 'curious', 'walk'], full: 'A shot into the wall makes people come and look.' },
   { icons: ['spill', 'spark', 'electrocuted'], full: 'One thing sets off the next. A longer chain pays more.' }, { icons: ['winch whistler thumb', 'unshot'], full: 'Gadgets leave no bullet holes.' }, { icons: ['eye', 'run', 'station'], full: 'Do not be noticed. Three alarms, and they run for the cable car.' }
@@ -42,7 +48,7 @@ const counted = (text, links) => ({ full: links > 1 ? `${text} Counts as ${links
 const oneMore = ({ world: w, target: victim, offer, career }, r) => { for (const n of [1, 2]) { const world = Object.assign(Object.create(w), { web: e => [...mishaps(n), ...w.web(e)] }), result = inspect(world, victim, career.past, { strictness: strictness(career) }); if (result.links > r.links) return payout(offer, result, clauseMet(offer, { world, victim, result })); } return 0; };
 
 export class Desk {
-  constructor(sound) { this.root = document.getElementById('desk'); this.sound = sound; this.contracts = new Map(); this.kit = []; this.arrived = new Set(); this.file = null; this.first = null; this.told = null; }
+  constructor(sound) { this.root = document.getElementById('desk'); this.sound = sound; this.controls = preferences(sound); this.contracts = new Map(); this.kit = []; this.arrived = new Set(); this.file = null; this.first = null; this.told = null; }
   show(node) { clearTimeout(this.typing); this.root.onclick = this.root.onkeydown = null; this.root.hidden = false; this.root.replaceChildren(node); this.root.scrollTop = 0; } hide() { clearTimeout(this.typing); this.root.hidden = true; this.root.replaceChildren(); }
   contract(o) { if (!this.contracts.has(o.seed)) this.contracts.set(o.seed, makeContract(o.seed, { level: o.level })); return this.contracts.get(o.seed); }
 
@@ -111,7 +117,23 @@ export class Desk {
     this.show(el('div', { className: 'ledger' }, el('div', { className: 'pages' }, el('header', {}, h(2, 'Book of accidents'), el('b', { textContent: `${kinds}/${KINDS}` }), button('plain', 'Back', back)), el('ul', { className: 'causes' }, ...[...ALL, ...new Set(E.map(e => e.how).filter(c => !CAUSES[c]))].map(card))))); this.root.querySelector('.plain').focus({ preventScroll: true });
   }
 
-  pause({ resume, leave, redo, lesson = false }) { const on = button('go', 'Carry on', resume), file = !lesson && this.file; this.show(el('div', { className: `pause ${lesson ? 'lesson' : ''}` }, file && this.sheet(file.offer), el('div', {}, h(2, 'On hold'), file && el('ul', { className: 'kitlist' }, ...this.kit.map(id => stop(tip(el('li', {}, mute(pic(id)), sr(`${GADGETS[id].name}. ${GADGETS[id].text}`)), `${GADGETS[id].name}. ${GADGETS[id].text}`)))), el('dl', { className: 'keys' }, ...CONTROLS.flatMap(([k, d]) => [el('dt', {}, el('kbd', { textContent: k })), el('dd', { textContent: d })])), el('div', { className: 'row' }, on, lesson && button('plain', 'Restart lesson', redo), lesson ? tip(button('plain', 'Skip training', leave), 'It stays on the desk, if you want it later.') : tip(button('plain', 'Drop the case', leave), 'Dropping a case costs nothing.'))))); on.focus({ preventScroll: true }); }
+  sliders() {
+    const prefs = this.controls;
+    return el('div', { className: 'sliders' }, ...SLIDERS.map(slider => {
+      const { key, name, min, max } = slider;
+      const input = label(el('input', { type: 'range', min, max, value: prefs.values[key] }), name);
+      const amount = mute(el('span'));
+      const display = n => {
+        amount.textContent = n + '%';
+        input.setAttribute('aria-valuetext', n + '%');
+      };
+      display(prefs.values[key]);
+      input.oninput = () => display(prefs.set(slider, Number(input.value)));
+      input.onchange = () => { prefs.save(); this.sound?.tap?.(); };
+      return el('label', {}, el('span', { textContent: name }), input, amount);
+    }));
+  }
+  pause({ resume, leave, redo, lesson = false }) { const on = button('go', 'Carry on', resume), file = !lesson && this.file; this.show(el('div', { className: `pause ${lesson ? 'lesson' : ''}` }, file && this.sheet(file.offer), el('div', {}, h(2, 'On hold'), file && el('ul', { className: 'kitlist' }, ...this.kit.map(id => stop(tip(el('li', {}, mute(pic(id)), sr(`${GADGETS[id].name}. ${GADGETS[id].text}`)), `${GADGETS[id].name}. ${GADGETS[id].text}`)))), el('dl', { className: 'keys' }, ...CONTROLS.map(([k, d]) => el('div', {}, el('dt', {}, el('kbd', { textContent: k })), el('dd', { textContent: d })))), this.sliders(), el('div', { className: 'row' }, on, lesson && button('plain', 'Restart lesson', redo), lesson ? tip(button('plain', 'Skip training', leave), 'It stays on the desk, if you want it later.') : tip(button('plain', 'Drop the case', leave), 'Dropping a case costs nothing.'))))); on.focus({ preventScroll: true }); }
 
   failed(session, { desk, again }) {
     const { target: t, world: w, ended: { failed } } = session, gone = failed === 'away', dead = fallen(w, t), rows = gone ? causes(w) : dead, word = gone ? 'Got away' : 'Case lost', reason = gone ? 'Scared off.' : dead.length === 2 ? 'Two bystanders died.' : `${dead.length} bystanders died.`, why = gone ? `${t.name} took the cable car. ${rows.map(r => r.full).join(' ')}` : `${dead.map(d => d.full).join(' ')}`;

@@ -57,7 +57,15 @@ export class Coach {
     const d = dangers(w).find(d => d.thing === R.hang.thing && d.part === R.hang.part); this.under = !!d && covers(d, t.pos) && !t.path.length; this.called = !!(t.lure || t.goal?.why);
   }
   // Nothing while they are still dying or the claim is on its way.
-  now() { if (this.fate) return null; return dead(this) ? (this.s.limp() && !this.s.filing && !this.s.ended ? FILE : null) : next(STEPS[this.id], this, this.done); }
+  now() {
+    if (this.fate) return null;
+    if (dead(this)) return this.s.limp() && !this.s.filing && !this.s.ended ? FILE : null;
+    // Clear the arrow and card as soon as the chain lets go. The falling
+    // chandelier crosses the card before the lesson knows the outcome.
+    const light = this.roles.hang?.thing;
+    if (light && (light.gone || !light.fixed)) return null;
+    return next(STEPS[this.id], this, this.done);
+  }
   follow() { const step = this.now(); if (step === this.step) return; if (this.step && !this.fate) this.tell('step'); this.step = step; this.waited = this.rested = 0; this.tried = null; }
   shows(step) { if (!step) return null; const late = this.waited > STUCK || this.tried !== null && this.time - this.tried > MISSED; return step.point ?? (late && step.hint || null); }
   update(dt, s, redo = false) {

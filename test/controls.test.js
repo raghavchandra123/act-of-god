@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pointer, wheel } from '../src/play/controls.js';
+import { preferences, SLIDERS, pointer, wheel } from '../src/play/controls.js';
 
 test('scrolling out in the wide view leaves the scope setting intact', () => {
   const v = { mag: 9, scoped: false };
@@ -44,4 +44,27 @@ test('pointer lock supports browsers returning no promise and respects other ele
   mouse.lock(); mouse.unlock(); assert.ok(doc.pointerLockElement); assert.equal(calls, 0);
   doc.pointerLockElement = null; mouse.lock(); assert.equal(calls, 1);
   doc.pointerLockElement = canvas; mouse.unlock(); assert.equal(doc.pointerLockElement, null);
+});
+
+test('settings survive a reload and never replace a career', () => {
+  const saves = new Map([['act-of-god', 'in progress']]);
+  const storage = { localStorage: { getItem: k => saves.get(k), setItem: (k, v) => saves.set(k, v) } };
+  const sound = {}, p = preferences(sound, storage);
+  assert.deepEqual([sound.volume, p.sensitivity], [.8, 1]);
+  p.set(SLIDERS[0], 0);
+  p.set(SLIDERS[1], 57);
+  p.save();
+  const next = {}, again = preferences(next, storage);
+  assert.deepEqual([next.volume, again.sensitivity], [0, .57]);
+  assert.equal(saves.get('act-of-god'), 'in progress');
+});
+
+test('corrupt or blocked preferences leave sound and aiming usable', () => {
+  const sound = {}, p = preferences(sound, { get localStorage() { throw Error('blocked'); } });
+  assert.equal(sound.volume, .8);
+  p.set(SLIDERS[1], 999); p.save();
+  assert.equal(p.sensitivity, 2);
+  const q = preferences(sound, { localStorage: { getItem: () => '{"volume":-1,"aim":"fast"}' } });
+  assert.equal(sound.volume, 0);
+  assert.equal(q.sensitivity, 1);
 });

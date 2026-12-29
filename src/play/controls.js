@@ -37,3 +37,29 @@ export function pointer(canvas, doc, playing) {
   }
   return { lock, unlock };
 }
+
+// Keep player preferences independent of the save and its recovery logic.
+const KEY = 'act-of-god.controls';
+export const SLIDERS = [
+  { key: 'volume', name: 'Sound', min: 0, max: 100, initial: 80 },
+  { key: 'aim', name: 'Aim speed', min: 25, max: 200, initial: 100 }
+];
+
+export function preferences(sound, storage = globalThis) {
+  let saved;
+  try { saved = JSON.parse(storage.localStorage.getItem(KEY)); } catch { /* Private window or invalid data. */ }
+  const values = {};
+  function set({ key, min, max, initial }, amount) {
+    values[key] = Number.isFinite(amount) ? Math.min(max, Math.max(min, Math.round(amount))) : initial;
+    if (sound && key === 'volume') sound.volume = values.volume / 100;
+    return values[key];
+  }
+  for (const slider of SLIDERS) set(slider, saved?.[slider.key]);
+  return {
+    values, set,
+    get sensitivity() { return values.aim / 100; },
+    save() {
+      try { storage.localStorage.setItem(KEY, JSON.stringify(values)); } catch { /* The controls still work for this session. */ }
+    }
+  };
+}

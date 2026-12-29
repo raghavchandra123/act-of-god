@@ -25,7 +25,7 @@ const AHEAD = 2.5, GONE = 2.8, RATE = { live: 1, focus: 0.22, fast: 5, still: 0 
 export class Session {
   constructor(stage, view, offer, career, loadout, { ready, again = null }) {
     Object.assign(this, { stage, view, offer, career, again, lesson: offer.lesson !== undefined }, ready.finish()); stage.open(this.world); this.ahead = new Foresight(this.world); this.pull = null;
-    this.crowd = new Crowd(stage, this.world); this.aim = new Aim(stage, view, this.crowd.actors, this.crowd.animals); this.world.kit = this.lesson ? {} : career.kit; this.kit = loadout.map(id => { const g = gear(id, level(this.world, id)); return { ...g, left: g.uses }; }); this.rifle = gear('rifle', level(this.world, 'rifle')); this.meters = new Meters(this.world.kit, this.lesson && this.contract.lesson !== 'free'); this.tool = null; this.first = this.way = null; this.mode = 'live'; this.acc = 0; this.reload = 0; this.slow = 0; this.lines = []; this.cursor = this.world.events.length; this.shots = 0; this.ended = null; this.filing = 0; this.listeners = new Set(); this.hover = null; this.tick = 0; this.known = false; this.seers = []; this.fate = null;
+    this.crowd = new Crowd(stage, this.world); this.aim = new Aim(stage, view, this.crowd.actors, this.crowd.animals); this.world.kit = this.lesson ? {} : career.kit; this.kit = loadout.map(id => { const g = gear(id, level(this.world, id)); return { ...g, left: g.uses }; }); this.rifle = gear('rifle', level(this.world, 'rifle')); this.meters = new Meters(this.world.kit, this.lesson && this.contract.lesson !== 'free'); this.tool = null; this.first = this.way = null; this.mode = 'live'; this.acc = 0; this.reload = 0; this.slow = 0; this.lines = []; this.cursor = this.world.events.length; this.shots = 0; this.ended = null; this.filing = 0; this.listeners = new Set(); this.hover = null; this.sample = null; this.known = false; this.seers = []; this.fate = null;
   }
   on(f) { this.listeners.add(f); } tell(kind, data = {}) { for (const f of this.listeners) f(kind, data); }
 
@@ -91,7 +91,25 @@ export class Session {
     while (this.acc >= DT && n < 14) { if (this.acc < DT * 2 || n === 13) this.mark(); w.step(); this.acc -= DT; n++; } if (n === 14) this.acc = 0; const k = this.acc / DT; this.stage.props.blend = k;
     if (this.target.dead && !this.known) { this.known = true; if (this.target.dead.how !== 'shot') this.slow = 1.5; this.tell('killed', { how: this.target.dead.how }); }
     const ds = dt * rate; this.crowd.update(ds, k, this.view);
-    this.listen(dt); if (++this.tick % 2 === 0) { this.hover = this.look(); if (Math.abs(this.view.wantX - this.view.x) < 0.05) this.view.far = LANE.z - (this.hover?.point?.z ?? 0); this.trace(); } this.foresee(); if (this.filing && (this.filing -= dt) <= 0) this.finish(); this.judge(dt); return ds;
+    this.listen(dt);
+    if (this.filing && (this.filing -= dt) <= 0) this.finish(); this.judge(dt); return ds;
+  }
+  // The reticle, assist ray and tool preview must all see the transforms
+  // that will be rendered. Sample immediately on player input, with a 30 Hz
+  // budget for tracking drifting objects when the camera is at rest.
+  preview(dt) {
+    const v = this.view, last = this.sample;
+    if (last) last.age += dt;
+    if (!last || last.age >= 1 / 30 || v.yaw !== last.yaw || v.pitch !== last.pitch ||
+        Math.abs(v.x - last.x) > .005 || Math.abs(v.zoom - last.zoom) > .02 ||
+        this.first !== last.first || this.tool !== last.tool || this.mode !== last.mode) {
+      this.hover = this.look();
+      if (Math.abs(v.wantX - v.x) < .05) v.far = LANE.z - (this.hover?.point?.z ?? 0);
+      this.trace();
+      this.sample = { x: v.x, yaw: v.yaw, pitch: v.pitch, zoom: v.zoom, mode: this.mode,
+        first: this.first, tool: this.tool, age: 0 };
+    }
+    this.foresee();
   }
   judge(dt) { const why = this.ended ? null : over(this.world); if (!why) return void (this.fate = null); if (this.fate?.why !== why) this.fate = { why, left: GONE }; if ((this.fate.left -= dt) <= 0) { this.ended = { failed: why }; this.tell('failed', this.ended); } }
   whereabouts(p = this.target, bone = 'chest') { return this.crowd.actors.get(p).human.bones[bone].getWorldPosition(new THREE.Vector3()); }

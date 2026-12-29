@@ -32,3 +32,19 @@ test('a line has at most ten words and names the thing it means', () => {
   for (const { id } of LESSONS) for (const s of STEPS[id]) { const text = said(s, start(id)); assert.ok(text.split(/\s+/).length <= 10, text); assert.ok(!/undefined/.test(text), text); }
   assert.match(said(STEPS.drop[2], start('drop')), /chain/); assert.match(said(STEPS.tools[1], start('tools')), /stuffed bear/); for (const f of Object.values(FAILED)) assert.ok(f.split(' ').length <= 4, f);
 });
+
+test('the chain prompt clears on release, before the chandelier reaches the ground', () => {
+  for (const id of ['drop', 'lure']) {
+    const c = start(id), light = { fixed: true };
+    c.roles = { hang: { thing: light } };
+    c.scoped = true;
+    c.done = new Set(STEPS[id].slice(0, -1));
+    const now = () => Coach.prototype.now.call(c);
+    assert.equal(now(), STEPS[id].at(-1));
+    light.fixed = false;
+    assert.equal(now(), null);
+    c.target.dead = {};
+    c.s = { limp: () => true };
+    assert.equal(now().keys[0], 'Enter');
+  }
+});
