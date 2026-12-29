@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import { makeContract, buildWorld } from '../src/sim/contract.js';
 import { fire } from '../src/sim/gadgets.js';
 import { World } from '../src/sim/world.js';
-import { LOOPS, bake } from '../src/play/sound/loops.js';
+import { action, details, hotel, lounge } from '../src/play/sound/takes.js';
+import { cut } from '../src/play/sound/bank.js';
 import { HEARD, SILENT, DIES, VERBS } from '../src/play/sound/events.js';
 import { OBJECTS } from '../src/play/sound/objects.js';
 import { Sound } from '../src/play/sound.js';
@@ -26,10 +27,19 @@ class FakeContext {
   advance(s) { this.currentTime += s; for (const n of [...this.running]) if (n.end <= this.currentTime) { this.running.delete(n); n.onended?.(); } }
 }
 globalThis.AudioContext = FakeContext; const page = new EventTarget(); page.hidden = false; globalThis.document = page;
-globalThis.Worker = class { constructor() { queueMicrotask(() => { for (const name in LOOPS) this.onmessage({ data: { name, samples: new Float32Array(100) } }); this.onmessage({ data: { done: true } }); }); } terminate() {} };
+const banks = [action, details, hotel, lounge];
+globalThis.fetch = async url => {
+  const bank = banks.find(b => b.url.href === url.href);
+  assert.ok(bank, 'unknown bank ' + url);
+  return { ok: true, arrayBuffer: async () => bank };
+};
+FakeContext.prototype.decodeAudioData = async function (bank) {
+  const [offset, duration] = Object.values(bank.clips).at(-1);
+  return { sampleRate: this.sampleRate, getChannelData: () => new Float32Array(Math.ceil((offset + duration + 0.05) * this.sampleRate)) };
+};
 
 const eye = { x: -2, y: 12, z: 103 }, look = (at, zoom = 1) => { const d = { x: at.x - eye.x, y: at.y - eye.y, z: at.z - eye.z }, l = Math.hypot(d.x, d.y, d.z); return { k: zoom > 1 ? 1 : 0, zoom, dir: { x: d.x / l, y: d.y / l, z: d.z / l }, camera: { position: eye, aspect: 1.78, fov: 2 * Math.atan(Math.tan(34 * Math.PI / 360) / zoom) * 180 / Math.PI } }; };
-const begin = async () => { const s = new Sound(); s.start(); await s.ready; return [s, s.ctx]; }, tick = (s, w, seconds, view = look({ x: 3, y: 2, z: -5 }), more = {}) => { for (let t = 0; t < seconds; t += 1 / 30) { w.step(); w.step(); s.update({ view, world: w, wind: 0.4, rate: 1, ...more }); for (w.told ??= 0; w.told < w.events.length; w.told++) s.event(w.events[w.told]); s.ctx.advance(1 / 30); } };
+const begin = async () => { const s = new Sound(); s.start(); assert.ok((await s.ready).every(Boolean)); return [s, s.ctx]; }, tick = (s, w, seconds, view = look({ x: 3, y: 2, z: -5 }), more = {}) => { for (let t = 0; t < seconds; t += 1 / 30) { w.step(); w.step(); s.update({ view, world: w, wind: 0.4, rate: 1, ...more }); for (w.told ??= 0; w.told < w.events.length; w.told++) s.event(w.events[w.told]); s.ctx.advance(1 / 30); } };
 const kinds = () => { const src = fs.readdirSync(new URL('../src/sim/', import.meta.url)).map(f => fs.readFileSync(new URL(`../src/sim/${f}`, import.meta.url), 'utf8')).join('\n'), out = new Set(['fall']); for (const x of src.matchAll(/emit\(([^{]*?), \{/g)) for (const y of x[1].matchAll(/'([a-z_]+)'/g)) out.add(y[1]); return [...out]; };
 
 test('every kind of event the hotel can produce makes a sound of its own', async () => {
@@ -52,13 +62,26 @@ test('a shot that comes to nothing creaks slower and slower and holds, and a fal
 
 test('no sound can slip out at full strength just before its own start', async () => {
   const [s, c] = await begin(), { world: w, target } = buildWorld(makeContract(7)), thing = [...w.things.values()].find(t => t.type === 'chandelier'); s.view = look(thing.pos, 8); let n = 0;
-  for (const kind of ['shatter', 'spark', 'short', 'hurt', 'spill', 'ignite', 'ice_cracks']) { const old = new Set(c.nodes); s.event({ kind, thing, part: 'frame', at: thing.pos, room: thing.room, who: target, fluid: 'water', loud: 0.6, cause: null }); for (const node of c.nodes) { const { gain } = node; if (old.has(node) || gain.before?.[1] !== 0) continue; n++; assert.equal(gain.before[0], 0, `${kind} is at ${gain.before[0]} until it starts`); } c.advance(9); } assert.ok(n > 60, `${n} shapes`);
+  for (const kind of ['shatter', 'spark', 'short', 'hurt', 'spill', 'ignite', 'ice_cracks']) { const old = new Set(c.nodes); s.event({ kind, thing, part: 'frame', at: thing.pos, room: thing.room, who: target, fluid: 'water', loud: 0.6, cause: null }); for (const node of c.nodes) { const { gain } = node; if (old.has(node) || gain.before?.[1] !== 0) continue; n++; assert.equal(gain.before[0], 0, `${kind} is at ${gain.before[0]} until it starts`); } c.advance(9); } assert.ok(n >= 7, `${n} sample envelopes`);
 });
 
 test('a bursting window is bigger than a bottle, drops shards after it, and is heard from the outside', async () => {
   const [s, c] = await begin(), { world: w } = buildWorld(makeContract(7)), room = w.rooms.get('hall'), at = { x: 3, y: 2, z: 0 }, bottle = w.add('champagne_bottle', { x: 3, y: 1, z: -5 }); s.view = look(at);
-  const play = e => { c.advance(9); const old = new Set(c.running), from = c.currentTime; s.event({ at, room, cause: null, thing: null, ...e }); return [...c.running].filter(n => !old.has(n)).map(n => n.began - from); }, small = play({ kind: 'shatter', thing: bottle, loud: 1 }), big = play({ kind: 'pane_breaks', who: null, dir: 1, speed: 6, loud: 1.3 }), late = big.filter(t => t > 0.44);
-  assert.ok(big.length > small.length * 2, `${big.length} against ${small.length}`); assert.ok(late.length >= 12 && Math.max(...late) > 0.8); const heard = [], hear = s.hear.bind(s); s.hear = (p, inside) => { heard.push(inside); return hear(p, inside); }; play({ kind: 'pane_breaks', loud: 1.3 }); play({ kind: 'draught', loud: 0.1 }); play({ kind: 'crash', loud: 1 }); assert.deepEqual(heard.slice(0, 3), [false, false, true]);
+  const play = e => {
+    c.advance(9);
+    const old = new Set(c.running), from = c.currentTime;
+    s.event({ at, room, cause: null, thing: null, ...e });
+    return [...c.running].filter(n => !old.has(n)).map(n => ({
+      at: n.began - from, name: [...s.buffers].find(([, b]) => b === n.buffer)?.[0]
+    }));
+  };
+  const small = play({ kind: 'shatter', thing: bottle, loud: 1 });
+  const big = play({ kind: 'pane_breaks', who: null, dir: 1, speed: 6, loud: 1.3 });
+  assert.ok(big.length > small.length && big.length <= 6);
+  assert.match(big[0].name, /^glass[12]$/);
+  assert.ok(big.some(n => n.name === 'scatter' && n.at > 0.2));
+  assert.ok(big.some(n => n.name === 'shard' && n.at > 0.74));
+  const heard = [], hear = s.hear.bind(s); s.hear = (p, inside) => { heard.push(inside); return hear(p, inside); }; play({ kind: 'pane_breaks', loud: 1.3 }); play({ kind: 'draught', loud: 0.1 }); play({ kind: 'crash', loud: 1 }); assert.deepEqual(heard.slice(0, 3), [false, false, true]);
 });
 
 test('what falls from a hand sounds like what it is made of', async () => {
@@ -142,13 +165,13 @@ test('music comes from the thing that plays it, and stops when that thing is sho
 });
 
 test('water through a ceiling plinks at the pace of the leak, and only close to the crosshair', async () => {
-  const plinks = async (rate, aim) => { const [s, c] = await begin(), w = new World(); w.addRoom({ id: 'hall', min: { x: -4, y: 0, z: -14 }, max: { x: 11, y: 9, z: 0 } }); const room = w.rooms.get('hall'); let n = 0; const drops = s.synth.drops.bind(s.synth); s.synth.drops = (...a) => { n++; drops(...a); }; for (let t = 0; t < 12; t += 0.1) { w.drips = [{ at: { x: 3, y: 9, z: -5 }, room, fluid: 'water', rate, puddle: null, event: null }]; s.update({ view: look(aim, 8), world: w, wind: 0.4, rate: 1 }); c.advance(0.1); } return n; };
+  const plinks = async (rate, aim) => { const [s, c] = await begin(), w = new World(); w.addRoom({ id: 'hall', min: { x: -4, y: 0, z: -14 }, max: { x: 11, y: 9, z: 0 } }); const room = w.rooms.get('hall'); let n = 0; const sample = s.synth.sample.bind(s.synth); s.synth.sample = (...a) => { if (a[2] === 'drop') n++; return sample(...a); }; for (let t = 0; t < 12; t += 0.1) { w.drips = [{ at: { x: 3, y: 9, z: -5 }, room, fluid: 'water', rate, puddle: null, event: null }]; s.update({ view: look(aim, 8), world: w, wind: 0.4, rate: 1 }); c.advance(0.1); } return n; };
   const slow = await plinks(0.02, { x: 3, y: 0, z: -5 }), fast = await plinks(1.25, { x: 3, y: 0, z: -5 }); assert.ok(slow >= 6 && slow <= 22, `${slow} slow`); assert.ok(fast > slow * 3, `${fast} fast`); assert.equal(await plinks(1.25, { x: -35, y: 0, z: -5 }), 0);
 });
 
 test('nothing from the first contract is still running after the second begins', async () => {
   const [s, c] = await begin(), fixed = c.running.size, bare = c.nodes.size, shootUp = w => { const all = [...w.things.values()].filter(t => !t.gone); for (let i = 0; i < 40; i++) { const t = all[(i * 37) % all.length], p = Object.keys(t.parts); if (!t.gone) w.shoot(t, p[i % p.length]); tick(s, w, 0.4, look(t.pos, i % 2 ? 8 : 1)); } };
-  const one = buildWorld(makeContract(7)).world; shootUp(one); assert.ok(c.running.size > fixed); const mine = [...s.life.on.values()].map(v => v.source ?? v.bend); assert.ok(mine.length > 2);
+  const one = buildWorld(makeContract(7)).world; shootUp(one); assert.ok(c.running.size > fixed); const mine = [...s.life.on.values()].map(v => v.source); assert.ok(mine.length > 2);
   const two = buildWorld(makeContract(8)).world; tick(s, two, 0.6); for (const n of mine) assert.ok(!c.running.has(n), 'a sound from the first contract is still running'); shootUp(two); assert.ok(c.running.size < 440, `${c.running.size} voices at once`);
   s.update({ view: look({ x: 0, y: 0, z: 0 }), world: null }); c.advance(20); assert.equal(c.running.size, fixed); assert.equal(c.nodes.size, bare);
 });
@@ -157,9 +180,19 @@ test('leaving the page silences everything, and coming back never starts sound b
   const flip = hidden => { page.hidden = hidden; page.dispatchEvent(new Event('visibilitychange')); }; FakeContext.last = null; new Sound(); flip(true); flip(false); assert.equal(FakeContext.last, null); const [, c] = await begin(); flip(true); assert.equal(c.asleep, true); flip(false); assert.equal(c.asleep, false);
 });
 
-test('looped textures are finite, level and join without a click', () => {
-  assert.deepEqual(Object.keys(SETS).sort(), Object.keys(LOOPS).sort());
-  for (const name of ['talk', 'fire', 'water', 'blow', 'motor', 'buzz', 'alarm', 'air']) { const d = bake(name); let top = 0, step = 0; for (let i = 1; i < d.length; i++) { top = Math.max(top, Math.abs(d[i])); step = Math.max(step, Math.abs(d[i] - d[i - 1])); } assert.ok(Number.isFinite(top) && top > 0.05 && top <= 1, name); assert.ok(Math.abs(d[0] - d.at(-1)) <= step * 1.01, `${name} clicks at the join`); }
+test('all hotel loops are mapped, resampled by elapsed time and join without a step', () => {
+  assert.deepEqual(Object.keys(hotel.clips).sort(), [...Object.keys(SETS), 'wind', 'howl'].sort());
+  for (const rate of [44100, 48000]) {
+    const c = new FakeContext(), input = c.createBuffer(1, rate * 2, rate);
+    input.sampleRate = rate;
+    const src = input.getChannelData(0);
+    for (let i = 0; i < src.length; i++) src[i] = 0.6 * Math.sin(i / 100);
+    const span = [0.137, 1.02], d = cut(c, input, span, true).getChannelData(0);
+    assert.equal(d.length, Math.round(rate * span[1]));
+    assert.equal(d[2000], src[Math.round(rate * span[0]) + 2000]);
+    assert.ok(Math.abs(d[0] - d.at(-1)) < 0.00001);
+    assert.ok(d.every(x => Number.isFinite(x) && Math.abs(x) < 1));
+  }
 });
 test('the crowd itself, drawn by real shots, makes each of these sounds', async () => {
   const [s, c] = await begin(), { world: w, target: p } = buildWorld(makeContract(7)); w.people = [p]; for (const [nervous, kind, mood] of [[0.3, 'lured', 'curious'], [0.3, 'lured', 'wary'], [0.9, 'lured', 'afraid'], [0.3, 'alarmed', undefined]]) {
@@ -222,4 +255,36 @@ test('the final shaper preserves quiet cues and leaves headroom for sharp transi
     // The half-gain node before the shaper maps a full-scale input to .5.
     if (i <= centre / 4) assert.equal(y, 2 * i / centre);
   }
+});
+
+test('the first menu tap survives entering training but a stale rifle shot does not', async () => {
+  const s = new Sound();
+  s.start();
+  const played = [];
+  const sample = s.synth.sample.bind(s.synth);
+  s.synth.sample = (...args) => { played.push(args[2]); return sample(...args); };
+  s.tap();
+  s.crack(0.9);
+  s.enter({});
+  await s.ready;
+  assert.deepEqual(played, ['tap']);
+  s.crack(0.9);
+  assert.deepEqual(played.slice(1), ['rifle1', 'valley', 'open', 'close', 'brass']);
+  s.crack(0.6);
+  assert.equal(played[6], 'rifle2');
+});
+
+test('a failed music bank leaves weather and gameplay available, without late sound bursts', async t => {
+  const fetchBank = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', url => url.href === lounge.url.href
+    ? Promise.resolve({ok:false,status:404}) : fetchBank(url));
+  const warn = t.mock.method(console, 'warn', () => {});
+  const s = new Sound();
+  s.start(); s.tap(); s.crack(0.9); s.ctx.advance(1);
+  assert.deepEqual(await s.ready, [true,true,true,false]);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.equal(s.synth.live, 0);
+  assert.ok(s.buffers.has('wind') && !s.buffers.has('piano'));
+  s.crack(0.9);
+  assert.ok(s.synth.live > 0);
 });

@@ -8,7 +8,15 @@ export const shaft = (t, role) => parts(t).find(p => p.role === role)?.material;
 
 export const NOISE = {
   chime: (k, to, t, g) => { for (const [d, m] of [[0, 67], [0.62, 63]]) k.bell(to, t + d, hz(m), 0.8 * g, 2.6); },
-  'crash of keys': (k, to, t, g) => { for (let i = 0; i < 9; i++) piano(k, to, t + any(0, 0.05), 36 + Math.round(any(0, 40)), 0.32 * g, 1.6); k.hit(to, t, 'wood', 0.5 * g, 300); },
+  'crash of keys': (k, to, t, g) => {
+    // Stack three attacks from the piano recording under the falling lid.
+    // Let a loose string ring after the keys fall silent.
+    k.hit(to, t, 'wood', 0.5 * g, 300);
+    for (const [offset, rate, seconds] of [[3.72, 0.72, 0.61], [10.41, 1, 0.46], [22.39, 1.17, 0.32]]) {
+      k.sample(to, t + any(0, 0.032), 'piano', 0.47 * g, { offset, rate: rate * any(0.98, 1.02), seconds });
+    }
+    k.pluck(to, t + 0.04, 112, 0.48 * g, 1.2);
+  },
   twang: (k, to, t, g) => [65, 98, 147].forEach((f, i) => k.pluck(to, t + i * 0.018, f, 0.7 * g, 1.7)),
   ding: (k, to, t, g) => k.bell(to, t, 2090, 0.8 * g, 1.7),
   ring: (k, to, t, g) => { for (const d of [0, 0.6, 2, 2.6]) for (let i = 0; i < 9; i++) k.bell(to, t + d + i * 0.045, i % 2 ? 1320 : 1060, 0.34 * g, 0.22); },
@@ -18,21 +26,31 @@ export const NOISE = {
   gong: (k, to, t, g) => { for (const [r, a] of [[1, 0.5], [1.48, 0.4], [2.1, 0.35], [2.9, 0.25], [4.3, 0.15]]) k.tone(to, t, { f: 138 * r, gain: a * g, attack: 0.02, decay: 3.4 / r ** 0.6 }); k.hit(to, t, 'steel', 0.3 * g, 60); },
   alarm: (k, to, t, g) => { for (let i = 0; i < 5; i++) k.bell(to, t + i * 0.08, 1480, 0.4 * g, 0.4); }
 };
-export const piano = (k, to, t, m, g, len = 0.9, bend = null) => { const f = hz(m); for (const [r, a] of [[1, 0.5], [2.003, 0.26], [3.01, 0.13], [4.03, 0.06]]) k.tone(to, t, { f: f * r, gain: a * g, attack: 0.003, decay: len * 2.2 / r ** 0.5, bend }); k.hiss(to, t, { f: Math.min(f * 5, 5000), q: 1, gain: 0.06 * g, decay: 0.02 }); };
+
+// The outdoor recordings contain several distinct calls. Start just before
+// each attack so a short bark or caw still lands on the animal's reaction.
+function calls(k, to, t, name, gain, rate, takes) {
+  for (const [delay, offset, seconds] of takes) {
+    k.sample(to, t + delay, name, gain, { offset, seconds, rate: rate * any(0.96, 1.04), attack: 0.009 });
+  }
+}
 
 export const ANIMAL = {
-  horses: (k, to, t, g) => { k.voice(to, t, { pitch: 620, path: [0.8, 1.25, 1.1, 1.2, 0.95, 1, 0.75, 0.8, 0.55], len: 1.15, vowel: 'e', g: 0.6 * g, rough: 0.6 }); for (let i = 0; i < 12; i++) k.hit(to, t + 0.5 + Math.floor(i / 3) * 0.42 + (i % 3) * 0.1, 'wood', 0.4 * g, 40); },
-  dog: (k, to, t, g) => { for (const d of [0, 0.32, 0.85]) k.voice(to, t + d, { pitch: 330, path: [0.9, 1.35, 0.7], len: 0.15, vowel: 'a', g: 0.8 * g, rough: 0.5, attack: 0.012, air: 0.3 }); },
-  crows: (k, to, t, g) => { for (const d of [0, 0.45, 0.88]) k.voice(to, t + d, { pitch: 460, path: [1, 1.08, 0.82], len: 0.3, vowel: 'a', g: 0.5 * g, rough: 0.9, attack: 0.02, air: 0.6 }); },
-  bees: (k, to, t, g) => { for (const f of [212, 226, 241]) k.tone(to, t, { f, end: f * 1.16, gain: 0.16 * g, attack: 0.3, decay: 1.4, type: 'sawtooth' }); },
+  horses: (k, to, t, g) => k.sample(to, t, 'gallop', 0.67 * g, { offset: 1.18, seconds: 2.25, rate: any(0.94, 1.02), attack: 0.03 }),
+  dog: (k, to, t, g) => calls(k, to, t, 'bark', 0.63 * g, 1, [[0, 0.16, 0.28], [0.32, 1.05, 0.31], [0.85, 2.92, 0.35]]),
+  crows: (k, to, t, g) => calls(k, to, t, 'caw', 0.44 * g, 1, [[0, 0.45, 0.31], [0.45, 1.35, 0.32], [0.88, 2.24, 0.32]]),
+  bees: (k, to, t, g) => k.sample(to, t, 'bees', 0.47 * g, { offset: 0.32, seconds: 1.7, attack: 0.23, rate: 0.95, bend: 1.16 }),
   eel: (k, to, t, g) => { k.splash(to, t, 0.6 * g); for (let i = 0; i < 5; i++) k.hiss(to, t + 0.3 + i * 0.13, { f: 900, end: 400, q: 2, gain: 0.5 * g, decay: 0.06 }); }
 };
 
 export const FRIGHT = {
-  dog: (k, to, t, g) => { k.voice(to, t, { pitch: 640, path: [0.8, 1.5, 1.1], len: 0.13, vowel: 'i', g: 0.7 * g, attack: 0.01 }); for (const d of [0.24, 0.45]) k.voice(to, t + d, { pitch: 350, path: [0.9, 1.35, 0.7], len: 0.13, vowel: 'a', g: 0.8 * g, rough: 0.5, attack: 0.012, air: 0.3 }); },
-  horses: (k, to, t, g) => { k.voice(to, t, { pitch: 700, path: [0.9, 1.3, 1.1, 1.2, 0.8], len: 0.6, vowel: 'e', g: 0.6 * g, rough: 0.6 }); for (let i = 0; i < 9; i++) k.hit(to, t + 0.3 + i * 0.13 + any(0, 0.03), 'wood', 0.5 * g, 40); },
-  crows: (k, to, t, g) => { for (let i = 0; i < 9; i++) k.hiss(to, t + i * 0.085, { f: 750, end: 420, q: 0.8, gain: 0.7 * g * (1 - i * 0.08), attack: 0.02, decay: 0.05 }); for (const d of [0.05, 0.3]) k.voice(to, t + d, { pitch: 520, path: [1, 1.12, 0.8], len: 0.2, vowel: 'a', g: 0.5 * g, rough: 0.9, attack: 0.02, air: 0.6 }); },
-  bees: (k, to, t, g) => { for (const f of [240, 262, 281]) k.tone(to, t, { f, end: f * 1.45, gain: 0.18 * g, attack: 0.12, decay: 0.7, type: 'sawtooth' }); },
+  dog: (k, to, t, g) => calls(k, to, t, 'bark', 0.69 * g, 1.16, [[0, 2.03, 0.21], [0.24, 0.16, 0.2], [0.45, 1.05, 0.25]]),
+  horses: (k, to, t, g) => k.sample(to, t, 'gallop', 0.79 * g, { offset: 1.75, seconds: 1.35, rate: 1.06, bend: 1.18, attack: 0.018 }),
+  crows: (k, to, t, g) => {
+    calls(k, to, t, 'caw', 0.53 * g, 1.11, [[0.05, 3.17, 0.25], [0.3, 2.24, 0.28]]);
+    for (let i = 0; i < 5; i++) k.sample(to, t + i * 0.11, 'cloth', (0.24 - 0.04 * i) * g, { offset: any(0.21, 0.31), seconds: 0.12, rate: any(1.2, 1.5), attack: 0.025 });
+  },
+  bees: (k, to, t, g) => k.sample(to, t, 'bees', 0.55 * g, { offset: 1.71, seconds: 0.82, attack: 0.07, rate: 1.04, bend: 1.36 }),
   eel: (k, to, t, g) => { k.splash(to, t, 0.7 * g); k.hiss(to, t + 0.2, { f: 1000, end: 400, q: 2, gain: 0.5 * g, decay: 0.07 }); }
 };
 

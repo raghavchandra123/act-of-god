@@ -1,12 +1,11 @@
 import { Synth, clamp, any } from './sound/synth.js';
 import { mechanism } from './sound/impacts.js';
-import { RATE } from './sound/loops.js';
+import { preload, loadSounds } from './sound/bank.js';
 import { Life } from './sound/life.js';
 import { lullFor } from './sound/perils.js';
 import { HEARD, LEVEL, SILENT, CLOSE, VITAL, CUES, ECHO, FACADE, sideRow, anything, fired } from './sound/events.js';
 
 const LIFTS = 1.2, FAR = 105, WET = 0.55, fade = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }, middle = r => ({ x: (r.min.x + r.max.x) / 2, y: r.min.y + 1.5, z: (r.min.z + r.max.z) / 2 });
-let baked = null; const textures = () => (baked ??= new Promise((ok, no) => { const w = new Worker(new URL('./sound/worker.js', import.meta.url), { type: 'module' }), all = new Map(); w.onerror = no; w.onmessage = ({ data }) => { if (!data.done) return void all.set(data.name, data.samples); w.terminate(); ok(all); }; }));
 
 // Trace the direct sound path to the facade. Feather the edges of the opening
 // so panning across a mullion doesn't abruptly switch the filter.
@@ -23,10 +22,11 @@ function opening(world, room, eye, at) {
 }
 
 export class Sound {
-  constructor() { this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; this.nextAim = 0; this.ringing = 0; this.lifted = new WeakMap(); }
+  constructor() { preload(); this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; this.nextAim = 0; this.ringing = 0; this.lifted = new WeakMap(); }
 
   start() {
-    if (this.ctx) return void this.ctx.resume(); const c = (this.ctx = new AudioContext()), limit = c.createDynamicsCompressor(), half = c.createGain(), clip = c.createWaveShaper(); this.synth = new Synth(c); this.out = c.createGain(); this.out.gain.value = this.volume;
+    if (this.ctx) return void this.ctx.resume();
+    const c = (this.ctx = new AudioContext()), limit = c.createDynamicsCompressor(), half = c.createGain(), clip = c.createWaveShaper(); this.synth = new Synth(c); this.out = c.createGain(); this.out.gain.value = this.volume;
     limit.threshold.value = -10; limit.knee.value = 12; limit.ratio.value = 12; limit.attack.value = 0.002; limit.release.value = 0.18; half.gain.value = 0.5;
     // A shot into breaking glass can peak above full scale between samples
     // even when the compressor catches the sustained part. Keep the quiet
@@ -37,10 +37,11 @@ export class Sound {
       return a <= knee ? x : Math.sign(x) * (knee + head * Math.tanh((a - knee) / head));
     });
     this.out.connect(limit).connect(half).connect(clip).connect(c.destination);
-    this.valley = c.createConvolver(); this.valley.buffer = this.impulse(3.6, [0.42, 0.95, 1.5, 2.2]);
+    this.valley = c.createConvolver(); this.valley.buffer = this.impulse();
     this.wet = c.createGain(); this.wet.gain.value = WET;
     this.valley.connect(this.wet).connect(this.out);
-    document.addEventListener('visibilitychange', () => (document.hidden ? c.suspend() : c.resume())); this.buffers = new Map(); this.last = new Map(); this.crush = { n: 0, at: 0 }; this.life = new Life(this); this.ready = textures().then(all => { for (const [name, d] of all) { const b = c.createBuffer(1, d.length, RATE); b.copyToChannel(d, 0); this.buffers.set(name, b); } });
+    document.addEventListener('visibilitychange', () => (document.hidden ? c.suspend() : c.resume()));
+    this.buffers = this.synth.sampler; this.last = new Map(); this.crush = { n: 0, at: 0 }; this.life = new Life(this); this.ready = loadSounds(this);
   }
   resetReverb() {
     // Stop old echoes without rebuilding the convolver on the main thread.
@@ -53,7 +54,27 @@ export class Sound {
     gain.linearRampToValueAtTime(0, t + 0.045);
     gain.setTargetAtTime(WET, Math.max(t + 0.045, until), 0.12);
   }
-  impulse(seconds, echoes) { const c = this.ctx, n = c.sampleRate * seconds, b = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); let low = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; let a = Math.exp(-t * 2.4) * 0.16; for (const e of echoes) if (t > e) a += Math.exp(-(t - e) * 9) * 0.34 * Math.exp(-e * 0.8); low += ((Math.random() * 2 - 1) - low) * Math.max(0.06, 0.42 - t * 0.13); d[i] = low * a; } } return b; }
+  // Reflections off the facade, terrace and far ridge. Spread each tap
+  // across both channels. The recorded rifle tail has its own landscape.
+  impulse() {
+    const c = this.ctx, rate = c.sampleRate;
+    const buffer = c.createBuffer(2, Math.round(rate * 2.45), rate);
+    const paths = [[0.034, 0.33], [0.074, 0.26], [0.141, 0.2], [0.36, 0.15], [0.77, 0.072], [1.21, 0.04]];
+    for (let ch = 0; ch < 2; ch++) {
+      const dst = buffer.getChannelData(ch);
+      for (const [delay, gain] of paths) {
+        const start = Math.round(rate * (delay + ch * 0.004));
+        let state = (start + 1) * (ch + 17), low = 0;
+        const falloff = Math.exp(-1 / (rate * (0.04 + delay * 0.12)));
+        for (let i = start, amp = gain; i < dst.length && amp > 0.0001; i++, amp *= falloff) {
+          state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+          low += (state / 2147483648 - 1 - low) * 0.22;
+          dst[i] += low * amp;
+        }
+      }
+    }
+    return buffer;
+  }
 
   get scoped() { const v = this.view; return v ? v.k * Math.min(1, 0.5 + v.zoom / 16) : 0; }
   hear(at, indoors, room) {
@@ -113,20 +134,39 @@ export class Sound {
     play(k, s.in, t + (kind === 'shot' || e.cause?.kind === 'shot' ? 0.09 : 0.005), e, gain, kind === 'pane_breaks' ? this.world : undefined);
     if (!s.in.users) s.close();
   }
-  shatter(material = 'glass', size = 1, delay = 0) { if (this.ctx) this.synth.shatter(this.spot(this.hear(null, false)).in, this.ctx.currentTime + delay, material, size, 0.5); }
+  // Only queue direct player feedback briefly on a cold cache. Never
+  // replay an old case, or a backlog of events, after loading finishes.
+  direct(name, play) {
+    if (!this.ctx) return;
+    if (this.buffers.has(name)) return play();
+    const world = this.world, at = this.ctx.currentTime;
+    this.actionReady?.then(loaded => {
+      if (loaded && (name === 'tap' || this.world === world) && this.ctx.currentTime - at < 0.18) play();
+    });
+  }
+  shatter(material = 'glass', size = 1, delay = 0) {
+    this.direct('glass1', () => {
+      const bus = this.spot(this.hear(null, false)).in;
+      this.synth.shatter(bus, this.ctx.currentTime + delay, material, size, 0.5);
+      if (!bus.users) bus.spent();
+    });
+  }
 
   crack(reload) {
-    const c = this.ctx; if (!c) return;
-    const k = this.synth, t = c.currentTime, bus = this.dry(), pitch = any(0.96, 1.04);
-    bus.connect(this.valley);
-    k.hiss(bus, t, { type: 'highpass', f: 1400 * pitch, gain: 0.95, attack: 0.001, decay: 0.05 });
-    k.hiss(bus, t, { type: 'lowpass', f: 2600 * pitch, end: 180, gain: 1.1, decay: 0.24 });
-    k.tone(bus, t, { f: 130 * pitch, end: 38, gain: 0.95, decay: 0.2 });
-    const action = this.spot({ pan: 0.26, cutoff: 11500, gain: 1 }, { echo: 0.025 });
-    mechanism(k, action.in, t, reload);
+    this.direct('rifle1', () => {
+      const k = this.synth, t = this.ctx.currentTime, bus = this.dry();
+      this.secondTake = !this.secondTake;
+      k.sample(bus, t, this.secondTake ? 'rifle1' : 'rifle2', 0.76, { rate: any(0.92, 1.02) });
+      k.sample(bus, t + 0.002, 'valley', 0.94, { rate: any(0.84, 0.93) });
+      const action = this.spot({ pan: 0.26, cutoff: 14500, gain: 1 }, { echo: 0.025 });
+      mechanism(k, action.in, t, reload);
+    });
   }
-  breath(on) { if (this.ctx) this.synth.hiss(this.out, this.ctx.currentTime, { f: on ? 900 : 1500, end: on ? 1700 : 600, q: 1.1, gain: 0.3, attack: 0.12, decay: 0.38 }); }
-  tap() { if (this.ctx) this.synth.hiss(this.out, this.ctx.currentTime, { f: 2100, q: 1.5, gain: 0.8, decay: 0.03 }); }
-  key() { if (!this.ctx) return; const t = this.ctx.currentTime; this.synth.hiss(this.out, t, { f: any(2700, 3600), q: 1.5, gain: 0.7, decay: 0.022 }); this.synth.tone(this.out, t, { f: 190, gain: 0.2, decay: 0.03 }); }
-  stamp() { if (!this.ctx) return; const t = this.ctx.currentTime + 0.13; this.synth.tone(this.out, t, { f: 115, end: 45, gain: 0.9, decay: 0.16 }); this.synth.hiss(this.out, t, { type: 'lowpass', f: 900, gain: 0.7, decay: 0.07 }); }
+  breath(on) {
+    this.direct('inhale', () => this.synth.sample(this.dry(), this.ctx.currentTime,
+      on ? 'inhale' : 'exhale', 0.23, { rate: any(0.9, 1.09) }));
+  }
+  tap() { this.direct('tap', () => this.synth.sample(this.out, this.ctx.currentTime, 'tap', 0.15, { rate: any(0.93, 1.08) })); }
+  key() { this.direct('key', () => this.synth.sample(this.out, this.ctx.currentTime, 'key', 0.12, { rate: any(0.95, 1.09) })); }
+  stamp() { this.direct('stamp', () => this.synth.sample(this.out, this.ctx.currentTime + 0.13, 'stamp', 0.51)); }
 }

@@ -8,7 +8,11 @@ const wings = (k, to, t, g, n = 5) => { for (let i = 0; i < n; i++) k.hiss(to, t
 const parrot = (k, to, t, g, path = [0.8, 1.3, 1.1, 1.5, 0.7]) => k.voice(to, t, { pitch: 720, path, len: 0.32, vowel: 'a', g: 0.5 * g, rough: 0.85, attack: 0.012, air: 0.4 });
 const hooves = (k, to, t, g, n = 4) => { for (let i = 0; i < n; i++) k.hit(to, t + i * 0.12 + any(0, 0.03), 'stone', 0.35 * g, 6); };
 const goat = e => e.thing?.type === 'mountain_goat', beast = (k, to, t, e, g) => (goat(e) ? bleat(k, to, t, g, 0.3, 520) : cry(k, to, t, g, 1));
-const blast = (k, to, t, g, f = 3800) => { k.hiss(to, t, { type: 'lowpass', f, end: 300, gain: 1.2 * g, attack: 0.001, decay: 0.3 }); k.hiss(to, t, { type: 'highpass', f: 1700, gain: 0.7 * g, attack: 0.0005, decay: 0.05 }); k.tone(to, t, { f: 145, end: 45, gain: 0.7 * g, attack: 0.002, decay: 0.18 }); };
+const blast = (k, to, t, g, f = 3800) => {
+  const rate = any(0.91, 1.07) * (f / 3800) ** 0.23;
+  k.sample(to, t, 'rifle2', 0.56 * g, { rate, cutoff: 2 * f });
+  k.sample(to, t + 0.005, 'valley', 0.37 * g, { rate, seconds: 0.63 });
+};
 const ticks = (k, to, t, g, n, gap, m = 'steel') => { let at = t; for (let i = 0; i < n; i++) { k.hit(to, at, m, g, 0.3); at += gap(i); } };
 const alp = (k, to, t, f, len, g, wobble = 0) => [1, 0.62, 0.42, 0.2, 0.1].forEach((a, i) => { k.tone(to, t, { f: f * (i + 1), end: f * (i + 1) * (1 - wobble * 0.5), gain: 0.34 * a * g, attack: 0.09, decay: len }); if (wobble) k.tone(to, t, { f: f * (i + 1) * (1 + wobble), gain: 0.3 * a * g, attack: 0.05, decay: len, type: 'sawtooth' }); });
 const shout = (k, to, t, e, g, vowel = 'e', n = 1) => { for (let i = 0; i < n; i++) k.voice(to, t + i * 0.5, { pitch: pitch(e.who) * 2, path: [0.9, 1.25, 0.9], len: 0.32, vowel, g: 0.45 * g, attack: 0.02, air: 0.2 }); };
