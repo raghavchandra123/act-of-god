@@ -5,7 +5,7 @@ import { Life } from './sound/life.js';
 import { lullFor } from './sound/perils.js';
 import { HEARD, LEVEL, SILENT, CLOSE, VITAL, CUES, ECHO, FACADE, sideRow, anything, fired } from './sound/events.js';
 
-const LIFTS = 1.2, FAR = 105, fade = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }, middle = r => ({ x: (r.min.x + r.max.x) / 2, y: r.min.y + 1.5, z: (r.min.z + r.max.z) / 2 });
+const LIFTS = 1.2, FAR = 105, WET = 0.55, fade = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }, middle = r => ({ x: (r.min.x + r.max.x) / 2, y: r.min.y + 1.5, z: (r.min.z + r.max.z) / 2 });
 let baked = null; const textures = () => (baked ??= new Promise((ok, no) => { const w = new Worker(new URL('./sound/worker.js', import.meta.url), { type: 'module' }), all = new Map(); w.onerror = no; w.onmessage = ({ data }) => { if (!data.done) return void all.set(data.name, data.samples); w.terminate(); ok(all); }; }));
 
 // Trace the direct sound path to the facade. Feather the edges of the opening
@@ -23,13 +23,26 @@ function opening(world, room, eye, at) {
 }
 
 export class Sound {
-  constructor() { this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; this.nextAim = 0; this.lifted = new WeakMap(); }
+  constructor() { this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; this.nextAim = 0; this.ringing = 0; this.lifted = new WeakMap(); }
 
   start() {
     if (this.ctx) return void this.ctx.resume(); const c = (this.ctx = new AudioContext()), limit = c.createDynamicsCompressor(), half = c.createGain(), clip = c.createWaveShaper(); this.synth = new Synth(c); this.out = c.createGain(); this.out.gain.value = this.volume;
     limit.threshold.value = -10; limit.knee.value = 12; limit.ratio.value = 12; limit.attack.value = 0.002; limit.release.value = 0.18; half.gain.value = 0.5; clip.curve = Float32Array.from({ length: 2049 }, (_, i) => { const x = (i / 1024 - 1) * 2, a = Math.abs(x); return Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.24 * Math.tanh((a - 0.7) / 0.24)); }); this.out.connect(limit).connect(half).connect(clip).connect(c.destination);
-    this.valley = c.createConvolver(); this.valley.buffer = this.impulse(3.6, [0.42, 0.95, 1.5, 2.2]); const wet = c.createGain(); wet.gain.value = 0.55; this.valley.connect(wet).connect(this.out);
+    this.valley = c.createConvolver(); this.valley.buffer = this.impulse(3.6, [0.42, 0.95, 1.5, 2.2]);
+    this.wet = c.createGain(); this.wet.gain.value = WET;
+    this.valley.connect(this.wet).connect(this.out);
     document.addEventListener('visibilitychange', () => (document.hidden ? c.suspend() : c.resume())); this.buffers = new Map(); this.last = new Map(); this.crush = { n: 0, at: 0 }; this.life = new Life(this); this.ready = textures().then(all => { for (const [name, d] of all) { const b = c.createBuffer(1, d.length, RATE); b.copyToChannel(d, 0); this.buffers.set(name, b); } });
+  }
+  resetReverb() {
+    // Stop old echoes without rebuilding the convolver on the main thread.
+    // The direct path stays open for the first shot of the next case.
+    const t = this.ctx.currentTime, gain = this.wet.gain;
+    const until = this.synth.tails.size ? t + 0.025 + this.valley.buffer.duration : this.ringing;
+    if (until <= t) return;
+    const level = gain.value;
+    gain.cancelScheduledValues(t); gain.setValueAtTime(level, t);
+    gain.linearRampToValueAtTime(0, t + 0.045);
+    gain.setTargetAtTime(WET, Math.max(t + 0.045, until), 0.12);
   }
   impulse(seconds, echoes) { const c = this.ctx, n = c.sampleRate * seconds, b = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); let low = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; let a = Math.exp(-t * 2.4) * 0.16; for (const e of echoes) if (t > e) a += Math.exp(-(t - e) * 9) * 0.34 * Math.exp(-e * 0.8); low += ((Math.random() * 2 - 1) - low) * Math.max(0.06, 0.42 - t * 0.13); d[i] = low * a; } } return b; }
 
@@ -60,11 +73,13 @@ export class Sound {
 
   enter(world) {
     if (!this.ctx || world === this.world) return;
+    if (this.world) this.resetReverb();
     this.synth.clearTails(); this.life.clear(); this.last.clear(); this.crush = { n: 0, at: 0 };
-    this.world = world; this.nextAim = 0;
+    this.world = world; this.nextAim = this.ringing = 0;
   }
   update({ view, world, music = true, wind = 0.4, rate = 1, muted = false }) {
     this.view = view; this.rate = rate; const c = this.ctx; if (!c) return; this.enter(world);
+    if (this.synth.tails.size) this.ringing = c.currentTime + this.valley.buffer.duration;
     if (c.currentTime >= this.nextAim) {
       this.nextAim = c.currentTime + 0.05;
       for (const tail of this.synth.tails) tail.aim?.(c.currentTime);

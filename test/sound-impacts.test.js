@@ -62,13 +62,13 @@ function audio() {
     const n = { connect(to) { return to; }, disconnect() { this.gone = true; }, start(t) { this.begins = t; }, stop(t) { this.ends = t; } };
     for (const key of ['gain', 'pan', 'frequency', 'Q', 'playbackRate']) n[key] = {
       setTargetAtTime(v, at, lag) { Object.assign(this, { value: v, at, lag }); }, cancelScheduledValues() {},
-      setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}
+      setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime(v, at) { this.ramp = { v, at }; }, exponentialRampToValueAtTime() {}
     };
     return n;
   };
   for (const name of ['Gain', 'StereoPanner', 'Oscillator', 'BiquadFilter', 'BufferSource']) ctx['create' + name] = node;
   const s = Object.assign(new Sound(), { ctx, synth: new Synth(ctx), out: node(), valley: node(), last: new Map(), buffers: new Map() });
-  s.life = new Life(s); return s;
+  s.wet = node(); s.wet.gain.value = 0.55; s.valley.buffer = { duration: 3.6 }; s.life = new Life(s); return s;
 }
 
 test('a retry fades delayed effects, restores wind, and releases voice slots before old onended callbacks', () => {
@@ -80,7 +80,11 @@ test('a retry fades delayed effects, restores wind, and releases voice slots bef
   const old = [...s.synth.tails], voices = old.flatMap(b => [...b.sources]);
   assert.ok(voices.length > 6 && voices.some(o => o.begins > 2)); assert.equal(s.synth.live, voices.length);
   s.enter(world); assert.equal(s.synth.live, voices.length);
+  const { wet, valley } = s;
   s.ctx.currentTime = 0.1; s.enter(next);
+  assert.equal(s.valley, valley); assert.equal(s.wet, wet);
+  assert.equal(wet.gain.ramp.v, 0); assert.ok(wet.gain.ramp.at > 0.1 && wet.gain.ramp.at <= 0.15);
+  assert.equal(wet.gain.value, 0.55); assert.ok(wet.gain.at >= 0.1 + valley.buffer.duration);
   assert.ok(old.every(b => b.gain.value === 0 && b.gain.lag > 0));
   assert.ok(voices.every(o => o.ends < 0.14)); assert.equal(s.synth.live, 0);
   assert.equal(s.life.lulled, 0); assert.equal(s.life.gale.gain.value, 1); assert.equal(s.crush.n, 0);
