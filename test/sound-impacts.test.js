@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Sound } from '../src/play/sound.js';
+import { Synth } from '../src/play/sound/synth.js';
+import { Life } from '../src/play/sound/life.js';
+import { crash, paneBreaks, mechanism } from '../src/play/sound/impacts.js';
+import { cycleScale, EJECT, LAND } from '../src/world/perch.js';
+import { at, hotel } from './bench.js';
+
+const capture = (play, live = 0) => {
+  const k = Object.create(Synth.prototype), tones = [], noise = [], thumps = [];
+  k.live = live;
+  k.tone = (_, t, params) => tones.push({ t, ...params });
+  k.hiss = (_, t, params) => noise.push({ t, ...params });
+  k.thud = (_, t, gain) => thumps.push({ t, gain });
+  play(k); return { tones, noise, thumps, voices: tones.length + noise.length };
+};
+
+test('a glancing collision excites fewer upper frequencies while a slow, heavy load still thumps', () => {
+  const hit = (kg, speed) => {
+    const body = { role: 'body', material: 'steel' }, thing = { def: { mass: kg, parts: [body] }, parts: { body } };
+    return capture(k => crash(k, null, 0, { thing, energy: 0.5 * kg * speed ** 2 }, 1));
+  };
+  const slow = hit(40, 1), hard = hit(40, 8), heavy = hit(400, 1);
+  assert.ok(slow.noise[0].f < hard.noise[0].f * 0.65);
+  assert.ok(slow.tones.at(-1).gain < hard.tones.at(-1).gain / 4);
+  assert.ok(slow.tones.at(-1).decay < hard.tones.at(-1).decay);
+  assert.ok(heavy.thumps[0].gain > slow.thumps[0].gain);
+  assert.equal(hard.voices, slow.voices);
+});
+
+test('glass from an upstairs pane takes longer to reach the terrace than the room floor', () => {
+  const pane = { index: 0, x0: -1, x1: 1, y0: 5.1, y1: 8.6 };
+  const world = { built: { panes: [pane] }, roomAt: () => ({ min: { y: 0 } }) };
+  const play = (dir, live) => capture(k => paneBreaks(k, null, 0, {
+    pane: 0, dir, speed: 7, at: at(0, 6.2, 0), room: { min: { y: 5 } }
+  }, 1, world), live);
+  const inside = play(-1), out = play(1), busy = play(1, 180);
+  for (const mix of [inside, out, busy]) {
+    assert.ok(mix.voices <= 80);
+    assert.equal(mix.noise[0].t, 0);
+    assert.ok(mix.tones.some((a, i, all) => all.some(b => b.f === a.f && b.t > a.t && b.gain < a.gain)));
+  }
+  assert.ok(inside.noise[2].t < 0.6); assert.ok(out.noise[2].t > 1);
+  assert.ok(busy.voices < out.voices * 0.6);
+});
+
+test('a faster bolt ejects sooner but brass spends the same time in the air', () => {
+  for (const reload of [0.9, 0.6]) {
+    const start = 2, eject = start + EJECT * cycleScale(reload);
+    const { tones, noise } = capture(k => mechanism(k, null, start, reload));
+    assert.equal(tones[0].t, eject); assert.equal(tones.at(-1).t, eject + LAND);
+    assert.ok(noise.some(o => o.t === eject)); assert.ok(tones.at(-1).gain < tones[0].gain);
+  }
+});
+
+// Minimal scheduled source and AudioParam stand-ins. Fire onended manually so
+// the next world's first event can start before the old fade has finished.
+function audio() {
+  const ctx = { currentTime: 0, sampleRate: 8000, createBuffer: () => ({ getChannelData: () => new Float32Array(16000) }) };
+  const node = () => {
+    const n = { connect(to) { return to; }, disconnect() { this.gone = true; }, start(t) { this.begins = t; }, stop(t) { this.ends = t; } };
+    for (const key of ['gain', 'pan', 'frequency', 'Q', 'playbackRate']) n[key] = {
+      setTargetAtTime(v, at, lag) { Object.assign(this, { value: v, at, lag }); }, cancelScheduledValues() {},
+      setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}
+    };
+    return n;
+  };
+  for (const name of ['Gain', 'StereoPanner', 'Oscillator', 'BiquadFilter', 'BufferSource']) ctx['create' + name] = node;
+  const s = Object.assign(new Sound(), { ctx, synth: new Synth(ctx), out: node(), valley: node(), last: new Map(), buffers: new Map() });
+  s.life = new Life(s); return s;
+}
+
+test('a retry fades delayed effects, restores wind, and releases voice slots before old onended callbacks', () => {
+  const cold = new Sound(); cold.enter({}); assert.equal(cold.ctx, null);
+  const s = audio(), world = {}, next = {};
+  s.enter(world); s.crack(); s.life.lull(4);
+  const nested = s.synth.under(s.dry(), 600);
+  s.synth.tone(nested, 3, { f: 200 }); s.crush.n = 41;
+  const old = [...s.synth.tails], voices = old.flatMap(b => [...b.sources]);
+  assert.ok(voices.length > 6 && voices.some(o => o.begins > 2)); assert.equal(s.synth.live, voices.length);
+  s.enter(world); assert.equal(s.synth.live, voices.length);
+  s.ctx.currentTime = 0.1; s.enter(next);
+  assert.ok(old.every(b => b.gain.value === 0 && b.gain.lag > 0));
+  assert.ok(voices.every(o => o.ends < 0.14)); assert.equal(s.synth.live, 0);
+  assert.equal(s.life.lulled, 0); assert.equal(s.life.gale.gain.value, 1); assert.equal(s.crush.n, 0);
+  s.crack(0.6); const count = s.synth.live; assert.ok(count > 0);
+  for (const src of voices) src.onended();
+  assert.equal(s.synth.live, count); assert.ok(nested.gone);
+  for (const tail of s.synth.tails) for (const src of tail.sources) src.onended();
+  assert.equal(s.synth.live, 0); assert.equal(s.synth.tails.size, 0);
+});
+
+test('an already-running machine winds up and down without stopping its loop', t => {
+  const s = audio(), w = hotel(); t.after(() => w.physics.free());
+  const gun = w.add('snow_cannon', at(2, 0, 9)); gun.on = true;
+  const view = { camera: { position: at(2, 10, 103), aspect: 1.78, fov: 34 }, dir: at(0, 0, -1), zoom: 1, k: 0 };
+  s.buffers.set('motor', { duration: 8 });
+  const tick = () => { s.ctx.currentTime += 0.12; s.update({ view, world: w }); return s.life.on.get('e' + gun.id).source; };
+  const motor = tick(), normal = motor.playbackRate.value;
+  gun.runaway = true; assert.equal(tick(), motor);
+  assert.ok(Math.abs(motor.playbackRate.value / normal - 1.35) < 1e-6); assert.ok(motor.playbackRate.lag > 0);
+  gun.runaway = false; assert.equal(tick(), motor); assert.equal(motor.playbackRate.value, normal);
+});
+
+test('a lingering event stays at the impact point when the scope turns away', t => {
+  const s = audio(), world = hotel(); t.after(() => world.physics.free());
+  const view = { camera: { position: at(0, 10, 103), aspect: 1.78, fov: 5 }, dir: at(0, 0, -1), zoom: 7, k: 1 };
+  s.update({ view, world }); const pan = s.ctx.createStereoPanner();
+  s.ctx.createStereoPanner = () => pan;
+  s.event({ kind: 'explosion', at: at(0, 10, 9), loud: 1, room: world.rooms.get('terrace') });
+  assert.equal(pan.pan.value, 0); const initial = s.synth.live;
+  view.dir = at(0.4, 0, -Math.sqrt(0.84)); s.ctx.currentTime += 0.12; s.update({ view, world });
+  assert.ok(pan.pan.value < -0.8); assert.ok(pan.pan.lag > 0); assert.equal(s.synth.live, initial);
+});

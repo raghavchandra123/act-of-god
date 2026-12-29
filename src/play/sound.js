@@ -1,4 +1,5 @@
 import { Synth, clamp, any } from './sound/synth.js';
+import { mechanism } from './sound/impacts.js';
 import { RATE } from './sound/loops.js';
 import { Life } from './sound/life.js';
 import { lullFor } from './sound/perils.js';
@@ -22,7 +23,7 @@ function opening(world, room, eye, at) {
 }
 
 export class Sound {
-  constructor() { this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; this.lifted = new WeakMap(); }
+  constructor() { this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; this.nextAim = 0; this.lifted = new WeakMap(); }
 
   start() {
     if (this.ctx) return void this.ctx.resume(); const c = (this.ctx = new AudioContext()), limit = c.createDynamicsCompressor(), half = c.createGain(), clip = c.createWaveShaper(); this.synth = new Synth(c); this.out = c.createGain(); this.out.gain.value = this.volume;
@@ -43,27 +44,63 @@ export class Sound {
   mark(view) { const p = view.camera.position, d = view.dir, k = (-5 - p.z) / d.z; return { x: p.x + d.x * k, y: p.y + d.y * k, z: -5 }; }
   focusOn(world, view) { const r = world?.roomAt(this.mark(view)); return this.scoped * (r && !r.outdoors ? 1 : 0.35); }
 
-  spot(ear, { echo = 0.08, thin = 0 } = {}) {
-    const c = this.ctx, input = c.createGain(), low = c.createBiquadFilter(), level = c.createGain(), pan = c.createStereoPanner(), send = c.createGain(), all = [input, low, level, pan, send]; low.type = 'lowpass'; low.Q.value = -3; low.frequency.value = ear.cutoff; level.gain.value = ear.gain; pan.pan.value = ear.pan; send.gain.value = echo;
+  spot(ear, { echo = 0.08, thin = 0, at = null, indoors, room } = {}) {
+    const c = this.ctx, input = this.synth.transient(), low = c.createBiquadFilter(), level = c.createGain(), pan = c.createStereoPanner(), send = c.createGain(), all = [input, low, level, pan, send]; low.type = 'lowpass'; low.Q.value = -3; low.frequency.value = ear.cutoff; level.gain.value = ear.gain; pan.pan.value = ear.pan; send.gain.value = echo;
     if (thin) { const high = c.createBiquadFilter(); high.type = 'highpass'; high.frequency.value = thin; all.push(high); input.connect(high).connect(low); } else input.connect(low); low.connect(level).connect(pan).connect(this.out); level.connect(send).connect(this.valley);
-    const close = () => { for (const n of all) n.disconnect(); }; input.spent = close; return { in: input, close, aim(e, t) { low.frequency.setTargetAtTime(e.cutoff, t, 0.12); pan.pan.setTargetAtTime(e.pan, t, 0.12); } };
+    const close = () => { for (const n of all) n.disconnect(); }; input.spent = close;
+    const aim = (e, t) => { low.frequency.setTargetAtTime(e.cutoff, t, 0.12); pan.pan.setTargetAtTime(e.pan, t, 0.12); };
+    // Track the point where it happened even when the player swings the scope
+    // elsewhere before a delayed impact. Loops have their own gain automation.
+    if (at) input.tail.aim = t => {
+      const e = this.hear(at, indoors, room);
+      aim(e, t); level.gain.setTargetAtTime(e.gain, t, 0.12);
+    };
+    return { in: input, close, aim };
   }
 
+  enter(world) {
+    if (!this.ctx || world === this.world) return;
+    this.synth.clearTails(); this.life.clear(); this.last.clear(); this.crush = { n: 0, at: 0 };
+    this.world = world; this.nextAim = 0;
+  }
   update({ view, world, music = true, wind = 0.4, rate = 1, muted = false }) {
-    this.view = view; this.rate = rate; const c = this.ctx; if (!c) return; if (world !== this.world) { this.world = world; this.life.clear(); this.last.clear(); }
+    this.view = view; this.rate = rate; const c = this.ctx; if (!c) return; this.enter(world);
+    if (c.currentTime >= this.nextAim) {
+      this.nextAim = c.currentTime + 0.05;
+      for (const tail of this.synth.tails) tail.aim?.(c.currentTime);
+    }
     this.out.gain.setTargetAtTime(muted ? 0 : this.volume, c.currentTime, 0.1); this.life.update(world, view, { wind, rate, music }); this.arms(world);
   }
   arms(w) { for (const a of w?.armed ?? []) { const g = a.wields; if (!g || g.at === null || g.at - w.time > LIFTS || w.time >= g.at || this.lifted.get(g) === g.at) continue; this.lifted.set(g, g.at); this.event({ kind: 'raises', thing: g.thing, part: g.part, armed: g.kind, who: a, with: g.on, at: a.pos, room: a.room, loud: 0.5, cause: null }); } }
 
+  dry() {
+    const bus = this.synth.transient(); bus.connect(this.out);
+    bus.spent = () => bus.disconnect();
+    return bus;
+  }
   event(e) {
-    const c = this.ctx; if (!c) return; const { kind, room } = e, k = this.synth, t = c.currentTime; this.life.heard(e, this.world); if (kind === 'gadget') fired(k, this.out, t, e.gadget); const play = HEARD[kind] ?? (e.loud >= 0.25 ? anything : null); if (!play || SILENT.has(kind) || sideRow(e)) return;
-    const at = e.at ?? (room && middle(room)), ear = this.hear(at, !FACADE.has(kind) && (room ? !room.outdoors : !!at && at.z < 0), room); if (CLOSE.has(kind) && ear.focus < 0.3) return;
+    const c = this.ctx; if (!c) return; const { kind, room } = e, k = this.synth, t = c.currentTime; this.life.heard(e, this.world); if (kind === 'gadget') fired(k, this.dry(), t, e.gadget); const play = HEARD[kind] ?? (e.loud >= 0.25 ? anything : null); if (!play || SILENT.has(kind) || sideRow(e)) return;
+    const at = e.at ?? (room && middle(room)), indoors = !FACADE.has(kind) && (room ? !room.outdoors : !!at && at.z < 0), ear = this.hear(at, indoors, room); if (CLOSE.has(kind) && ear.focus < 0.3) return;
     const id = `${kind}:${e.thing?.id ?? ''}:${e.who?.id ?? ''}`, bunch = this.last.get(kind); if (bunch && CUES.has(kind) && t - bunch.at < 1) return; if (t - (this.last.get(id) ?? -9) < 0.09) return; this.last.set(id, t); if (bunch && t - bunch.at < 0.1) { if (++bunch.n > 3) return; } else this.last.set(kind, { at: t, n: 1 }); if (k.live > (VITAL.has(kind) ? 420 : 170)) return;
-    const lull = lullFor(e); if (lull) this.life.lull(lull); const m = this.crush; m.n = m.n * Math.exp((m.at - t) / 0.15) + 1; m.at = t; const s = this.spot(ear, { echo: ECHO[kind] ?? (room && !room.outdoors ? 0.05 : 0.25) }); play(k, s.in, t + (kind === 'shot' || e.cause?.kind === 'shot' ? 0.09 : 0.005), e, clamp(0.3 + 0.55 * e.loud, 0.3, 1.25) * 10 ** ((LEVEL[kind] ?? 0) / 20) * (this.rate > 2 ? 0.6 : 1) / Math.sqrt(Math.max(1, m.n * 0.5))); if (!s.in.users) s.close();
+    const lull = lullFor(e); if (lull) this.life.lull(lull);
+    const m = this.crush; m.n = m.n * Math.exp((m.at - t) / 0.15) + 1; m.at = t;
+    const s = this.spot(ear, { at, room, indoors, echo: ECHO[kind] ?? (room && !room.outdoors ? 0.05 : 0.25) });
+    const gain = clamp(0.3 + 0.55 * e.loud, 0.3, 1.25) * 10 ** ((LEVEL[kind] ?? 0) / 20) * (this.rate > 2 ? 0.6 : 1) / Math.sqrt(Math.max(1, m.n * 0.5));
+    play(k, s.in, t + (kind === 'shot' || e.cause?.kind === 'shot' ? 0.09 : 0.005), e, gain, kind === 'pane_breaks' ? this.world : undefined);
+    if (!s.in.users) s.close();
   }
   shatter(material = 'glass', size = 1, delay = 0) { if (this.ctx) this.synth.shatter(this.spot(this.hear(null, false)).in, this.ctx.currentTime + delay, material, size, 0.5); }
 
-  crack() { const c = this.ctx; if (!c) return; const k = this.synth, t = c.currentTime, bus = c.createGain(); bus.connect(this.out); bus.connect(this.valley); bus.spent = () => bus.disconnect(); k.hiss(bus, t, { type: 'highpass', f: 1400, gain: 0.95, attack: 0.001, decay: 0.05 }); k.hiss(bus, t, { type: 'lowpass', f: 2600, end: 180, gain: 1.1, decay: 0.24 }); k.tone(bus, t, { f: 130, end: 38, gain: 0.95, decay: 0.2 }); for (const [d, f] of [[0.40, 2300], [0.47, 1500], [0.60, 1900], [0.66, 2600]]) k.hiss(this.out, t + d, { f, q: 5, gain: 0.09, decay: 0.03 }); }
+  crack(reload) {
+    const c = this.ctx; if (!c) return;
+    const k = this.synth, t = c.currentTime, bus = this.dry(), pitch = any(0.96, 1.04);
+    bus.connect(this.valley);
+    k.hiss(bus, t, { type: 'highpass', f: 1400 * pitch, gain: 0.95, attack: 0.001, decay: 0.05 });
+    k.hiss(bus, t, { type: 'lowpass', f: 2600 * pitch, end: 180, gain: 1.1, decay: 0.24 });
+    k.tone(bus, t, { f: 130 * pitch, end: 38, gain: 0.95, decay: 0.2 });
+    const action = this.spot({ pan: 0.26, cutoff: 11500, gain: 1 }, { echo: 0.025 });
+    mechanism(k, action.in, t, reload);
+  }
   breath(on) { if (this.ctx) this.synth.hiss(this.out, this.ctx.currentTime, { f: on ? 900 : 1500, end: on ? 1700 : 600, q: 1.1, gain: 0.3, attack: 0.12, decay: 0.38 }); }
   tap() { if (this.ctx) this.synth.hiss(this.out, this.ctx.currentTime, { f: 2100, q: 1.5, gain: 0.8, decay: 0.03 }); }
   key() { if (!this.ctx) return; const t = this.ctx.currentTime; this.synth.hiss(this.out, t, { f: any(2700, 3600), q: 1.5, gain: 0.7, decay: 0.022 }); this.synth.tone(this.out, t, { f: 190, gain: 0.2, decay: 0.03 }); }

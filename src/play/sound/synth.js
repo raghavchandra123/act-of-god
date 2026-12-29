@@ -19,18 +19,52 @@ const VOWEL = { a: [[820, 1], [1250, 0.65], [2800, 0.3]], e: [[520, 1], [1850, 0
 const SHARD = { glass: [2500, 7600, 0.03, 0.17, 0.62], crystal: [1500, 5200, 0.25, 0.95, 1], ceramic: [650, 2100, 0.018, 0.05, 0.42], ice: [1500, 4300, 0.012, 0.035, 0.5] };
 
 export class Synth {
-  constructor(ctx) { this.ctx = ctx; this.live = 0; const n = ctx.sampleRate * 2, d = (this.noise = ctx.createBuffer(1, n, ctx.sampleRate)).getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
+  constructor(ctx) { this.ctx = ctx; this.live = 0; this.tails = new Set(); const n = ctx.sampleRate * 2, d = (this.noise = ctx.createBuffer(1, n, ctx.sampleRate)).getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
 
-  run(src, to, at, end, offset, parts) { this.live++; to.users = (to.users ?? 0) + 1; src.onended = () => { this.live--; for (const p of parts) p.disconnect(); if (--to.users === 0) to.spent?.(); }; if (offset === null) src.start(at); else src.start(at, offset); src.stop(end); return src; }
+  // All layers of a one-shot share the same short fade when a case ends.
+  // UI sounds and continuous sources have their own lifetimes.
+  transient() {
+    const input = this.ctx.createGain();
+    input.tail = { gain: input.gain, sources: new Set() };
+    return input;
+  }
+  clearTails() {
+    const t = this.ctx.currentTime;
+    for (const tail of this.tails) {
+      tail.gain.setTargetAtTime(0, t, 0.004);
+      for (const src of tail.sources) src.stop(t + 0.025);
+      this.live -= tail.sources.size; tail.sources.clear();
+    }
+    this.tails.clear();
+  }
+  run(src, to, at, end, offset, parts) {
+    const { tail } = to;
+    if (tail) { this.tails.add(tail); tail.sources.add(src); }
+    this.live++; to.users = (to.users ?? 0) + 1;
+    src.onended = () => {
+      if (!tail || tail.sources.delete(src)) this.live--;
+      if (tail && !tail.sources.size) this.tails.delete(tail);
+      for (const p of parts) p.disconnect();
+      if (--to.users === 0) to.spent?.();
+    };
+    if (offset === null) src.start(at); else src.start(at, offset);
+    src.stop(end); return src;
+  }
   shape(gain, at, attack, decay) { const g = this.ctx.createGain(); g.gain.value = 0; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(Math.max(gain, 0.0002), at + attack); g.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay); return g; }
   hiss(to, at, { f = 1000, q = 0.7, type = 'bandpass', gain = 0.3, attack = 0.002, decay = 0.2, end = null }) { const c = this.ctx, s = c.createBufferSource(), b = c.createBiquadFilter(), g = this.shape(gain, at, attack, decay), top = c.sampleRate * 0.45; s.buffer = this.noise; s.loop = true; b.type = type; b.Q.value = q; b.frequency.setValueAtTime(Math.min(f, top), at); if (end) b.frequency.exponentialRampToValueAtTime(Math.min(end, top), at + attack + decay); s.connect(b).connect(g).connect(to); return this.run(s, to, at, at + attack + decay + 0.03, any(0, 1.9), [s, b, g]); }
   tone(to, at, { f = 440, end = null, gain = 0.2, attack = 0.002, decay = 0.4, type = 'sine', bend = null }) { if (f > 15000) return null; const c = this.ctx, o = c.createOscillator(), g = this.shape(gain, at, attack, decay); o.type = type; o.frequency.setValueAtTime(f, at); if (end) o.frequency.exponentialRampToValueAtTime(end, at + attack + decay); bend?.connect(o.detune); o.connect(g).connect(to); return this.run(o, to, at, at + attack + decay + 0.03, null, [o, g]); }
 
-  hit(to, at, material, g = 0.6, mass = 12) {
+  hit(to, at, material, g = 0.6, mass = 12, strike = 1) {
     if (material === 'ice') return this.iceCrack(to, at, g * 0.7, 1); if (material === 'wire') return this.pluck(to, at, 190 * clamp((mass / 12) ** -0.1, 0.6, 1.5), g);
     const p = clamp((mass / 12) ** -0.09, 0.6, 1.4) * any(0.97, 1.03), h = HARD[material]; if (!h) { for (const [f, q, a, d] of SOFT[material] ?? SOFT.fabric) this.hiss(to, at, { f: f * p, q, gain: a * g * 1.8, decay: d * 1.3 }); this.tone(to, at, { f: 105 * p, end: 48, gain: 0.55 * g, decay: 0.09 }); return; }
-    const [kf, kq, ka, kd] = h.knock; this.hiss(to, at, { f: kf * p, q: kq, gain: ka * g, attack: 0.001, decay: kd * 3 }); if (h.thump) this.tone(to, at, { f: 150 * p, end: 55, gain: h.thump * g, decay: 0.11 });
-    h.r.forEach((r, i) => { const f = h.f * p * r * any(0.985, 1.015), d = h.d * 2.4 / r ** 0.55; this.tone(to, at, { f, gain: h.a[i] * g, attack: 0.001, decay: d }); if (h.beat && i < 2) this.tone(to, at, { f: f + h.beat * (i + 1), gain: h.a[i] * g * 0.6, attack: 0.001, decay: d * 0.9 }); });
+    const [kf, kq, ka, kd] = h.knock, bright = 0.45 + 0.55 * strike;
+    this.hiss(to, at, { f: kf * p * bright, q: kq, gain: ka * g * bright, attack: 0.001 + 0.003 * (1 - strike), decay: kd * 3 }); if (h.thump) this.tone(to, at, { f: 150 * p, end: 55, gain: h.thump * g, decay: 0.11 });
+    h.r.forEach((r, i) => {
+      const f = h.f * p * r * any(0.985, 1.015), d = h.d * 2.4 * bright / r ** 0.55;
+      const gain = h.a[i] * g / (1 + (r - 1) * (1 - strike));
+      this.tone(to, at, { f, gain, attack: 0.001, decay: d });
+      if (h.beat && i < 2) this.tone(to, at, { f: f + h.beat * (i + 1), gain: gain * 0.6, attack: 0.001, decay: d * 0.9 });
+    });
   }
   pluck(to, at, f, g = 0.6, decay = 0.8) { this.hiss(to, at, { type: 'highpass', f: 3800, gain: 0.3 * g, decay: 0.03 }); for (let h = 1; h < 8; h++) this.tone(to, at, { f: f * h * (1 + h * h * 0.0006) * 1.06, end: f * h * 0.97, gain: 0.34 * g / h ** 0.7, decay: decay / h ** 0.6 }); }
   iceCrack(to, at, g = 0.6, size = 1) { for (let i = 0; i < 2 + size; i++) { const t = at + (i ? any(0.02, 0.16) * size ** 0.5 : 0), k = any(0.7, 1.25); this.tone(to, t, { f: 6800 * k, end: 480 * k, gain: 0.75 * g / (1 + i * 0.5), attack: 0.001, decay: any(0.05, 0.1) * size ** 0.4 }); this.hiss(to, t, { f: 2600 * k, q: 0.6, gain: 0.5 * g, decay: 0.025 }); } if (size > 1) this.tone(to, at, { f: 150, end: 52, gain: 0.5 * g, decay: 0.3 }); }
@@ -65,6 +99,6 @@ export class Synth {
     a.gain.value = 0; a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(g, at + attack); if (rough) for (let t = at + attack; t < end - 0.03; t += 0.021) a.gain.linearRampToValueAtTime(g * any(1 - rough, 1), t); else a.gain.setValueAtTime(g, Math.max(at + attack, end - len * 0.45)); a.gain.linearRampToValueAtTime(0, end);
     for (const [f, k] of VOWEL[vowel]) { const b = c.createBiquadFilter(), m = c.createGain(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = f / 130; m.gain.value = k * 1.4; o.connect(b).connect(m).connect(a); parts.push(b, m); } a.connect(to); this.run(o, to, at, end + 0.02, null, parts); if (air) this.hiss(to, at, { f: VOWEL[vowel][1][0] * 1.4, q: 0.8, gain: air * g, attack: attack, decay: len });
   }
-  under(to, f) { const b = this.ctx.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = 0.5; b.connect(to); to.users = (to.users ?? 0) + 1; b.spent = () => { b.disconnect(); if (--to.users === 0) to.spent?.(); }; return b; }
+  under(to, f) { const b = this.ctx.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = 0.5; b.connect(to); b.tail = to.tail; to.users = (to.users ?? 0) + 1; b.spent = () => { b.disconnect(); if (--to.users === 0) to.spent?.(); }; return b; }
   breath(to, at, g = 0.4, inward = true, len = 0.35) { this.hiss(to, at, { f: inward ? 1100 : 1700, end: inward ? 2300 : 800, q: 1.3, gain: g, attack: len * 0.4, decay: len * 0.8 }); }
 }

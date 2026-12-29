@@ -48,3 +48,28 @@ test('perch: the rifle turns with the view, kicks back on a shot and settles aga
   const p = make(), view = look(), way = () => { p.rifle.updateWorldMatrix(true, false); return Math.atan2(-p.rifle.matrixWorld.elements[8], -p.rifle.matrixWorld.elements[10]); }; run(p, view, 1); const a = way(), z = p.rifle.position.z; view.yaw = 0.3; run(p, view, 0.03); assert.ok(Math.abs(way() - a + 0.3) > 0.01 && Math.sign(way() - a) !== 0); run(p, view, 1.5); assert.ok(Math.abs(Math.abs(way() - a) - 0.3) < 0.02, `${way() - a}`);
   view.kick = 1; run(p, view, 0.07); assert.ok(p.rifle.position.z > z + 0.01, `${p.rifle.position.z - z}`); run(p, view, 1.5); assert.ok(Math.abs(p.rifle.position.z - z) < 0.004);
 });
+
+test('the faster reload finishes cycling before the next shot without speeding up the falling case', () => {
+  const shot = reload => {
+    const p = make(), v = look({ kick: 1 });
+    for (let i = 0; i < 35; i++) { p.update(1 / 60, v, reload); v.kick *= 0.89; }
+    return p;
+  };
+  const fast = shot(0.6), standard = shot(0.9);
+  assert.equal(fast.next, 1); assert.equal(standard.next, 1);
+  assert.ok(Math.abs(fast.bolt.rotation.z) < 1e-6 && Math.abs(fast.bolt.position.z) < 1e-6);
+  assert.ok(standard.bolt.position.z > 0.04);
+  for (const [p, fired] of [[fast, 0.28], [standard, 0.42]]) {
+    assert.ok(Math.abs(p.hot.age - (35 / 60 - fired)) < 1e-6);
+  }
+});
+
+test('recoil is consistent across frame rates', () => {
+  const at = fps => {
+    const p = make(), v = look({ kick: 1 });
+    for (let i = 0; i < fps / 10; i++) p.update(1 / fps, v);
+    return p.recoil;
+  };
+  assert.ok(at(60) > 0.02);
+  assert.ok(Math.abs(at(20) - at(120)) < 1e-6);
+});

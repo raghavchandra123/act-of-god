@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { loadPack } from './pack.js';
 
-export const SIZE = 2, FOLLOW = 0.86, CASES = 6, EJECT = 0.42, RELOAD = 0.86;
+export const SIZE = 2, FOLLOW = 0.86, CASES = 6, EJECT = 0.42, LAND = 0.46, RELOAD = 0.86;
+export const cycleScale = reload => Math.min(1, (reload ?? 0.9) / 0.9);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), damp = (k, dt) => 1 - Math.exp(-k * dt), ease = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 export const cycle = t => ({ lift: ease(0.20, 0.31, t) - ease(0.72, 0.84, t), back: ease(0.31, 0.44, t) - ease(0.56, 0.70, t) });
@@ -74,28 +75,40 @@ export class Perch {
     this.root = new THREE.Group(); this.root.name = 'perch'; this.root.scale.setScalar(SIZE); this.root.rotation.order = 'YXZ'; this.rifle = new THREE.Group(); this.rifle.rotation.order = 'YXZ'; const inner = new THREE.Group(); inner.position.fromArray(pack.head.rest.pivot).negate(); this.bolt = mesh('bolt'); inner.add(mesh('rifle'), this.bolt); this.rifle.add(inner); this.root.add(mesh('still'), this.rifle);
     const shell = mesh('case'); this.cases = Array.from({ length: CASES }, () => { const q = shell.clone(); q.visible = false; this.root.add(q); return { mesh: q, age: Infinity, from: new THREE.Vector3(), to: null, spin: 0 }; }); this.tea = steam(stage.noise, 0.13); this.tea.position.fromArray(pack.head.cup); this.tea.scale.set(0.15, 0.24, 1); this.puff = steam(stage.noise, 0.61); this.puff.scale.set(0.11, 0.15, 1); this.root.add(this.tea, this.puff); this.reset(null);
   }
-  reset(world) { this.world = world; this.time = 0; this.since = Infinity; this.kick = 0; this.recoil = this.push = this.slide = 0; this.x = this.yaw = this.pitch = null; this.next = 0; this.spent = false; for (const c of this.cases) { c.age = Infinity; c.mesh.visible = false; } }
-  fire() { this.since = 0; this.spent = true; this.push += 1.25; }
+  reset(world) { this.world = world; this.time = 0; this.since = Infinity; this.scale = 1; this.kick = 0; this.recoil = this.push = this.slide = 0; this.x = this.yaw = this.pitch = null; this.next = 0; this.spent = false; for (const c of this.cases) { c.age = Infinity; c.mesh.visible = false; } }
+  fire(reload) { this.since = 0; this.scale = cycleScale(reload); this.spent = true; this.push += 1.25; }
   eject() {
     const c = this.cases[this.next % CASES], i = this.next++; this.rifle.updateMatrix(); c.from.fromArray(this.head.port).sub(back.fromArray(this.head.rest.pivot)).applyMatrix4(this.rifle.matrix); c.to = this.head.spots[i % this.head.spots.length]; c.age = 0; c.spin = (i * 0.618) % 1; c.mesh.visible = true; this.hot = c;
   }
-  update(dt, view) {
-    const { stage, rifle, root, head: { rest } } = this; if (stage.world !== this.world) this.reset(stage.world); if (view.kick > this.kick + 0.25) this.fire(); this.kick = view.kick; this.time += dt; this.since += dt;
-    if (this.spent && this.since >= EJECT) { this.spent = false; this.eject(); } this.recoil += this.push * dt; this.push = (this.push - this.recoil * 250 * dt) * Math.exp(-24 * dt);
+  update(dt, view, reload) {
+    const { stage, rifle, root, head: { rest } } = this; if (stage.world !== this.world) this.reset(stage.world); if (view.kick > this.kick + 0.25) this.fire(reload); this.kick = view.kick; this.time += dt; this.since += dt;
+    const elapsed = this.since / this.scale;
+    // Integrate the damped spring exactly so the kick has the same height on
+    // a slow frame as on a high-refresh display.
+    const w = Math.sqrt(250 - 12 * 12), decay = Math.exp(-12 * dt);
+    const cs = Math.cos(w * dt), sn = Math.sin(w * dt) / w, { recoil, push } = this;
+    this.recoil = decay * (cs * recoil + sn * (push + 12 * recoil));
+    this.push = decay * (cs * push - sn * (250 * recoil + 12 * push));
     if (this.x === null || Math.abs(view.x - this.x) > 3 || view.k > 0.9) { this.x = view.x; this.yaw = view.yaw; this.pitch = view.pitch; this.slide = 0; }
     const speed = dt > 0 ? (view.x - this.x) / dt : 0; this.x = view.x; this.slide += (clamp(speed * 0.011, -0.10, 0.10) - this.slide) * damp(8, dt); this.yaw += (view.yaw - this.yaw) * damp(11, dt); this.pitch += (view.pitch - this.pitch) * damp(11, dt);
-    root.visible = this.shown && view.k < 0.9; this.fly(dt); if (!root.visible) return;
+    root.visible = this.shown && view.k < 0.9;
+    if (this.spent && elapsed >= EJECT) {
+      this.spent = false; this.eject();
+      // Only the portion of the frame after the bolt opens is flight time.
+      this.hot.age = this.since - EJECT * this.scale - dt;
+    }
+    this.fly(dt); if (!root.visible) return;
     const lagY = clamp(view.yaw - this.yaw, -0.07, 0.07), lagP = clamp(view.pitch - this.pitch, -0.05, 0.05), T = this.time, calm = view.steady ?? 1, drop = ease(0, 0.9, view.k) * 0.45, lit = stage.lighting.level; this.warm.set(1, 0.56, 0.27).multiplyScalar(0.62 * lit.slice(0, 10).reduce((s, v) => s + v, 0) / 10);
     root.position.copy(view.camera.position); root.position.y -= (drop + Math.abs(this.slide) * 0.30) * SIZE; root.rotation.set(0, view.yaw * FOLLOW - lagY * 0.45, this.slide * 0.22); root.translateX(-this.slide * SIZE);
     rifle.rotation.set(rest.pitch + tilt(view.pitch) - lagP * 0.6 + (Math.sin(T * 1.1) * 0.0022 + Math.sin(T * 2.7) * 0.0008) * calm + this.recoil * 1.7, rest.yaw + view.yaw * (1 - FOLLOW) - lagY * 0.85 + Math.sin(T * 0.73 + 1) * 0.0020 * calm, -lagY * 0.5 - this.slide * 0.5 - this.recoil * 0.8); rifle.position.fromArray(rest.at).add(at.set(0, 0, this.recoil).applyEuler(rifle.rotation)); rifle.position.y += Math.sin(T * 1.1 + 0.6) * 0.0009 * calm;
-    const b = cycle(this.since); this.bolt.position.z = b.back * 0.082; this.bolt.rotation.z = -b.lift * 1.12;
+    const b = cycle(elapsed); this.bolt.position.z = b.back * 0.082; this.bolt.rotation.z = -b.lift * 1.12;
     const bend = (stage.weather?.wind ?? 0.3) * 0.12 - this.slide * 3; this.tea.visible = true; this.tea.material.uniforms.uTime.value = this.puff.material.uniforms.uTime.value = T; this.tea.material.uniforms.uAmount.value = 0.75; this.tea.material.uniforms.uBend.value = this.puff.material.uniforms.uBend.value = clamp(bend, -0.4, 0.4); root.updateMatrixWorld(true);
   }
   fly(dt) {
     for (const c of this.cases) {
-      if (c.age === Infinity) continue; c.age += dt; const t = Math.min(1, c.age / 0.46), q = c.mesh, [x, y, z] = c.to, s = c.spin * 6.283, over = ease(0.46, 0.62, c.age); q.position.set(c.from.x + (x - c.from.x) * t, c.from.y + (y - c.from.y) * t * t + 0.25 * t * (1 - t) + 0.004 - over * 0.0015, c.from.z + (z - c.from.z) * t); q.rotation.set(0.12 + (1 - t) * 17, s + (1 - t) * 5, (1 - t) * 6);
+      if (c.age === Infinity) continue; c.age += dt; const t = Math.min(1, c.age / LAND), q = c.mesh, [x, y, z] = c.to, s = c.spin * 6.283, over = ease(LAND, LAND + 0.16, c.age); q.position.set(c.from.x + (x - c.from.x) * t, c.from.y + (y - c.from.y) * t * t + 0.25 * t * (1 - t) + 0.004 - over * 0.0015, c.from.z + (z - c.from.z) * t); q.rotation.set(0.12 + (1 - t) * 17, s + (1 - t) * 5, (1 - t) * 6);
     }
-    const h = this.hot, age = h ? h.age - 0.46 : -1; this.puff.visible = age > 0 && age < 3.4 && h.age !== Infinity; if (this.puff.visible) { this.puff.position.set(h.to[0], h.to[1] + 0.004, h.to[2]); this.puff.material.uniforms.uAmount.value = ease(0, 0.12, age) * (1 - ease(0.7, 3.4, age)) * 0.95; }
+    const h = this.hot, age = h ? h.age - LAND : -1; this.puff.visible = age > 0 && age < 3.4 && h.age !== Infinity; if (this.puff.visible) { this.puff.position.set(h.to[0], h.to[1] + 0.004, h.to[2]); this.puff.material.uniforms.uAmount.value = ease(0, 0.12, age) * (1 - ease(0.7, 3.4, age)) * 0.95; }
   }
 }
 

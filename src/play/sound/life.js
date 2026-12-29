@@ -66,7 +66,13 @@ export class Life {
     for (const { f, g, side } of this.wind) { const sway = gust + 0.2 * Math.sin(t * 0.23 + side * 2); g.gain.setTargetAtTime(0.115 * base * near * still * (0.55 + 0.7 * sway * Math.min(1, 0.4 + wind * 0.3)), t, 0.5); f.frequency.setTargetAtTime(tone * (0.75 + 0.6 * sway), t, 0.7); } this.howl.gain.setTargetAtTime(howl * 0.16 * near * still * Math.max(0, gust - 0.45) ** 1.5, t, 0.8); this.howlF.frequency.setTargetAtTime(520 + 330 * gust, t, 0.9);
     const list = w && rate > 0 ? this.wants(w, wind).filter(n => (n.loop ? sound.buffers.has(n.loop) : music)) : []; if (w && rate > 0 && inside > 0.05 && sound.buffers.has('air')) list.push({ key: 'air', loop: 'air', at: sound.mark(view), room: null, level: 0.3 * inside, indoors: true }); for (const n of list) { n.ear = sound.hear(n.at, n.indoors ?? !n.room?.outdoors, n.loop ? n.room : null); n.loud = n.level * n.ear.gain * (1 - (n.shy ?? 0) * (1 - n.ear.focus) * 0.9) * (n.calm ? 1 - 0.2 * n.ear.focus : 1); }
     const keep = new Set(list.sort((a, b) => b.loud - a.loud).slice(0, KEEP).map(n => n.key)); for (const [key, v] of this.on) if (!keep.has(key)) this.stop(key, v, v.bend && w && rate > 0 && music ? 0.7 : 0.25);
-    let fresh = false; for (const n of list) { if (!keep.has(n.key)) continue; let v = this.on.get(n.key); if (!v) { v = this.begin(n); this.on.set(n.key, v); fresh ||= !n.loop; } v.drunk = n.drunk ?? 0; v.spot.aim(n.ear, t); const worn = WEARY.has(n.loop) ? 0.3 + 0.7 * Math.exp((v.born - t) / 15) : 1; v.gain.gain.setTargetAtTime(n.loud * (worn + (1 - worn) * n.ear.focus) * (n.loop ? SETS[n.loop] : PLAYS[n.style] / Math.sqrt([...this.on.values()].filter(o => o.style).length)), t, 0.2); }
+    let fresh = false; for (const n of list) { if (!keep.has(n.key)) continue; let v = this.on.get(n.key); if (!v) { v = this.begin(n); this.on.set(n.key, v); fresh ||= !n.loop; }
+      const speed = n.speed ?? 1;
+      if (v.source && speed !== v.speed) {
+        v.speed = speed;
+        v.source.playbackRate.setTargetAtTime(v.pitch * speed, t, 0.12);
+      }
+      v.drunk = n.drunk ?? 0; v.spot.aim(n.ear, t); const worn = WEARY.has(n.loop) ? 0.3 + 0.7 * Math.exp((v.born - t) / 15) : 1; v.gain.gain.setTargetAtTime(n.loud * (worn + (1 - worn) * n.ear.focus) * (n.loop ? SETS[n.loop] : PLAYS[n.style] / Math.sqrt([...this.on.values()].filter(o => o.style).length)), t, 0.2); }
     this.perform(t, fresh); this.drip(w, rate, t);
   }
 
@@ -79,10 +85,18 @@ export class Life {
 
   begin(n) {
     const { sound } = this, { ctx } = sound, spot = sound.spot({ ...n.ear, gain: 1 }, { echo: n.room?.outdoors ? 0.25 : 0.05, thin: n.thin }), gain = ctx.createGain(), born = ctx.currentTime; gain.gain.value = 0; if (!n.loop) { const bend = ctx.createConstantSource(), lid = ctx.createBiquadFilter(); lid.type = 'lowpass'; lid.frequency.value = LID[n.style]; bend.offset.value = 0; bend.start(); gain.connect(lid).connect(spot.in); return { spot, gain, lid, bend, born, style: n.style }; } gain.connect(spot.in);
-    const s = ctx.createBufferSource(); s.buffer = sound.buffers.get(n.loop); s.loop = true; s.playbackRate.value = (n.speed ?? 1) * any(0.95, 1.05); s.connect(gain); s.start(ctx.currentTime, any(0, s.buffer.duration)); return { spot, gain, born, source: s };
+    const s = ctx.createBufferSource(), pitch = any(0.95, 1.05), speed = n.speed ?? 1;
+    s.buffer = sound.buffers.get(n.loop); s.loop = true; s.playbackRate.value = speed * pitch;
+    s.connect(gain); s.start(ctx.currentTime, any(0, s.buffer.duration));
+    return { spot, gain, born, source: s, pitch, speed };
   }
   stop(key, v, fade) { const { ctx } = this.sound, t = ctx.currentTime, end = t + fade, src = v.bend ?? v.source; this.on.delete(key); v.gain.gain.cancelScheduledValues(t); v.gain.gain.setTargetAtTime(0, v.bend && fade > 0.5 ? t + fade * 0.5 : t, fade * 0.18); if (v.bend && fade > 0.5) v.bend.offset.linearRampToValueAtTime(-1700, end); src.onended = () => { for (const n of [src, v.gain, v.lid]) n?.disconnect(); v.spot.close(); }; src.stop(end + 0.1); }
-  clear() { for (const [key, v] of [...this.on]) this.stop(key, v, 0.25); this.stopped.clear(); this.plinks.clear(); this.hush.clear(); this.rings = []; this.quiet = 0; this.over = false; this.tune = null; this.nextBar = 0; this.due = 0; }
+  clear() {
+    if (this.lulled) {
+      const t = this.sound.ctx.currentTime;
+      this.gale.gain.cancelScheduledValues(t); this.gale.gain.setTargetAtTime(1, t, 0.07); this.lulled = 0;
+    }
+    for (const [key, v] of [...this.on]) this.stop(key, v, 0.25); this.stopped.clear(); this.plinks.clear(); this.hush.clear(); this.rings = []; this.quiet = 0; this.over = false; this.tune = null; this.nextBar = 0; this.due = 0; }
 
   perform(t, fresh) {
     const band = [...this.on.values()].filter(v => v.style); if (!band.length) return; if (!this.tune || fresh && t < this.rest) { this.tune = compose(); this.bar = 0; this.nextBar = Math.max(t + 0.08, 0); this.rest = 0; } if (t < this.nextBar - 0.25) return;
