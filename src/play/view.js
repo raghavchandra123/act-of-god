@@ -66,7 +66,15 @@ export class View {
   }
   eye(x) { return new THREE.Vector3(x, tall(x), LANE.z); }
   aimAt(p, mag) { const c = this.camera.position, d = { x: p.x - c.x, y: p.y - c.y, z: p.z - c.z }; this.yaw = Math.atan2(-d.x, -d.z); this.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); if (mag) { this.scoped = true; this.mag = mag; this.k = 1; this.zoom = mag; } else { this.scoped = false; this.k = 0; this.zoom = 1; } }
-  warm() { this.blinds.visible = true; this.render(0, true); this.blinds.visible = false; }
+  warm() {
+    // Compile the discharge shader with a fully dispersed cloud, so the first
+    // shot doesn't need a new program at the instant of recoil.
+    const { gas } = this.stage.perch;
+    gas.material.uniforms.uAge.value = 2;
+    this.blinds.visible = gas.visible = true;
+    this.render(0, true);
+    this.blinds.visible = gas.visible = false;
+  }
   render(dt, detailed = this.zoom > 2.5) {
     const { camera, frustum, stage } = this;
     frustum.setFromProjectionMatrix(this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));

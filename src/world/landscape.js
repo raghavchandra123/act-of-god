@@ -34,7 +34,22 @@ export function haze(sky, dens) {
   const u = { uHaze: { value: dens } };
   THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vHz;\n#endif'; THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vHz=transpose(mat3(viewMatrix))*mvPosition.xyz;\n#endif';
   THREE.ShaderChunk.fog_pars_fragment = `#ifdef USE_FOG\n uniform vec3 fogColor; uniform float fogDensity; varying vec3 vHz; ${AIRLIGHT}\n#endif`;
-  THREE.ShaderChunk.fog_fragment = '#ifdef USE_FOG\n { float L=length(vHz), k=vHz.y*.12, low=abs(k)<.01?1.:(1.-exp(-k))/k; gl_FragColor.rgb=mix(airlight(vHz/L,fogColor),gl_FragColor.rgb,exp(-L*fogDensity*(1.+fogDensity*170.*exp(-cameraPosition.y*.12)*low))); }\n#endif';
+  THREE.ShaderChunk.fog_fragment = /* glsl */`
+    #ifdef USE_FOG
+      {
+        float L=length(vHz), k=vHz.y*.12, low=abs(k)<.01?1.:(1.-exp(-k))/k;
+        float depth=L*fogDensity*(1.+fogDensity*170.*exp(-cameraPosition.y*.12)*low);
+        // A cold layer of air separates the far ridge from the near firs.
+        // It starts beyond the hotel and thins as the existing weather closes in.
+        vec3 d=vHz/L;
+        float farBank=smoothstep(158.,490.,L)*(1.-smoothstep(.0008,.0028,fogDensity));
+        float glimmer=pow(max(0.,dot(d,vec3(-.075,.232,-.9698))),28.);
+        vec3 veil=fogColor*vec3(.092,.15,.25)*(.72+.4*glimmer);
+        vec3 rock=mix(gl_FragColor.rgb,veil,farBank*(.18+.095*glimmer));
+        gl_FragColor.rgb=mix(airlight(d,fogColor),rock,exp(-depth));
+      }
+    #endif`;
+
   return u;
 }
 

@@ -73,3 +73,23 @@ test('recoil is consistent across frame rates', () => {
   assert.ok(at(60) > 0.02);
   assert.ok(Math.abs(at(20) - at(120)) < 1e-6);
 });
+
+test('discharge leaves the barrel before recoil and clears on a case switch', () => {
+  const p = make(), v = look();
+  run(p, v, .1);
+  const expected = new THREE.Vector3(0, 0, -.775).sub(new THREE.Vector3().fromArray(head.rest.pivot));
+  p.rifle.updateMatrix(); expected.applyMatrix4(p.rifle.matrix);
+  v.kick = 1;
+  run(p, v, .1);
+  assert.ok(p.gas.visible);
+  assert.ok(p.gas.position.distanceTo(expected) < 1e-6);
+  const before = p.gas.material.uniforms.uAge.value;
+  p.update(0, v);
+  assert.equal(p.gas.material.uniforms.uAge.value, before);
+  run(p, v, 1);
+  assert.equal(p.gas.visible, false);
+  v.kick = 1; run(p, v, .05);
+  p.stage.world = {};
+  v.kick = 0; run(p, v, .05);
+  assert.equal(p.gas.visible, false);
+});

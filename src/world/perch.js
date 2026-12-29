@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { discharge } from './discharge.js';
 import { loadPack } from './pack.js';
 
 export const SIZE = 2, FOLLOW = 0.86, CASES = 6, EJECT = 0.42, LAND = 0.46, RELOAD = 0.86;
@@ -73,10 +74,21 @@ export class Perch {
   constructor(pack, stage) {
     this.stage = stage; this.head = pack.head; this.shown = true; this.warm = new THREE.Vector3(); const m = (this.material = makeMaterial(stage, this.warm)), mesh = name => { const q = new THREE.Mesh(geometry(pack, name), m); q.frustumCulled = false; q.name = name; return q; };
     this.root = new THREE.Group(); this.root.name = 'perch'; this.root.scale.setScalar(SIZE); this.root.rotation.order = 'YXZ'; this.rifle = new THREE.Group(); this.rifle.rotation.order = 'YXZ'; const inner = new THREE.Group(); inner.position.fromArray(pack.head.rest.pivot).negate(); this.bolt = mesh('bolt'); inner.add(mesh('rifle'), this.bolt); this.rifle.add(inner); this.root.add(mesh('still'), this.rifle);
-    const shell = mesh('case'); this.cases = Array.from({ length: CASES }, () => { const q = shell.clone(); q.visible = false; this.root.add(q); return { mesh: q, age: Infinity, from: new THREE.Vector3(), to: null, spin: 0 }; }); this.tea = steam(stage.noise, 0.13); this.tea.position.fromArray(pack.head.cup); this.tea.scale.set(0.15, 0.24, 1); this.puff = steam(stage.noise, 0.61); this.puff.scale.set(0.11, 0.15, 1); this.root.add(this.tea, this.puff); this.reset(null);
+    const shell = mesh('case'); this.cases = Array.from({ length: CASES }, () => { const q = shell.clone(); q.visible = false; this.root.add(q); return { mesh: q, age: Infinity, from: new THREE.Vector3(), to: null, spin: 0 }; }); this.tea = steam(stage.noise, 0.13); this.tea.position.fromArray(pack.head.cup); this.tea.scale.set(0.15, 0.24, 1); this.puff = steam(stage.noise, 0.61); this.puff.scale.set(0.11, 0.15, 1); this.gas = discharge(stage.noise);
+    this.root.add(this.tea, this.puff, this.gas); this.reset(null);
   }
-  reset(world) { this.world = world; this.time = 0; this.since = Infinity; this.scale = 1; this.kick = 0; this.recoil = this.push = this.slide = 0; this.x = this.yaw = this.pitch = null; this.next = 0; this.spent = false; for (const c of this.cases) { c.age = Infinity; c.mesh.visible = false; } }
-  fire(reload) { this.since = 0; this.scale = cycleScale(reload); this.spent = true; this.push += 1.25; }
+  reset(world) { this.world = world; this.time = 0; this.since = Infinity; this.scale = 1; this.kick = 0; this.recoil = this.push = this.slide = 0; this.x = this.yaw = this.pitch = null; this.next = 0; this.spent = false; this.gas.visible = false; for (const c of this.cases) { c.age = Infinity; c.mesh.visible = false; } }
+  fire(reload) {
+    this.since = 0; this.scale = cycleScale(reload); this.spent = true; this.push += 1.25;
+    if (!this.root.visible) return;
+    this.rifle.updateMatrix();
+    const u = this.gas.material.uniforms;
+    this.gas.position.set(0, 0, -.775).sub(back.fromArray(this.head.rest.pivot)).applyMatrix4(this.rifle.matrix);
+    u.uAxis.value.set(0, 0, -1).transformDirection(this.rifle.matrix);
+    u.uSeed.value = (this.next * .618) % 1;
+    u.uDrift.value = this.stage.weather?.wind ?? .3;
+    this.gas.visible = true;
+  }
   eject() {
     const c = this.cases[this.next % CASES], i = this.next++; this.rifle.updateMatrix(); c.from.fromArray(this.head.port).sub(back.fromArray(this.head.rest.pivot)).applyMatrix4(this.rifle.matrix); c.to = this.head.spots[i % this.head.spots.length]; c.age = 0; c.spin = (i * 0.618) % 1; c.mesh.visible = true; this.hot = c;
   }
@@ -92,6 +104,10 @@ export class Perch {
     if (this.x === null || Math.abs(view.x - this.x) > 3 || view.k > 0.9) { this.x = view.x; this.yaw = view.yaw; this.pitch = view.pitch; this.slide = 0; }
     const speed = dt > 0 ? (view.x - this.x) / dt : 0; this.x = view.x; this.slide += (clamp(speed * 0.011, -0.10, 0.10) - this.slide) * damp(8, dt); this.yaw += (view.yaw - this.yaw) * damp(11, dt); this.pitch += (view.pitch - this.pitch) * damp(11, dt);
     root.visible = this.shown && view.k < 0.9;
+    if (this.gas.visible) {
+      this.gas.visible = root.visible && this.since < 1;
+      this.gas.material.uniforms.uAge.value = this.since;
+    }
     if (this.spent && elapsed >= EJECT) {
       this.spent = false; this.eject();
       // Only the portion of the frame after the bolt opens is flight time.

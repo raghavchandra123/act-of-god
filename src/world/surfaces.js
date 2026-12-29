@@ -47,7 +47,21 @@ else if(P==11){ float f=facing(); c*=.62+.34*m.a+.24*n.g; c+=vA.rgb*pow(1.-f,2.4
 else if(P==12){ float pale=smoothstep(.60,.76,vA.g), up=smoothstep(.55,.95,vBN.y), sat=.5+.5*sin(u.x*90.), z=1.-smoothstep(.004,.016,pm); vec2 q=abs(fract(u/vec2(.56,.44)+.5)-.5)*vec2(.56,.44); float ir=(1.-smoothstep(.001,.007+pm,min(q.x,q.y)))*z; c*=(.90+.10*m.g+.04*n.g)*mix(1.,mix(.70,.50,up)*(1.-up*(.09*smoothstep(.35,.65,sat)*z+.10*ir)),pale); sH=m.a*.0004-ir*.0006*pale; }
 else if(P==13){ float k=smoothstep(.30,.68,m.b); c*=(.78+.30*k)*mix(.6,1.,worn); sH=k*.0010; sRough=clamp(sRough-.06+(1.-k)*.22+(n.g-.5)*.16,.14,1.); }
 else if(P==14){ float s=smoothstep(.22,.80,texture2D(uNoise,vec2(u.x*1.9,u.y*.55)).a); c*=mix(.70,1.22,s)*(.80+.40*n.g)*mix(.55,1.,worn); sH=s*.007; c+=vA.rgb*pow(1.-facing(),2.)*.75; }
-else if(P==15){ vec4 d=texture2D(uNoise,u*.11); c*=.90+.12*d.r; sH=m.b*.003+n.g*.004+d.b*.05; sRough=.80; sSoft=1.5*smoothstep(0.,3.,vWP.z); vec3 g=vWP*22., i=floor(g); float z=1.-smoothstep(.20,.65,pm*22.); if(z>0.){ float h=fract(sin(dot(i,vec3(127.1,311.7,74.7)))*43758.5453); sGlow+=vec3(.55,.70,1.)*(step(.972,h)*z*(1.-smoothstep(.05,.40,length(g-i-.5)))*.22*fract(h*571.)); } }
+else if(P==15){
+  // Wind-carved ridges run across the roof. Use the same broad contour for
+  // the shadowed lip and the surface normal so it reads at either zoom.
+  vec4 d=texture2D(uNoise,u*.11);
+  vec2 flow=vec2(u.x,u.y+.58*d.r+.18*d.g+u.x*.055);
+  vec4 drift=texture2D(uNoise,flow*vec2(.042,.205));
+  float ridge=drift.g*.65+drift.r*.35, lip=smoothstep(.42,.57,ridge)-smoothstep(.56,.73,ridge);
+  float leeward=smoothstep(.30,.43,ridge)-smoothstep(.43,.55,ridge);
+  float snow=smoothstep(.35,.90,vBN.y)*smoothstep(5.,10.,vWP.y);
+  c*=.90+.12*d.r;
+  c*=1.+snow*(.105*lip-.095*leeward+.30*(d.r-.5)+.08*(d.b-.5));
+  sH=m.b*.003+n.g*.004+d.b*.05+snow*(ridge*.055+lip*.009);
+  sRough=.80-.16*snow*lip;
+  sSoft=1.5*smoothstep(0.,3.,vWP.z);
+  vec3 g=vWP*22., i=floor(g); float z=1.-smoothstep(.20,.65,pm*22.); if(z>0.){ float h=fract(sin(dot(i,vec3(127.1,311.7,74.7)))*43758.5453); sGlow+=vec3(.55,.70,1.)*(step(.972,h)*z*(1.-smoothstep(.05,.40,length(g-i-.5)))*.22*fract(h*571.)); } }
 else if(P==16){ c*=.66+.60*m.g; sRough=.50; sGlow+=c*.02; }
 else if(P==17){ float h=fract(vB.y*3.+.3); sGlow=mix(vec3(9.,2.6,.35),vec3(13.,7.,1.8),n.g)*uGlow.y*(.8+.2*sin(uTime*11.+uSeed*7.+vB.x*30.)); c=vec3(.02); }
 else if(P==18){ float f=facing(); sGlow=vA.rgb*vA.rgb*(vS.z*uGlow.x*(vS.z>9.?1.:.55+.75*f*f)); c=mix(vA.rgb*.45+.12,c,uGlow.x); sRough=.22; }
