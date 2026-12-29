@@ -31,10 +31,11 @@ export class HumanAnimator {
     let lift = 0; if (F.u < 1) { F.u = Math.min(1, F.u + dt / (quick ? 0.20 : 0.34)); const e = ss(0, 0.82, F.u); F.at.lerpVectors(F.from, t5, e); F.yaw = F.fy + wrap(wantYaw - F.fy) * e; lift = Math.sin(F.u * Math.PI); }
     this.fence?.(F.at); return { x: t5.copy(F.at).sub(root.position).applyAxisAngle(YUP, -this.yaw).divideScalar(H).x, z: t5.z, yaw: wrap(F.yaw - this.yaw), lift };
   }
-  update(dt, speed) {
+  update(dt, speed, strideTime) {
     dt = Math.min(dt, 0.05); this.t += dt; const was = this.speed; const { L, R } = this.feet, tread = F => { if (F.at && F.h < 1) { F.at.copy(F.trod); F.yaw = F.ty; F.h = 1; } }; if (this.go < 0.05 && was < 0.3 && speed > 0.1) { this.phase = L.u < 1 || R.u >= 1 && this.weight <= 0 ? 0.81 : 0.31; if (this.going) this.speed = Math.max(was, speed * 0.85); tread(this.phase > 0.5 ? R : L); } else if ((speed <= 0.1 || speed < was * 0.6) && this.go > 0.05) { tread(L); tread(R); } this.speed += (speed - this.speed) * (this.out?.steps ? 1 : damp(9, dt)); this.accel += (clamp((this.speed - was) / Math.max(dt, 1e-4), -5, 5) - this.accel) * damp(6, dt); const v = this.speed, now = this.h.root.rotation.y, turn = this.yaw === null ? 0 : wrap(now - this.yaw) / Math.max(dt, 1e-4); this.yaw = now; this.bank += (clamp(turn * v * 0.035, -0.20, 0.20) - this.bank) * damp(5, dt);
     const o = this.out = sinking(withHeld(this.pose, placed(this), this.ctx.hold), this.sink), k = this.cur, w = damp(o.snap ? 40 : o.soft ?? 8, dt); k.sit += ((o.sit ?? 0) - k.sit) * damp(o.sits ?? 5.5, dt); if (k.sit < 0.002) k.sit = 0; const sit = k.sit; k.shut += ((this.lookAt && !o.still ? 0 : o.shut ?? 0) - k.shut) * damp(7, dt);
-    const run = ss(2.0, 3.2, v), S = o.steps ? Math.max(0.05, v) / o.steps : mix(0.60 + 0.52 * v, 1.0 + 0.44 * v, run) * this.stride, duty = mix(0.62, 0.36, run); this.phase = (this.phase + this.way * dt * v / S + 1) % 1; this.go += clamp(ss(0.06, o.steps ? 0.12 : 0.55, v) - this.go, -dt * 9, dt * (o.swings === 0 ? 7 : o.steps ? 9 : 4 + 2 * v)); const m = this.go, sm = this.swing += clamp(m * (o.swings ?? 1) - this.swing, -dt * 4.5, dt * 12), c = this.phase * TAU, still = 1 - m;
+    // The pose springs need a short timestep. The feet must cover the full distance during fast forward.
+    const run = ss(2.0, 3.2, v), S = o.steps ? Math.max(0.05, v) / o.steps : mix(0.60 + 0.52 * v, 1.0 + 0.44 * v, run) * this.stride, duty = mix(0.62, 0.36, run); this.phase = (this.phase + this.way * (strideTime ?? dt) * v / S + 1) % 1; this.go += clamp(ss(0.06, o.steps ? 0.12 : 0.55, v) - this.go, -dt * 9, dt * (o.swings === 0 ? 7 : o.steps ? 9 : 4 + 2 * v)); const m = this.go, sm = this.swing += clamp(m * (o.swings ?? 1) - this.swing, -dt * 4.5, dt * 12), c = this.phase * TAU, still = 1 - m;
     for (const n of NUM) { if (o.snap && n !== 'hipPitch') { this.cur[n] = o[n] ?? 0; this.vel[n] = 0; } else this.spring(n, o[n] ?? 0, (STIFF[n] ?? 90) * (o.quick ?? 1), dt); }
     if ((this.shiftT -= dt) < 0) { this.shiftT = 4 + this.rand() * 6; this.side = -this.side; } this.weightV += ((this.side - this.weight) * 9 - this.weightV * 4.6) * dt; this.weight += this.weightV * dt; const W = this.weight * still * (1 - 0.7 * ss(0.02, 0.2, k.crouch)) * (1 - sit) * (o.hipX === undefined ? 1 : 0.2);
     const br = Math.sin(this.t * 1.55), calm = still * (1 - sit), sway = Math.sin(this.t * 0.61) * 0.006 * calm + Math.sin(this.t * 0.37 + 2) * 0.005 * calm;
@@ -52,9 +53,23 @@ export class HumanAnimator {
     const steadyY = -chestY * 0.5, steadyX = -lean * 0.8, steadyZ = this.bank * 0.7; this.set('neck', 'chest', this.rot(this.lp * 0.40 + steadyX * 0.5 + 0.02, this.ly * 0.42 + steadyY * 0.5, -W * 0.03 + steadyZ * 0.5 + k.tilt * 0.3)); this.set('head', 'neck', this.rot(this.lp * 0.60 + steadyX * 0.5 - bob * 0.9, this.ly * 0.58 + steadyY * 0.5, k.tilt * 0.7 + steadyZ * 0.5 + Math.sin(this.t * 0.53 + this.quirk * 5) * 0.025 * calm)); this.set('jaw', 'head', this.rot(Math.max(0, k.jaw)));
     if ((this.blink -= dt) < -0.17) this.blink = this.rand() < 0.15 ? 0.12 : 1.6 + this.rand() * 4.2; const shut = Math.max(k.shut, this.blink < 0 ? Math.sin(clamp(-this.blink / 0.17, 0, 1) * Math.PI) : 0), lid = clamp(E.y, -0.25, 0.25) * 0.5; for (const l of this.h.lids) l.rotation.x = mix(0.03 + lid - 0.16 * k.wide, 0.62, shut); for (const e of this.h.eyes) e.rotation.set(E.y, E.x, 0, 'YXZ');
     for (const [s, x, off] of [['L', 1, 0], ['R', -1, 0.5]]) {
-      const f = (this.phase + off) % 1, A = S * duty / 2; let z, y = 0, p = 0, toe = 0;
-      if (f < duty) { const u = f / duty; z = A - 2 * A * u; const off_ = ss(0.55, 1, u); p = off_ * mix(0.62, 0.75, run) - (1 - ss(0, 0.16, u)) * mix(0.32, 0.05, run); const [dy, dz] = this.roll(s, Math.max(0, p)); y = dy + Math.max(0, -p) * 0.018 + 0.018 * ss(0.86, 1, u); z += dz; toe = -off_ * 0.55; }
-      else { const u = (f - duty) / (1 - duty), e = u * u * (3 - 2 * u), [dy, dz] = this.roll(s, mix(0.62, 0.75, run)), fall = 1 - ss(0, 0.55, u); z = mix(-A, A, mix(u, e, 0.75)) + dz * fall; y = (dy + 0.018) * fall + Math.sin(Math.min(1, u * (o.steps ? 1 : mix(1.12, 1.02, run))) * Math.PI) * mix((o.steps ? 0.085 : 0.050) + Math.abs(this.slope) * 0.18, 0.26, run); p = mix(mix(0.62, 0.95, run), mix(-0.32, -0.08, run), ss(0.02, 0.82, u)); toe = -0.55 * (1 - ss(0, 0.3, u)); }
+      const f = (this.phase + off) % 1, A = S * duty / 2, heel = mix(0.32, 0.05, run), push = mix(0.62, 0.75, run);
+      let z, y, p, toe;
+      if (f < duty) {
+        const u = f / duty, off_ = ss(0.55, 1, u);
+        p = off_ * push - (1 - ss(0, 0.16, u)) * heel;
+        const [dy, dz] = this.roll(s, Math.max(0, p));
+        y = dy + Math.max(0, -p) * 0.018 + 0.018 * ss(0.86, 1, u);
+        z = A - 2 * A * u + dz; toe = -off_ * 0.55;
+      } else {
+        const u = (f - duty) / (1 - duty), [dy, dz] = this.roll(s, push), fall = 1 - ss(0, 0.55, u);
+        z = mix(-A, A, mix(u, u * u * (3 - 2 * u), 0.75)) + dz * fall;
+        // Carry the toe-off angle into the swing, then land at the same height and pitch as the stance.
+        const lift = Math.sin(Math.min(1, u * (o.steps ? 1 : mix(1.12, 1.02, run))) * Math.PI);
+        y = (dy + 0.018) * fall + lift * mix((o.steps ? 0.085 : 0.050) + Math.abs(this.slope) * 0.18, 0.26, run) + heel * 0.018 * ss(0.7, 1, u);
+        p = mix(push + run * 0.20 * ss(0, 0.13, u), -heel, ss(0.02, 0.82, u));
+        toe = -0.55 * (1 - ss(0, 0.3, u));
+      }
       const P = this.plant(s, x, dt, still, o.quick), T = this.feet[s], on = m * (1 - ss(0, 1, T.h)), fx = mix(P.x, x * mix(0.078, 0.055, run), on), st = k.step * x; y += z * this.slope;
       foot.set(fx, 0.085 + y * (f < duty ? m : Math.min(1, m * 2)) + P.lift * 0.055 * still + 0.045 * Math.sin(Math.PI * T.h) + Math.max(0, st), mix(P.z, z, on) - 0.022); if (!m) T.h = 0; else if (T.h && speed > 0.1 && (f >= duty || T.h < 1 || Math.abs(P.z) > 0.30)) T.h = Math.max(0, T.h - dt / 0.18); T.trod.set(foot.x, 0, foot.z + 0.022).multiplyScalar(this.h.height).applyAxisAngle(YUP, this.yaw).add(this.h.root.position).setY(0); let fp = p * m + P.lift * P.lift * 0.25 * still, fy = mix(P.yaw, x * 0.09, on); T.ty = this.yaw + fy; if (o.feet) { const F = o.feet[s]; t1.set(F[0], F[1], F[2]); if (sit < 0.03) { k['foot' + s].copy(foot); k['fp' + s] = 0; } k['foot' + s].lerp(t1, damp(o.rate ?? 7, dt)); k['fp' + s] += ((F[3] ?? 0) - k['fp' + s]) * damp(o.rate ?? 7, dt); } foot.lerp(k['foot' + s], sit); fp = mix(fp, k['fp' + s], sit); fy *= 1 - sit;
       q3.setFromEuler(e1.set(fp, fy, 0, 'YXZ')); t6.set(x * 0.16 + Math.sin(P.yaw) * calm, 0, 1); if (sit) t6.applyQuaternion(q2.identity().slerp(this.Q.hips, Math.min(1, sit * 1.2) * ss(0.3, 0.8, Math.abs(k.hipPitch)))); if (o.knees) t6.set(0, 1, -0.2); this.limb('hips', 'thigh' + s, 'shin' + s, 'foot' + s, t5.copy(foot), t6, q3); if (this.skirt) { const i = s === 'L' ? 0 : 3, G = this.h.legs; G[i].copy(this.P['thigh' + s]); G[i + 1].copy(this.P['shin' + s]); G[i + 2].copy(this.P['foot' + s]); } this.set('toe' + s, 'foot' + s, this.rot(toe * m * (1 - sit)));

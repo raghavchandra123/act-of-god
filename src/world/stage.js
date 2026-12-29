@@ -35,7 +35,11 @@ const RODS = 96, at = new THREE.Vector3(), probe = new THREE.Object3D(), wireGeo
 export class Stage {
   constructor(renderer) { this.renderer = renderer; this.scene = new THREE.Scene(); this.time = 0; this.held = new Set(); }
   async load(progress = () => {}) {
-    const { renderer, scene } = this; this.noise = makeNoise(); this.lighting = new Lighting(panes); this.sources = new Map(); this.sky = makeSky(this.noise); haze(this.sky, 0.002); scene.fog = new THREE.FogExp2(0x0a1020, 0.002); scene.add(this.sky.mesh); this.envs = environments(renderer, this.sky); scene.add(this.sky.mesh); progress(0.2);
+    const { renderer, scene } = this; this.noise = makeNoise(); this.lighting = new Lighting(panes);
+    // Warm-up draws lit materials before the first room shadow pass. A
+    // sampler2DShadow needs an allocated comparison texture even on that draw.
+    renderer.initRenderTarget(this.lighting.target);
+    this.sources = new Map(); this.sky = makeSky(this.noise); haze(this.sky, 0.002); scene.fog = new THREE.FogExp2(0x0a1020, 0.002); scene.add(this.sky.mesh); this.envs = environments(renderer, this.sky); scene.add(this.sky.mesh); progress(0.2);
     this.surfaces = new Surfaces(this.noise, this.lighting, this.envs); this.models = await loadModels(); progress(0.6); this.groups = ROOMS.map(r => { const g = new THREE.Group(); g.name = r.id; scene.add(g); return g; });
     this.hotel = buildHotel(this.models, this.surfaces, this.groups, scene); this.terrain = makeTerrain(this.noise, this.lighting); scene.add(this.terrain); this.forest = makeForest(this.lighting); scene.add(this.forest, (this.lake = makeLake(this.noise, this.lighting))); this.snow = makeSnowfall(); scene.add(this.snow.pts); progress(0.85);
     const moon = (this.moon = new THREE.DirectionalLight(0x9fb8e8, 1)); moon.position.copy(MOON).multiplyScalar(90); moon.target.position.set(-2, 0, 6); moon.castShadow = true; Object.assign(moon.shadow.camera, { left: -52, right: 52, top: 40, bottom: -34, near: 10, far: 190 }); moon.shadow.mapSize.set(4096, 4096); moon.shadow.bias = -0.0006; moon.shadow.normalBias = 0.05; scene.add(moon, moon.target);

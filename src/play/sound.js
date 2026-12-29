@@ -7,6 +7,20 @@ import { HEARD, LEVEL, SILENT, CLOSE, VITAL, CUES, ECHO, FACADE, sideRow, anythi
 const LIFTS = 1.2, FAR = 105, fade = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); }, middle = r => ({ x: (r.min.x + r.max.x) / 2, y: r.min.y + 1.5, z: (r.min.z + r.max.z) / 2 });
 let baked = null; const textures = () => (baked ??= new Promise((ok, no) => { const w = new Worker(new URL('./sound/worker.js', import.meta.url), { type: 'module' }), all = new Map(); w.onerror = no; w.onmessage = ({ data }) => { if (!data.done) return void all.set(data.name, data.samples); w.terminate(); ok(all); }; }));
 
+// Trace the direct sound path to the facade. Feather the edges of the opening
+// so panning across a mullion doesn't abruptly switch the filter.
+function opening(world, room, eye, at) {
+  if (!room || !eye || !at || !world?.draughts?.length || eye.z <= at.z) return 0;
+  let clear = 0;
+  for (const p of world.built.panes) {
+    if (!p.broken || p.room !== room || p.z < at.z || p.z > eye.z) continue;
+    const k = (p.z - at.z) / (eye.z - at.z), x = at.x + (eye.x - at.x) * k, y = at.y + (eye.y - at.y) * k;
+    const edge = Math.min(x - p.x0, p.x1 - x, y - p.y0, p.y1 - y);
+    clear = Math.max(clear, fade(-0.6, 0.25, edge));
+  }
+  return clear;
+}
+
 export class Sound {
   constructor() { this.ctx = null; this.volume = 0.8; this.view = null; this.world = null; this.rate = 1; this.lifted = new WeakMap(); }
 
@@ -19,10 +33,12 @@ export class Sound {
   impulse(seconds, echoes) { const c = this.ctx, n = c.sampleRate * seconds, b = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); let low = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; let a = Math.exp(-t * 2.4) * 0.16; for (const e of echoes) if (t > e) a += Math.exp(-(t - e) * 9) * 0.34 * Math.exp(-e * 0.8); low += ((Math.random() * 2 - 1) - low) * Math.max(0.06, 0.42 - t * 0.13); d[i] = low * a; } } return b; }
 
   get scoped() { const v = this.view; return v ? v.k * Math.min(1, 0.5 + v.zoom / 16) : 0; }
-  hear(at, indoors) {
+  hear(at, indoors, room) {
     const v = this.view, slow = this.rate > 0 && this.rate < 0.5 ? 0.5 : 1; let pan = 0, near = 1, d = FAR;
     if (v && at) { const c = v.camera, dx = at.x - c.position.x, dy = at.y - c.position.y, dz = at.z - c.position.z, flat = Math.hypot(dx, dz), half = c.fov * Math.PI / 360, side = Math.atan2(dx, -dz) + Math.atan2(-v.dir.x, -v.dir.z), up = Math.atan2(dy, flat) - Math.asin(clamp(v.dir.y, -1, 1)); d = Math.hypot(flat, dy); near = 1 - fade(half * 0.8, half + 0.07, Math.hypot(side, up)); pan = 0.9 * Math.sin(clamp(side / Math.max(Math.atan(Math.tan(half) * c.aspect), 0.12), -1, 1) * Math.PI / 2); }
-    const focus = this.scoped * near, [dull, clear] = indoors ? [1900, 10000] : [5000, 16000]; return { pan, focus, cutoff: dull * (clear / dull) ** focus * slow, gain: clamp(FAR / d, 0.6, 1.7) * (indoors ? 0.85 : 1.05) * (1 + 1.6 * focus) };
+    const focus = this.scoped * near, open = indoors ? opening(this.world, room, v?.camera.position, at) : 1;
+    const dull = 1900 + 3100 * open, clear = 10000 + 6000 * open;
+    return { pan, focus, cutoff: dull * (clear / dull) ** focus * slow, gain: clamp(FAR / d, 0.6, 1.7) * (0.85 + 0.2 * open) * (1 + 1.6 * focus) };
   }
   mark(view) { const p = view.camera.position, d = view.dir, k = (-5 - p.z) / d.z; return { x: p.x + d.x * k, y: p.y + d.y * k, z: -5 }; }
   focusOn(world, view) { const r = world?.roomAt(this.mark(view)); return this.scoped * (r && !r.outdoors ? 1 : 0.35); }
@@ -41,7 +57,7 @@ export class Sound {
 
   event(e) {
     const c = this.ctx; if (!c) return; const { kind, room } = e, k = this.synth, t = c.currentTime; this.life.heard(e, this.world); if (kind === 'gadget') fired(k, this.out, t, e.gadget); const play = HEARD[kind] ?? (e.loud >= 0.25 ? anything : null); if (!play || SILENT.has(kind) || sideRow(e)) return;
-    const at = e.at ?? (room && middle(room)), ear = this.hear(at, !FACADE.has(kind) && (room ? !room.outdoors : !!at && at.z < 0)); if (CLOSE.has(kind) && ear.focus < 0.3) return;
+    const at = e.at ?? (room && middle(room)), ear = this.hear(at, !FACADE.has(kind) && (room ? !room.outdoors : !!at && at.z < 0), room); if (CLOSE.has(kind) && ear.focus < 0.3) return;
     const id = `${kind}:${e.thing?.id ?? ''}:${e.who?.id ?? ''}`, bunch = this.last.get(kind); if (bunch && CUES.has(kind) && t - bunch.at < 1) return; if (t - (this.last.get(id) ?? -9) < 0.09) return; this.last.set(id, t); if (bunch && t - bunch.at < 0.1) { if (++bunch.n > 3) return; } else this.last.set(kind, { at: t, n: 1 }); if (k.live > (VITAL.has(kind) ? 420 : 170)) return;
     const lull = lullFor(e); if (lull) this.life.lull(lull); const m = this.crush; m.n = m.n * Math.exp((m.at - t) / 0.15) + 1; m.at = t; const s = this.spot(ear, { echo: ECHO[kind] ?? (room && !room.outdoors ? 0.05 : 0.25) }); play(k, s.in, t + (kind === 'shot' || e.cause?.kind === 'shot' ? 0.09 : 0.005), e, clamp(0.3 + 0.55 * e.loud, 0.3, 1.25) * 10 ** ((LEVEL[kind] ?? 0) / 20) * (this.rate > 2 ? 0.6 : 1) / Math.sqrt(Math.max(1, m.n * 0.5))); if (!s.in.users) s.close();
   }

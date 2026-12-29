@@ -27,6 +27,10 @@ const horn = (d, at, len, f0, path, rough, g) => { let p = 0; const a = ring(f0 
 export const LOOPS = {
   talk: [15, d => speak(d, 3)], crowd: [15, d => speak(d, 11)], telly: [13, d => speak(d, 1, true)],
   air: [7, d => { const l = low(260), h = high(60), s = drift(0.6, 0.8, 1); each(d, () => h(l(white())) * s()); }],
+  draught: [9, d => {
+    const rush = ring(310, 330), edge = ring(830, 55), hiss = ring(2150, 1100), gust = drift(0.86, 0.18, 1), flutter = drift(7, 0.5, 1);
+    each(d, () => { const x = white(), g = gust(); return g * (rush(x) + flutter() * (edge(x) * g * 0.35 + hiss(x) * 0.22)); });
+  }],
   fire: [10, d => { const l = low(150), m = low(420), s = drift(5, 0.35, 1); each(d, () => l(white()) * 2.2 * s() + m(white()) * 0.35 * s()); pops(d, 9, 700, 3200, 1); }],
   sizzle: [6, d => { const h = high(2800), s = drift(9, 0.5, 1); each(d, () => h(white()) * 0.16 * s()); pops(d, 120, 2600, 6500, 0.5); }],
   water: [8, d => { const h = high(600), l = low(3200), s = drift(4, 0.7, 1); each(d, () => l(h(white())) * 0.22 * s()); for (let i = 0; i < 260; i++) drop(d, any(0, 7.9), any(380, 1500), any(0.1, 0.4), any(0.025, 0.07)); }],

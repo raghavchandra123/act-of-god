@@ -2,7 +2,7 @@ import { clamp, any } from './synth.js';
 import { compose, STYLE } from './band.js';
 
 const KEEP = 14, LULL = 0.36, WEARY = new Set(['buzz', 'hiss', 'motor', 'water']), LID = { strings: 2600, swing: 5200, piano: 5600, cello: 2300, violin: 3600 }, PLAYS = { strings: 0.5, swing: 0.22, piano: 0.2, cello: 0.38, violin: 0.46 };
-const QUIET = { talk: 16, crowd: 16, telly: 10, air: 17, fire: 2, sizzle: 12, water: 11, bubble: 8, hiss: 5, blow: 6, motor: 0, buzz: 2, clock: 0, bees: 8, gallop: 4, bark: 4, caw: 3, skate: 6, snore: 0, drip: 6, crackle: 4, alarm: 7 };
+const QUIET = { talk: 16, crowd: 16, telly: 10, air: 17, draught: 12, fire: 2, sizzle: 12, water: 11, bubble: 8, hiss: 5, blow: 6, motor: 0, buzz: 2, clock: 0, bees: 8, gallop: 4, bark: 4, caw: 3, skate: 6, snore: 0, drip: 6, crackle: 4, alarm: 7 };
 export const SETS = Object.fromEntries(Object.entries(QUIET).map(([k, db]) => [k, 0.42 * 10 ** (-db / 20)]));
 const MACHINE = { floor_polisher: ['motor', 1.6, 0.4], belt_massager: ['motor', 1.1, 0.4], shoe_polisher: ['motor', 1.9, 0.35], pool_chemicals: ['motor', 2.7, 0.16], pressure_cooker: ['bubble', 0.7, 0.3], mud_bath: ['bubble', 0.55, 0.3], mechanical_bull: ['motor', 0.8, 0.6], revolving_buffet: ['motor', 0.5, 0.2], snow_groomer: ['motor', 0.55, 1.4], static_machine: ['buzz', 0.8, 0.3], stand_mixer: ['motor', 1.5, 0.5], meat_slicer: ['motor', 2.3, 0.4], treadmill: ['motor', 1.25, 0.4], hair_dryer: ['motor', 3.4, 0.4], snow_cannon: ['motor', 2, 0.9], generator: ['motor', 0.62, 0.8], steam_press: ['motor', 0.8, 0.4], ceiling_fan: ['motor', 0.5, 0.16], lift: ['motor', 0.9, 0.35], cable_car: ['motor', 0.7, 0.5], snowmobile: ['motor', 1.2, 1], hot_tub: ['bubble', 1, 0.4], deep_fryer: ['sizzle', 1, 0.45], chocolate_fountain: ['bubble', 1.3, 0.14] };
 const ANIMAL = { horses: ['gallop', 0.8], dog: ['bark', 0.7], crows: ['caw', 0.55], bees: ['bees', 0.55] }, TUNE = { speaker_stack: 'strings', gramophone: 'strings', jukebox: 'swing', grand_piano: 'piano', cello: 'cello', music_stand: 'violin' };
@@ -22,7 +22,7 @@ export class Life {
     if (e.kind === 'alarm') this.rings.push({ id: e.id, at: e.at, room: e.room, from: now }); if (e.kind === 'alarm' || e.kind === 'explosion') this.over = true; if (e.loud >= 0.8 && e.who === undefined && !['alarm', 'switched_on'].includes(e.kind)) { const until = now + 1.2 + e.loud * 1.2; if (e.loud >= 1.4) this.quiet = until; else if (e.room) this.hush.set(e.room.id, until); }
   }
 
-  wants(w) {
+  wants(w, wind = 0.4) {
     const out = [], now = this.sound.ctx.currentTime, add = (key, loop, at, room, level, more) => out.push({ key, loop, at, room, level, ...more });
     for (const t of w.things.values()) {
       if (t.gone) continue; const id = t.id, live = w.powered(t);
@@ -43,6 +43,19 @@ export class Life {
       if (p.able && !p.asleep && !p.fleeing) crowd.set(p.room, [...(crowd.get(p.room) ?? []), p]);
     }
     for (const [r, all] of crowd) { if (all.length < 2 || now < this.quiet || now < (this.hush.get(r.id) ?? 0)) continue; const mid = k => all.reduce((s, p) => s + p.pos[k], 0) / all.length, n = all.length; add(`t${r.id}${n > 4 ? 'c' : ''}`, n > 4 ? 'crowd' : 'talk', { x: mid('x'), y: r.min.y + 1.5, z: mid('z') }, r, 0.34 + 0.09 * Math.min(6, n), { calm: 1 }); }
+    // One source per room even when an explosion takes out the whole front.
+    if (w.draughts?.length && wind > 0) {
+      const gaps = new Map();
+      for (const { room, at, cause } of w.draughts) {
+        if (cause?.pane == null) continue;
+        if (!gaps.has(room)) gaps.set(room, { x: 0, y: 0, z: 0, n: 0 });
+        const g = gaps.get(room); g.x += at.x; g.y += at.y; g.z += at.z; g.n++;
+      }
+      for (const [room, { x, y, z, n }] of gaps) {
+        const level = (0.18 + 0.2 * Math.min(2, wind)) * Math.min(1.5, Math.sqrt(n));
+        add(`draught:${room.id}`, 'draught', { x: x / n, y: y / n, z: z / n }, room, level, { indoors: false, shy: 0.9 });
+      }
+    }
     if (w.weather === 'thaw') add('drip', 'drip', { x: -3, y: 4, z: 1 }, w.rooms.get('terrace'), 0.35);
     this.rings = this.rings.filter(r => now - r.from < 16); for (const r of this.rings) add(`r${r.id}`, 'alarm', r.at, r.room, 1.1 * Math.min(1, (16 - now + r.from) / 11) ** 1.5);
     return out;
@@ -51,7 +64,7 @@ export class Life {
   update(w, view, { wind, rate, music }) {
     const { sound } = this, { ctx } = sound, t = ctx.currentTime; if (t < this.due) return; this.due = t + 0.1; const inside = sound.focusOn(w, view), base = 0.19 + 0.3 * wind ** 0.7, tone = 190 + 60 * wind, howl = clamp(wind - 1.5, 0, 1), gust = 0.5 + 0.28 * Math.sin(t * 0.31) + 0.22 * Math.sin(t * 0.113 + 2), near = 1 - 0.45 * inside, still = rate === 0 ? 0.35 : 1;
     for (const { f, g, side } of this.wind) { const sway = gust + 0.2 * Math.sin(t * 0.23 + side * 2); g.gain.setTargetAtTime(0.115 * base * near * still * (0.55 + 0.7 * sway * Math.min(1, 0.4 + wind * 0.3)), t, 0.5); f.frequency.setTargetAtTime(tone * (0.75 + 0.6 * sway), t, 0.7); } this.howl.gain.setTargetAtTime(howl * 0.16 * near * still * Math.max(0, gust - 0.45) ** 1.5, t, 0.8); this.howlF.frequency.setTargetAtTime(520 + 330 * gust, t, 0.9);
-    const list = w && rate > 0 ? this.wants(w).filter(n => (n.loop ? sound.buffers.has(n.loop) : music)) : []; if (w && rate > 0 && inside > 0.05 && sound.buffers.has('air')) list.push({ key: 'air', loop: 'air', at: sound.mark(view), room: null, level: 0.3 * inside, indoors: true }); for (const n of list) { n.ear = sound.hear(n.at, n.indoors ?? !n.room?.outdoors); n.loud = n.level * n.ear.gain * (1 - (n.shy ?? 0) * (1 - n.ear.focus) * 0.9) * (n.calm ? 1 - 0.2 * n.ear.focus : 1); }
+    const list = w && rate > 0 ? this.wants(w, wind).filter(n => (n.loop ? sound.buffers.has(n.loop) : music)) : []; if (w && rate > 0 && inside > 0.05 && sound.buffers.has('air')) list.push({ key: 'air', loop: 'air', at: sound.mark(view), room: null, level: 0.3 * inside, indoors: true }); for (const n of list) { n.ear = sound.hear(n.at, n.indoors ?? !n.room?.outdoors, n.loop ? n.room : null); n.loud = n.level * n.ear.gain * (1 - (n.shy ?? 0) * (1 - n.ear.focus) * 0.9) * (n.calm ? 1 - 0.2 * n.ear.focus : 1); }
     const keep = new Set(list.sort((a, b) => b.loud - a.loud).slice(0, KEEP).map(n => n.key)); for (const [key, v] of this.on) if (!keep.has(key)) this.stop(key, v, v.bend && w && rate > 0 && music ? 0.7 : 0.25);
     let fresh = false; for (const n of list) { if (!keep.has(n.key)) continue; let v = this.on.get(n.key); if (!v) { v = this.begin(n); this.on.set(n.key, v); fresh ||= !n.loop; } v.drunk = n.drunk ?? 0; v.spot.aim(n.ear, t); const worn = WEARY.has(n.loop) ? 0.3 + 0.7 * Math.exp((v.born - t) / 15) : 1; v.gain.gain.setTargetAtTime(n.loud * (worn + (1 - worn) * n.ear.focus) * (n.loop ? SETS[n.loop] : PLAYS[n.style] / Math.sqrt([...this.on.values()].filter(o => o.style).length)), t, 0.2); }
     this.perform(t, fresh); this.drip(w, rate, t);
@@ -59,7 +72,7 @@ export class Life {
 
   drip(w, rate, t) {
     const { sound } = this, next = new Map(); if (w?.drips && rate > 0) for (const d of w.drips) {
-      const floor = { x: d.at.x, y: d.room.min.y, z: d.at.z }, ear = sound.hear(floor, !d.room.outdoors), key = `${d.room.id}:${Math.round(floor.x * 2)}:${Math.round(floor.z * 2)}`; if (ear.focus < 0.3) continue; let due = this.plinks.get(key) ?? t + any(0, 0.3);
+      const floor = { x: d.at.x, y: d.room.min.y, z: d.at.z }, ear = sound.hear(floor, !d.room.outdoors, d.room), key = `${d.room.id}:${Math.round(floor.x * 2)}:${Math.round(floor.z * 2)}`; if (ear.focus < 0.3) continue; let due = this.plinks.get(key) ?? t + any(0, 0.3);
       if (due < t + 0.1) { if (sound.synth.live < 170) { const s = sound.spot(ear, { echo: 0.03 }); sound.synth.drops(s.in, Math.max(t, due), 1, 0, 0.5, 750, 1700); sound.synth.hiss(s.in, Math.max(t, due), { f: 2700, q: 0.8, gain: 0.06, attack: 0.001, decay: 0.03 }); } due = Math.max(t, due) + any(0.7, 1.3) * 1.1 / (1 + 9 * d.rate); } next.set(key, due);
     } this.plinks = next;
   }

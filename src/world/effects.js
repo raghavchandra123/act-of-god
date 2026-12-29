@@ -7,6 +7,7 @@ import { Air } from './effects/air.js';
 import { Streams, THICK } from './effects/streams.js';
 import { Rings } from './effects/rings.js';
 import { Marks, WIDE, seat } from './effects/marks.js';
+import { fragment, tumble } from './effects/debris.js';
 import { Glass } from './effects/glass.js';
 import { Ice } from './effects/ice.js';
 import { climb } from '../sim/nav.js';
@@ -16,7 +17,7 @@ import { rind, seats, tongues } from './effects/flames.js';
 import { spread, flight, extent, blaze, look, dustOf, markOf, escape, wicks, tuck, cloudOf, BLOWN, gale, metered, airborne, strikes, clearRun, crown, trail, toward } from './effects/plan.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), o = new THREE.Object3D(), c1 = new THREE.Color(), m1 = new THREE.Matrix4(), q1 = new THREE.Quaternion(), v1 = V(), v2 = V(), FRONT = V(0, 0, 1), NONE = new THREE.Matrix4().makeScale(0, 0, 0), BITS = 2600, HOLES = 240, NIGHT = 0.30, LUMPS = 24, BODY = { x: 0.25, y: 0.85, z: 0.2 };
-const SHARD = { glass: [0.6, 0.72, 0.75], crystal: [0.9, 0.92, 0.95], ceramic: [0.75, 0.74, 0.72], ice: [0.6, 0.75, 0.85], wood: [0.16, 0.08, 0.035], paper: [0.7, 0.66, 0.58], food: [0.45, 0.24, 0.1], stone: [0.4, 0.38, 0.36], fabric: [0.35, 0.05, 0.07], plant: [0.05, 0.16, 0.05], fur: [0.12, 0.07, 0.03], snow: [0.85, 0.9, 0.96], wax: [0.85, 0.8, 0.68] };
+const SHARD = { plaster: [0.72, 0.67, 0.59], steel: [0.26, 0.29, 0.33], brass: [0.55, 0.34, 0.11], glass: [0.6, 0.72, 0.75], crystal: [0.9, 0.92, 0.95], ceramic: [0.75, 0.74, 0.72], ice: [0.6, 0.75, 0.85], wood: [0.16, 0.08, 0.035], paper: [0.7, 0.66, 0.58], food: [0.45, 0.24, 0.1], stone: [0.4, 0.38, 0.36], fabric: [0.35, 0.05, 0.07], plant: [0.05, 0.16, 0.05], fur: [0.12, 0.07, 0.03], snow: [0.85, 0.9, 0.96], wax: [0.85, 0.8, 0.68] };
 const JET = { steam: { kind: KIND.steam, speed: 3.4, rise: 0.9, life: 1.5, dense: 0.62 }, smoke: { kind: KIND.soot, speed: 1.1, rise: 1.3, life: 2.4, dense: 0.60 }, gas: { kind: KIND.gas, speed: 2.4, rise: 0.4, life: 1.8, dense: 0.42 }, powder: { kind: KIND.powder, speed: 4.2, rise: 0.1, life: 1.6, dense: 0.85 }, flour: { kind: KIND.flour, speed: 0.5, rise: -1.3, life: 1.5, dense: 0.75 }, coolant: { kind: KIND.mist, speed: 1.6, rise: -0.7, life: 1.9, dense: 0.50 }, monoxide: { kind: KIND.soot, speed: 0.35, rise: 0.5, life: 2.2, dense: 0.10 } };
 const SETS = new Set(['cheese']), TIERS = [[0.40, 0.075, 0.24, 0.130], [0.22, 0.135, 0.03, 0.190], [0.0, 0.195, -0.18, 0.215]], BRITTLE = ['glass', 'crystal', 'ceramic', 'ice'], ELECTRIC = ['spark', 'short', 'charged', 'live_puddle', 'live_bath', 'live_end', 'fuse_trips', 'dark'];
 const away = (view, k) => view.hidden.has(k) && !view.kept?.has(k), rnd = (a = 1) => (Math.random() - 0.5) * 2 * a, often = (rate, dt) => Math.floor(rate * dt + Math.random()), outward = () => { const a = Math.random() * 6.283, y = rnd(), r = Math.sqrt(Math.max(0, 1 - y * y)); return { x: Math.cos(a) * r, y, z: Math.sin(a) * r }; };
@@ -25,7 +26,7 @@ export class Effects {
   constructor(scene, noise, lighting, envs) {
     this.scene = scene; this.lighting = lighting; this.time = 0; this.clock = { value: 0 }; this.kit = { noise, lighting, envs, time: this.clock }; this.world = null; this.models = null; this.hotel = []; this.known = new Map(); this.rinds = new Map(); this.puddles = new Map(); this.warmth = new Map(); this.clear();
     this.fire = new Sprites(900, { ...FLAME, noise, order: 3 }); this.smoke = new Sprites(1300, { ...BILLOW, noise, order: 4 }); this.glint = new Sprites(1200, { ...GLINT, noise, additive: true, order: 6 }); this.air = new Air(noise); this.streams = new Streams(noise); this.rings = new Rings(noise); this.sheets = [this.fire, this.smoke, this.glint, this.air, this.streams, this.rings]; for (const s of this.sheets) scene.add(s.mesh);
-    const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, -0.4, 0.55, 0.02, -0.25, 0.05, -0.02, 0.6, 0, 0.12, 0], 3)); tri.setIndex([0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3]); tri.computeVertexNormals(); this.bits = new THREE.InstancedMesh(tri, lighting.wrap(new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.1, envMap: envs.inside, side: THREE.DoubleSide })), BITS); this.bits.count = 0; this.bits.frustumCulled = false; this.bits.castShadow = false; this.bits.receiveShadow = true; this.bits.setColorAt(0, c1.set(1, 1, 1)); scene.add(this.bits); this.next = 0;
+    const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, -0.4, 0.55, 0, -0.25, 0.05, 0, 0.6, 0, 0.15, 0], 3)); tri.setIndex([0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0]); const facets = tri.toNonIndexed(); facets.computeVertexNormals(); this.bits = new THREE.InstancedMesh(facets, lighting.wrap(new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.1, envMap: envs.inside, side: THREE.DoubleSide })), BITS); this.bits.count = 0; this.bits.frustumCulled = false; this.bits.castShadow = false; this.bits.receiveShadow = true; this.bits.setColorAt(0, c1.set(1, 1, 1)); scene.add(this.bits); this.next = 0;
     this.scars = new Marks(HOLES, noise, lighting, envs); this.holeMesh = this.scars.mesh; this.holeN = -1; scene.add(this.holeMesh); this.glass = new Glass(scene, noise); this.ice = new Ice(scene, this.kit);
   }
   clear() { for (const r of this.ripples ?? []) this.still(r); this.ripples = []; this.crowns = []; this.lumps = []; this.opened = new Set(); this.relit = 0; this.pieces = []; this.puffs = []; this.sparks = []; this.marks = []; this.flashes = []; this.blasts = []; this.trails = []; this.gushes = []; this.blowing = new Map(); this.warmth.clear(); this.glow = new Map(); this.origin = new Map(); this.hearth = new Map(); this.fires = new Map(); this.seats = new Map(); this.bonfires = []; }
@@ -50,11 +51,22 @@ export class Effects {
     const k = view ? view.parts.indexOf(part) : -1; if (view && away(view, k) || glass && this.glass.gone(at)) return; const hit = glass || !this.models ? null : this.struck(at, view, k), on = hit?.on ?? view?.mesh; if (view?.kept?.has(k) && !(hit?.gap < 0.03)) return; const kind = glass ? 'glass' : hit ? markOf(hit.surface) : 'plaster', n = hit?.normal ?? normal, i = this.holeN = (this.holeN + 1) % HOLES; if (n !== normal && n.dot(normal) < 0) n.negate();
     const { size, point, n: up } = hit?.on ? seat(hit.on, at, n, WIDE[kind], shooter) : { size: WIDE[kind], point: at, n }; o.position.copy(point).addScaledVector(up, 0.005); o.quaternion.setFromUnitVectors(FRONT, up); if (kind !== 'wood') o.rotateZ(Math.random() * 6.283); o.scale.setScalar(size); o.updateMatrix(); this.scars.set(i, o.matrix, kind, Math.random() * 17);
     this.marks[i] = view ? { view, k, on, local: on.matrixWorld.clone().invert().multiply(o.matrix) } : glass ? { pane: V().copy(at) } : null; this.holeMesh.count = Math.max(this.holeMesh.count, i + 1);
+    if (this.world && size > 0.045 && ['wood', 'plaster', 'stone', 'ice'].includes(kind)) {
+      const room = view?.thing.room ?? this.world.roomAt(v1.copy(point).addScaledVector(up, 0.08)) ?? this.world.roomAt(point);
+      if (room) this.shatter(point, { x: 0, y: 0, z: 0 }, kind, 7, 2.2, room.min.y, up);
+    }
   }
-  shatter(at, half, material, n = 40, push = 1.6, floor = 0) {
-    const col = Array.isArray(material) ? material : SHARD[material] ?? SHARD.wood; for (let i = 0; i < n; i++) { const s = 0.02 + Math.random() ** 2 * 0.075, p = this.pieces[this.next] = { x: at.x + rnd(half.x), y: at.y + rnd(half.y), z: at.z + rnd(half.z), vx: rnd(push), vy: Math.random() * push * 1.2, vz: rnd(push), rx: Math.random() * 6, ry: Math.random() * 6, w: rnd(8), s, floor, still: false }; this.pose(this.next, p); this.bits.setColorAt(this.next, c1.setRGB(...col.map(v => v * (0.7 + Math.random() * 0.6)))); this.bits.count = Math.max(this.bits.count, this.next + 1); this.next = (this.next + 1) % BITS; } this.bits.instanceColor.needsUpdate = true;
+  shatter(at, half, material, n = 40, push = 1.6, floor = 0, normal = null) {
+    const tinted = Array.isArray(material), col = tinted ? material : SHARD[material] ?? SHARD.wood;
+    for (let i = 0; i < n; i++) {
+      const slot = this.next, p = this.pieces[slot] = fragment(at, half, tinted ? null : material, push, floor, normal);
+      this.pose(slot, p);
+      this.bits.setColorAt(slot, c1.setRGB(...col).multiplyScalar(0.7 + Math.random() * 0.6));
+      this.bits.count = Math.max(this.bits.count, slot + 1); this.next = (slot + 1) % BITS;
+    }
+    this.bits.instanceColor.needsUpdate = true;
   }
-  pose(i, p) { o.position.set(p.x, p.y, p.z); o.rotation.set(p.rx, p.ry, 0); o.scale.setScalar(p.s); o.updateMatrix(); this.bits.setMatrixAt(i, o.matrix); this.bits.instanceMatrix.needsUpdate = true; }
+  pose(i, p) { o.position.set(p.x, p.y, p.z); o.rotation.set(p.rx, p.ry, 0, 'YXZ'); o.scale.set(p.sx, p.sy, p.sz); o.updateMatrix(); this.bits.setMatrixAt(i, o.matrix); this.bits.instanceMatrix.needsUpdate = true; }
   bounds(at) { const r = this.world?.roomAt(at); return { room: r, floor: r ? r.min.y : at.y - 0.03, ceil: r && !r.outdoors ? r.max.y : 99 }; }
   waft(p) { this.puffs.push({ vx: 0, vy: 0, vz: 0, rise: 0, drag: 1.5, grow: 1.6, life: 1.6, dense: 0.4, heat: 0, cool: 1, quick: 8, t: 0, seed: Math.random() * 9, spin: Math.random() * 6.283, turn: rnd(0.3), ...p }); }
   dusting(at, kind, r, life, dense = 0.5) { const b = this.bounds(at), n = Math.round(12 + r * 9), drag = 2.4; for (let i = 0; i < n; i++) { const a = i * 2.4 + rnd(0.3), v = r * Math.sqrt((i + 1) / n) * drag; this.waft({ ...b, kind, x: at.x, y: at.y, z: at.z, vx: Math.sin(a) * v, vy: 0.4 + Math.random() * 1.6, vz: Math.cos(a) * v, drag, rise: -0.05, size: 0.28 + Math.random() * 0.22, grow: 2, life: life * (0.8 + Math.random() * 0.3), dense, quick: 14 }); } }
@@ -242,7 +254,7 @@ export class Effects {
   }
   scatter(dt) {
     for (const p of this.sparks) { p.t += dt; if (p.t >= p.life) continue; if (p.lift) { p.vx += rnd(2.4) * dt; p.vy += rnd(1.5) * dt; } else p.vy -= 9.8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < p.floor + 0.01) { if (p.kind === 2) { p.t = p.life; continue; } p.y = p.floor + 0.01; p.vy *= -0.35; p.vx *= 0.7; p.vz *= 0.7; } const k = 1 - p.t / p.life; this.glint.put(p.x, p.y, p.z, p.size ?? (p.kind === 2 ? 0.013 : p.lift ? 0.014 : 0.018), p.kind === 2 ? 0.02 : 0.030, p.kind, p.kind === 2 ? 0.8 : Math.min(1, k * 1.6), 0, p.vx, p.vy, p.vz, p.kind === 2 ? p.lit : k); } this.sparks = this.sparks.filter(p => p.t < p.life).slice(-800);
-    this.pieces.forEach((p, i) => { if (p.still) return; p.vy -= 9.81 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rx += p.w * dt; if (p.y < p.floor + 0.012) { p.y = p.floor + 0.012; if (Math.abs(p.vy) < 0.7) { p.still = true; p.rx = 0; } p.vy *= -0.28; p.vx *= 0.55; p.vz *= 0.55; p.w *= 0.5; } this.pose(i, p); });
+    if (dt > 0) this.pieces.forEach((p, i) => { if (!p.still) { tumble(p, dt); this.pose(i, p); } });
   }
   stick() { this.marks.forEach((q, i) => { if (!q?.view) return; const held = q.view.kept?.get(q.k), moved = held ? !held.includes(q.on) : q.on !== q.view.mesh; if (moved) q.on = held ? this.seat(held, q.local) : q.view.mesh; const lost = !q.on || !q.view.mesh.visible || away(q.view, q.k); if (q.view.still && !lost && !moved) return; this.holeMesh.setMatrixAt(i, lost ? NONE : m1.multiplyMatrices(q.on.matrixWorld, q.local)); if (lost) this.marks[i] = null; this.holeMesh.instanceMatrix.needsUpdate = true; }); }
 }
