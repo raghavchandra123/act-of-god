@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadBodies, createHuman, createHat, warmBodies } from './humanModel.js';
 import { castFor, BODIES } from './cast.js';
 import { HumanAnimator } from './humanAnim.js';
+import { Recovery } from './recovery.js';
 import { Ragdoll } from './ragdoll.js';
 import { VERB, REACTION, KEEPS, deathFor } from './poses.js';
 import { buildProps, createProp, createPool, place, aimed, grip as gripAt, hilt, FALLS, LONG } from './props.js';
@@ -22,7 +23,11 @@ const KEPT = {
 
 export { SEATS };
 
-export async function loadPeople({ noise, wrap, base, bodies = BODIES }) { await loadBodies(bodies, { noise, wrap, base }); buildProps(); }
+export async function loadPeople({ bodies = BODIES, ...options }) {
+  const detail = await loadBodies(bodies, options);
+  buildProps();
+  return detail;
+}
 export const warmPeople = renderer => warmBodies(renderer);
 export const createActor = person => new Actor(person);
 // How high the thing or wall is that somebody staggering ends up against, 0 if there is nothing.
@@ -137,7 +142,10 @@ export class Actor {
     if (!p.reaction) { this.stir = null; if (p.freeze <= 0 || p.fleeing || act) this.minds = null; else if (this.minds) look = this.look.copy(this.minds); if ((this.leaving -= dt) > 0 && p.path[0]) yaw = Math.atan2(p.path[0].x - p.pos.x, p.path[0].z - p.pos.z); } if (act) { if (this.called > 0) this.keep(); else this.kept = null; } this.called -= dt; if (this.bang && this.called > 0) this.bang.wait = Math.min(this.bang.wait, 0.06); if (this.bang && (this.bang.wait -= dt) <= 0) { if ((this.bang.left -= dt) <= 0 || p.reaction && !p.drawn) this.bang = null; else if (p.state !== 'down') look = this.look.copy(this.bang.at); } if (p.glance && p.state !== 'down' && !LURED.has(pose)) look = this.look.set(p.glance.at.x, p.glance.at.y, p.glance.at.z); c.hold = act ? null : this.kept;
     if (p.state !== 'down') this.sick = 0;
     const m = this.mount; if (seat) { const { on, s } = seat, to = spotOn(on, s); m.pos.set(to.x, floor + (s.step ?? 0), to.z); m.on = on; } const pace = this.moved / Math.max(dt, 1e-4), apart = m.k > 0 || seat ? Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z) : 0, fair = Math.max(0.45, 2.9 - pace) / 1.5 / Math.max(apart, 0.1); if (seat) m.k = Math.min(1, m.k + dt * Math.min(1 / 0.6, fair)); else m.k = Math.max(0, m.k - dt * Math.min(moving ? 1 / 0.35 : 2, fair)); if (!moving && !seat && m.k < 0.5 && pace > 0.2 && (pace < 3 || pose === 'stagger') && p.state !== 'down') run_ = Math.max(run_, pace / H); A.hauled = m.k > 0 && m.k < 1 && apart > 1.1; if (A.hauled && !seat && !moving) run_ = 0.9;
-    const e = m.k * m.k * (3 - 2 * m.k); this.at.copy(p.pos); const back = this.offset.length(); if (!this.rise && back > 1e-4) { const go = Math.min(back, 1.1 * dt); if (!moving && back > 0.2) yaw = Math.atan2(-this.offset.x, -this.offset.z); if (!moving && go > 0.2 * dt) run_ = go / Math.max(dt, 1e-4) / H; this.offset.multiplyScalar(1 - go / back); } const gone = v1.copy(nearer ?? v1.set(0, 0, 0)).sub(this.step), far = gone.length(), go = Math.min(far, (!moving ? pose === 'shove' ? 1.7 : pose === 'grab' ? 2.3 : 1.1 : m.k > 0 ? 0 : p.speed > 2.7 ? 0.5 : clamp(3.1 - pace, 0, 0.5)) * dt); if (far > 1e-4) this.step.addScaledVector(gone, go / far); if (!moving && go > 0.2 * dt) run_ = Math.max(run_, go / Math.max(dt, 1e-4) / H); this.root.position.copy(this.at).add(this.step).lerp(m.pos, e).add(this.offset); this.yaw += clamp(wrapA(yaw - this.yaw) * damp(pose === 'stagger' || pose === 'reels' || pose === 'grab' ? 20 : moving ? 11 : 6, dt), -(pose === 'grab' ? 14 : TURN) * dt, (pose === 'grab' ? 14 : TURN) * dt); this.root.rotation.y = this.yaw; const jolt = tossed(seat?.on); this.root.rotation.x = jolt ? jolt.pitch * e : 0; if (jolt) { const y = seat.on.pos.y + seat.on.def.bucks.y - floor, k = -Math.sin(jolt.pitch) * y * e, h = seat.on.yaw + jolt.yaw; this.root.position.x += Math.sin(h) * k; this.root.position.z += Math.cos(h) * k; this.root.position.y += (1 - Math.cos(jolt.pitch)) * y * e; this.root.rotation.y += jolt.yaw * e; }
+    const e = m.k * m.k * (3 - 2 * m.k); this.at.copy(p.pos); const back = this.offset.length(); if (!this.rise && back > 1e-4) { const go = Math.min(back, 1.1 * dt); if (!moving && back > 0.2) yaw = Math.atan2(-this.offset.x, -this.offset.z); if (!moving && go > 0.2 * dt) run_ = go / Math.max(dt, 1e-4) / H; this.offset.multiplyScalar(1 - go / back); } const gone = v1.copy(nearer ?? v1.set(0, 0, 0)).sub(this.step), far = gone.length(), go = Math.min(far, (!moving ? pose === 'shove' ? 1.7 : pose === 'grab' ? 2.3 : 1.1 : m.k > 0 ? 0 : p.speed > 2.7 ? 0.5 : clamp(3.1 - pace, 0, 0.5)) * dt); if (far > 1e-4) this.step.addScaledVector(gone, go / far); if (!moving && go > 0.2 * dt) run_ = Math.max(run_, go / Math.max(dt, 1e-4) / H); this.root.position.copy(this.at).add(this.step).lerp(m.pos, e).add(this.offset);
+    // Keep the hands planted until they release, then turn toward the route.
+    if (this.rise) yaw = this.yaw + wrapA(yaw - this.yaw) * THREE.MathUtils.smoothstep(this.rise.t, 0.46, 0.74);
+    this.yaw += clamp(wrapA(yaw - this.yaw) * damp(pose === 'stagger' || pose === 'reels' || pose === 'grab' ? 20 : moving ? 11 : 6, dt), -(pose === 'grab' ? 14 : TURN) * dt, (pose === 'grab' ? 14 : TURN) * dt); this.root.rotation.y = this.yaw; const jolt = tossed(seat?.on); this.root.rotation.x = jolt ? jolt.pitch * e : 0; if (jolt) { const y = seat.on.pos.y + seat.on.def.bucks.y - floor, k = -Math.sin(jolt.pitch) * y * e, h = seat.on.yaw + jolt.yaw; this.root.position.x += Math.sin(h) * k; this.root.position.z += Math.cos(h) * k; this.root.position.y += (1 - Math.cos(jolt.pitch)) * y * e; this.root.rotation.y += jolt.yaw * e; }
     const n = p.path?.[0], run = n ? Math.hypot(n.x - p.pos.x, n.z - p.pos.z) : 0; A.slope += ((moving && p.onStairs && run > 0.15 ? clamp((n.y - p.pos.y) / run, -0.9, 0.9) : 0) - A.slope) * damp(7, dt);
     if (this.rise && this.rise.t < 0.45) pose = 'getup'; this.mode = pose; A.pose = pose; A.lookAt = look; if (this.sunk) this.root.position.y -= this.sunk; A.going = moving || pose === 'stagger' || pose === 'reels'; A.way = pose === 'stagger' || pose === 'reels' ? (c.ahead < 0 ? -1 : 1) : moving ? (Math.cos(this.yaw - p.yaw) < 0 ? -1 : 1) : go > 0.2 * dt && gone.x * Math.sin(this.yaw) + gone.z * Math.cos(this.yaw) < 0 ? -1 : 1; A.update(dt, this.rise ? 0 : speed || run_, moving && !this.rise ? elapsed : undefined); if (this.rise) this.riseStep(dt, p);
   }
@@ -197,11 +205,11 @@ export class Actor {
   }
 
   startRise(p) {
-    const A = this.anim, from = {}; for (const n in A.h.bones) from[n] = A.h.bones[n].quaternion.clone(); const hip = A.h.bones.hips.position.clone(), H = this.human.height, chest = v2.copy(A.P.neck).sub(A.P.hips); chest.y = 0; const lying = Math.atan2(chest.x, chest.z), up = v1.set(0, 0, 1).applyQuaternion(A.Q.hips).y > 0, turn = up ? lying + Math.PI : lying; for (const f of ['L', 'R']) A.feet[f].at = null;
-    this.offset.set(hip.x, 0, hip.z).multiplyScalar(H).applyAxisAngle(UP, this.yaw).add(this.anchor ?? V()); this.yaw += turn; this.root.rotation.y = this.yaw; q1.setFromAxisAngle(UP, -turn); from.hips.premultiply(q1); this.rise = { t: 0, from, hip: V(0, hip.y, 0) }; this.body = null; this.mount.k = 0; this.anchor = null; A.yaw = null; A.cur.sit = 1; A.cur.hip.set(0, 0.48, -0.12); A.speed = 0;
+    const A = this.anim, hip = A.h.bones.hips.position, H = this.human.height, chest = v2.copy(A.P.neck).sub(A.P.hips); chest.y = 0; const lying = Math.atan2(chest.x, chest.z), up = v1.set(0, 0, 1).applyQuaternion(A.Q.hips).y > 0, turn = up ? lying + Math.PI : lying; for (const f of ['L', 'R']) A.feet[f].at = null;
+    this.offset.set(hip.x, 0, hip.z).multiplyScalar(H).applyAxisAngle(UP, this.yaw).add(this.anchor ?? V()); this.yaw += turn; this.root.rotation.y = this.yaw; this.rise = new Recovery(A, turn); this.body = null; this.mount.k = 0; this.anchor = null; A.yaw = null; A.cur.sit = 1; A.cur.hip.set(0, 0.48, -0.12); A.speed = 0;
   }
   riseStep(dt, p) {
-    const R = this.rise, B = this.human.bones; R.t += dt; const e = clamp(R.t / 0.55, 0, 1), k = e * e * (3 - 2 * e); if (k < 1) { for (const n in B) if (R.from[n]) B[n].quaternion.copy(q1.copy(R.from[n]).slerp(B[n].quaternion, k)); B.hips.position.lerpVectors(R.hip, v1.copy(B.hips.position), k); } if (R.t > 1.25 && !(p.down > 0)) this.rise = null;
+    this.rise.step(this.anim, dt); if (this.rise.t > 1.25 && !(p.down > 0)) this.rise = null;
   }
 
   surface(p, world) {

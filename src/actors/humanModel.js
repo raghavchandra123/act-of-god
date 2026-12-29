@@ -8,30 +8,112 @@ const joined = (a, b) => { const o = new a.constructor(a.length + b.length); o.s
 const HAT = { toque: 9, beanie: 5 }, hatStart = (kind, { P, MAT, T }, end) => { while (end > 0 && [1, 2, 3].every(j => MAT[T[end - j] * 4] === HAT[kind] && P[T[end - j] * 3 + 1] > 1.64)) end -= 3; return end; };
 
 export function register(name, head, attrs, tiny = null) {
+  sources[name] = model(head, attrs, tiny);
+}
+
+function model(head, attrs, tiny) {
   const a = {}, all = {}, size = head.attrs.P.size, first = tiny ? tiny.attrs.P.length / size : 0, skip = tiny ? tiny.attrs.T.length : 0; for (const k of Object.keys(head.attrs)) all[k] = tiny && k !== 'T' ? joined(tiny.attrs[k], attrs[k]) : attrs[k]; if (tiny) { all.T = joined(tiny.attrs.T, attrs.T); for (let i = skip; i < all.T.length; i++) all.T[i] += first; }
   for (const [k, d] of Object.entries(head.attrs)) a[k] = new THREE.BufferAttribute(all[k], d.size, k !== 'JI' && k !== 'MAT' && (d.type.endsWith('int8') || d.type === 'uint16'));
   const g = new THREE.BufferGeometry(); g.setAttribute('position', a.P); g.setAttribute('normal', a.N); g.setAttribute('skinIndex', a.JI); g.setAttribute('skinWeight', a.JW); g.setAttribute('region', a.MAT); g.setAttribute('tint', a.COL); g.setAttribute('cloth', a.UV); g.setIndex(new THREE.BufferAttribute(a.T.array, 1)); g.addGroup(skip, head.hair0, 0); g.addGroup(skip + head.hair0, attrs.T.length - head.hair0, 1);
   const full = g.groups.map(q => [q.start, q.count]); g.userData = { full, tiny: tiny ? [[0, tiny.head.hair0], [tiny.head.hair0, skip - tiny.head.hair0]] : full, cast: tiny ? [[0, skip], [0, 0]] : full };
   if (head.opts.hat) { const at = hatStart(head.opts.hat, attrs, head.hair0), bare = [[skip, at], full[1]], low = tiny && hatStart(head.opts.hat, tiny.attrs, tiny.head.hair0), small = tiny ? [[0, low], [tiny.head.hair0, skip - tiny.head.hair0]] : bare; Object.assign(g.userData, { hat: [skip + at, head.hair0 - at], bare: { full: bare, tiny: small, cast: small } }); }
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6); sources[name] = { head, geometry: g };
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6); return { head, geometry: g };
 }
 
-export async function loadBodies(names, { noise, wrap, base = './people/' }) {
-  shared.wrap = wrap ?? (m => m); shared.noise = noise; shared.eye = eyeMaterial(); await Promise.all(names.map(async n => { const [tiny, far, near] = await Promise.all(['_tiny', '_far', ''].map(k => loadPack(base + n + k))); register(`${n}_far`, far.head, far.attrs, tiny); register(n, near.head, near.attrs, tiny); }));
+export async function loadBodies(names, { noise, wrap, base = './people/', progressive = false, progress }) {
+  shared.wrap = wrap ?? (m => m);
+  shared.noise = noise;
+  shared.eye = eyeMaterial();
+  const pending = new Map();
+  let loaded = 0;
+  await Promise.all(names.map(async name => {
+    const [tiny, far, near] = await Promise.all([
+      loadPack(base + name + '_tiny'), loadPack(base + name + '_far'),
+      progressive ? null : loadPack(base + name)
+    ]);
+    register(name + '_far', far.head, far.attrs, tiny);
+    progress?.(++loaded / names.length);
+    if (near) return register(name, near.head, near.attrs, tiny);
+    // Same rig, eyes, materials and tiny collision mesh. Keep a stable slot
+    // so actors already on stage can switch detail without being rebound.
+    const slot = sources[name] = { ...sources[name + '_far'] };
+    pending.set(name, { tiny, slot });
+  }));
+  if (!progressive) return;
+
+  return async (renderer, first) => {
+    // Two streams bound both decode work and the number of large unpacked
+    // meshes. A missing optional close-up never blocks the rest of the cast.
+    const order = [...names].sort((a, b) => Number(b === first) - Number(a === first));
+    async function fill() {
+      while (order.length) {
+        const name = order.shift(), { tiny, slot } = pending.get(name);
+        pending.delete(name);
+        try {
+          const pack = await loadPack(base + name);
+          const near = model(pack.head, pack.attrs, tiny);
+          await warmBodies(renderer, [near.geometry]);
+          slot.geometry = near.geometry;
+        } catch (error) {
+          console.warn('Using the standard model for ' + name, error);
+        }
+      }
+    }
+    await Promise.all([fill(), fill()]);
+  };
 }
 
-export async function warmBodies(renderer) {
+export async function warmBodies(renderer, geometries = new Set(Object.values(sources).map(s => s.geometry))) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), target = new THREE.WebGLRenderTarget(1, 1), flat = new THREE.MeshBasicMaterial(), dot = new THREE.Mesh(undefined, flat); dot.frustumCulled = false; scene.add(dot);
-  for (const n in sources) { const g = sources[n].geometry, was = renderer.getRenderTarget(); dot.geometry = g; g.setDrawRange(0, 3); renderer.setRenderTarget(target); renderer.render(scene, camera); renderer.setRenderTarget(was); g.setDrawRange(0, Infinity); await new Promise(r => setTimeout(r, 0)); }
-  target.dispose(); flat.dispose();
+  try {
+    for (const g of geometries) {
+      const was = renderer.getRenderTarget(), { start, count } = g.drawRange;
+      dot.geometry = g;
+      try {
+        g.setDrawRange(0, 3);
+        renderer.setRenderTarget(target);
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(was);
+        g.setDrawRange(start, count);
+      }
+      await new Promise(r => setTimeout(r, 0));
+    }
+  } finally { target.dispose(); flat.dispose(); }
 }
 
 const PRESS = 'float under=smoothstep(uVeil.z,uVeil.z+.10,dot(transformed.xz,uVeil.xy)); transformed.y=mix(transformed.y,min(transformed.y,uVeil.w),under);';
-function material(noise, look, opts, legs, char, water, veil) {
+// The gown mesh ends in shoes, without lower legs under the fabric. During
+// a deep fold the thigh weights alone can pull the hem clear of both shoes.
+// Rebalance the existing weights towards the shins for both skin and normals.
+const FOLD = `
+#ifdef USE_SKINNING
+  vec4 hemWeight = skinWeight;
+  if (uShins.x >= 0. && region.z > 127. && position.y < .47) {
+    float low = min(min(uLeg[0].y, uLeg[3].y), min(uLeg[1].y, uLeg[4].y));
+    float bend = max(length(uLeg[0]+uLeg[2]-2.*uLeg[1]), length(uLeg[3]+uLeg[5]-2.*uLeg[4]));
+    float fold = smoothstep(.37,.63,bend)*(1.-smoothstep(.22,.41,low));
+    vec4 shins = skinWeight*(1.-step(.5,min(abs(skinIndex-uShins.x),abs(skinIndex-uShins.y))));
+    float weight = dot(shins,vec4(1.));
+    if (weight > .001) hemWeight = mix(skinWeight,shins/weight,.8*fold*(1.-smoothstep(.10,.47,position.y)));
+  }
+#endif`;
+// Let the width of the skirt settle over the calves when lying face down.
+const DRAPE = `if (uShins.x >= 0.) {
+  float calf = max(max(uLeg[1].y,uLeg[2].y),max(uLeg[4].y,uLeg[5].y));
+  transformed.y -= .84*max(0.,transformed.y-calf-.07)*(1.-smoothstep(.13,.35,calf))*(1.-smoothstep(.30,.75,position.y));
+}`;
+
+function material(noise, look, { opts, bones }, legs, char, water, veil) {
+  const shins = opts.outfit === 'gown' ? new THREE.Vector2(bones.findIndex(b => b.name === 'shinL'), bones.findIndex(b => b.name === 'shinR')) : new THREE.Vector2(-1, -1);
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide }), c = k => ({ value: new THREE.Color(...look[k]) });
   mat.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uNoise: { value: noise }, cSkin: c('skin'), cTop: c('top'), cTop2: c('top2'), cLow: c('lower'), cHair: c('hair'), cShoe: c('shoe'), cAccent: c('accent'), cSatin: c('lapel'), cShirt: c('shirt'), cApron: c('apron'), cGear: c('gear'), uLip: c('lips'), cGlove: c('glove'), uKind: { value: FABRIC[look.fabric] }, uLowKind: { value: FABRIC[look.lowFabric] }, uLapelKind: { value: FABRIC[look.lapelFabric] }, uPattern: { value: look.pattern }, uFront: { value: FRONT[look.front] }, uVee: { value: opts.vee ?? 1.13 }, uSash: { value: look.sash ? 1 : 0 }, uGlove: { value: look.gloves ? 1 : 0 }, uPocket: { value: look.pocket ? 1 : 0 }, uPleats: { value: look.pleats ? 1 : 0 }, uScalp: { value: look.scalp ?? 1 }, uStubble: { value: look.stubble ?? 0 }, uLeg: { value: legs }, uChar: char, uWater: water, uVeil: veil, uLegR: { value: opts.outfit === 'gown' ? 1 : 1.24 } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 region, tint; attribute vec2 cloth; uniform vec3 uLeg[6]; uniform float uLegR; uniform vec4 uVeil; varying vec2 vR, vC; varying vec4 vT; varying vec3 vB, vBN; varying float vY;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR=vec2(region.x,region.y/255.); vT=tint; vC=cloth*2.; vB=position; vBN=normal;').replace('#include <project_vertex>', `if(region.z>127.){ for(int k=0;k<4;k++){ int i=k<2?k:k+1; vec3 A=uLeg[i], B=uLeg[i+1]-A, d=transformed-A; float h=clamp(dot(d,B)/max(dot(B,B),1e-6),0.,1.), r=uLegR*((k==0||k==2)?mix(.088,.066,h):mix(.066,.054,h)); d-=B*h; float l=length(d); vec3 q=normalize(vec3(d.x,d.y*.25,d.z)+1e-5); transformed+=q*max(0.,r-l)*(1.-smoothstep(.86,.98,position.y)); } }\nvY=transformed.y; ${PRESS}\n#include <project_vertex>`);
+    s.uniforms.uShins = { value: shins };
+    s.vertexShader = s.vertexShader
+      .replace('#include <skinnormal_vertex>', FOLD + '\n' + THREE.ShaderChunk.skinnormal_vertex.replaceAll('skinWeight', 'hemWeight'))
+      .replace('#include <skinning_vertex>', THREE.ShaderChunk.skinning_vertex.replaceAll('skinWeight', 'hemWeight'));
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 region, tint; attribute vec2 cloth; uniform vec3 uLeg[6]; uniform vec2 uShins; uniform float uLegR; uniform vec4 uVeil; varying vec2 vR, vC; varying vec4 vT; varying vec3 vB, vBN; varying float vY;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR=vec2(region.x,region.y/255.); vT=tint; vC=cloth*2.; vB=position; vBN=normal;').replace('#include <project_vertex>', `if(region.z>127.){ ${DRAPE} for(int k=0;k<4;k++){ int i=k<2?k:k+1; vec3 A=uLeg[i], B=uLeg[i+1]-A, d=transformed-A; float h=clamp(dot(d,B)/max(dot(B,B),1e-6),0.,1.), r=uLegR*((k==0||k==2)?mix(.088,.066,h):mix(.066,.054,h)); d-=B*h; float l=length(d); vec3 q=normalize(vec3(d.x,d.y*.25,d.z)+1e-5); transformed+=q*max(0.,r-l)*(1.-smoothstep(.86,.98,position.y)); } }\nvY=transformed.y; ${PRESS}\n#include <project_vertex>`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       uniform sampler2D uNoise; uniform vec3 cSkin,cTop,cTop2,cLow,cHair,cShoe,cAccent,cSatin,cShirt,cApron,cGear,uLip,cGlove; uniform float uKind,uLowKind,uLapelKind,uPattern,uFront,uVee,uSash,uGlove,uPocket,uPleats,uScalp,uStubble,uChar,uWater; varying float vY; varying vec2 vR, vC; varying vec4 vT; varying vec3 vB, vBN; float bodyR=.8, bodyM=0., bodyH=0., bodyS=.22; vec2 bodyT=vec2(0.);
       vec4 tr(vec3 p){ vec3 w=pow(abs(vBN),vec3(4.)); w/=max(w.x+w.y+w.z,1e-5); return texture2D(uNoise,p.zy)*w.x+texture2D(uNoise,p.xz)*w.y+texture2D(uNoise,p.xy)*w.z; }
@@ -108,13 +190,13 @@ function eyeMaterial() {
 }
 
 export function createHuman(name, look, height = 1) {
-  const { head } = sources[name], root = new THREE.Group(), bones = {}, list = [], rest = {}, near = sources[name].geometry, far = sources[`${name}_far`]?.geometry ?? near;
+  const slot = sources[name], { head } = slot, root = new THREE.Group(), bones = {}, list = [], rest = {}, far = sources[`${name}_far`]?.geometry ?? slot.geometry;
   for (const b of head.bones) { const bone = new THREE.Bone(); rest[b.name] = new THREE.Vector3(...b.pos); bones[b.name] = bone; list.push(bone); bone.position.copy(rest[b.name]); if (b.parent) { bone.position.sub(rest[b.parent]); bones[b.parent].add(bone); } else root.add(bone); }
-  root.updateMatrixWorld(true); const legs = Array.from({ length: 6 }, () => new THREE.Vector3()), char = { value: 0 }, water = { value: -99 }, veil = { value: new THREE.Vector4(0, 0, 9, 0) }, mesh = new THREE.SkinnedMesh(far, [material(shared.noise, look, head.opts, legs, char, water, veil), hairMaterial(look, water, veil)]); mesh.bind(new THREE.Skeleton(list), new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.35); root.add(mesh);
+  root.updateMatrixWorld(true); const legs = Array.from({ length: 6 }, () => new THREE.Vector3()), char = { value: 0 }, water = { value: -99 }, veil = { value: new THREE.Vector4(0, 0, 9, 0) }, mesh = new THREE.SkinnedMesh(far, [material(shared.noise, look, head, legs, char, water, veil), hairMaterial(look, water, veil)]); mesh.bind(new THREE.Skeleton(list), new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.35); root.add(mesh);
   const h = { level: 1, bare: false }, range = (g, group, set) => { const [start, count] = (h.bare ? g.userData.bare : g.userData)[set][group.materialIndex]; group.start = start; group.count = count; };
   mesh.onBeforeRender = (r, scene, c, g, m, group) => range(g, group, scene.overrideMaterial ? 'cast' : h.level ? 'full' : 'tiny'); mesh.onBeforeShadow = (r, o, c, sc, g, m, group) => range(g, group, 'cast');
   bones.head.scale.setScalar(1.09); const eyes = head.eyes.map(e => { const m = new THREE.Mesh(eyeGeo, shared.eye); m.scale.setScalar(head.eyeR); m.position.set(...e).sub(rest.head); bones.head.add(m); return m; });
-  root.scale.setScalar(height); return { root, bones, rest, mesh, legs, lids: [bones.lidL, bones.lidR], eyes, name, height, char, water, veil, opts: head.opts, bare(on) { h.bare = on && !!far.userData.bare; }, detail(on) { h.level = Number(on === true ? 2 : on === false ? 1 : on); const g = h.level === 2 ? near : far; if (mesh.geometry !== g) mesh.geometry = g; for (const e of eyes) e.visible = h.level > 0 && veil.value.z > 5; } };
+  root.scale.setScalar(height); return { root, bones, rest, mesh, legs, lids: [bones.lidL, bones.lidR], eyes, name, height, char, water, veil, opts: head.opts, bare(on) { h.bare = on && !!far.userData.bare; }, detail(on) { h.level = Number(on === true ? 2 : on === false ? 1 : on); const g = h.level === 2 ? slot.geometry : far; if (mesh.geometry !== g) mesh.geometry = g; for (const e of eyes) e.visible = h.level > 0 && veil.value.z > 5; } };
 }
 export const wrapped = m => shared.wrap(m);
 
