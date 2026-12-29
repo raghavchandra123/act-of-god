@@ -1,6 +1,6 @@
 import { clamp, any } from './synth.js';
 
-const KEEP = 14, LULL = 0.36, WEARY = new Set(['buzz', 'hiss', 'motor', 'water']);
+const KEEP = 14, LULL = 0.36, MUSIC_FADE = 0.055, WEARY = new Set(['buzz', 'hiss', 'motor', 'water']);
 const LID = { strings: 2600, swing: 5200, piano: 5600, cello: 2300, violin: 3600 };
 const PLAYS = { strings: 0.24, swing: 0.21, piano: 0.24, cello: 0.25, violin: 0.22 };
 const QUIET = { talk: 16, crowd: 16, telly: 10, air: 17, draught: 12, fire: 2, sizzle: 12, water: 11, bubble: 8, hiss: 5, blow: 6, motor: 0, buzz: 2, clock: 0, bees: 8, gallop: 4, bark: 4, caw: 3, skate: 6, snore: 0, drip: 6, crackle: 4, alarm: 7 };
@@ -14,6 +14,7 @@ export class Life {
     this.sound = sound; this.on = new Map(); this.plinks = new Map(); this.stopped = new Set(); this.rings = []; this.hush = new Map();
     this.quiet = 0; this.due = 0; this.lulled = 0; this.playhead = 0;
     this.runningSince = new Map();
+    this.turntables = new Set();
     const { ctx, out } = sound;
     this.gale = ctx.createGain(); this.gale.connect(out);
     this.wind = []; this.howl = null;
@@ -48,7 +49,9 @@ export class Life {
   playing(w, t) { if (t.gone || this.stopped.has(t) || t.burning) return false; if (t.type === 'gramophone') return t.on || busy(w, t, ['listen', 'use']); return w.powered(t); }
 
   heard(e, w) {
-    const t = e.thing, now = this.sound.ctx.currentTime; if (e.kind === 'shot' && t && TUNE[t.type] && !t.def.power && (t.type !== 'gramophone' || this.on.has(`m${t.id}`))) this.stopped.add(t); if (t && ['switched_on', 'repaired'].includes(e.kind) && e.cause?.kind !== 'shot') this.stopped.delete(t);
+    const t = e.thing, now = this.sound.ctx.currentTime;
+    if (e.kind === 'shot' && t && TUNE[t.type] && !t.def.power && (t.type !== 'gramophone' || this.turntables.has(t))) this.stopped.add(t);
+    if (t && ['switched_on', 'repaired'].includes(e.kind) && e.cause?.kind !== 'shot') this.stopped.delete(t);
     if (e.kind === 'alarm') this.rings.push({ id: e.id, at: e.at, room: e.room, from: now }); if (e.kind === 'alarm' || e.kind === 'explosion') this.over = true; if (e.loud >= 0.8 && e.who === undefined && !['alarm', 'switched_on'].includes(e.kind)) { const until = now + 1.2 + e.loud * 1.2; if (e.loud >= 1.4) this.quiet = until; else if (e.room) this.hush.set(e.room.id, until); }
   }
 
@@ -56,7 +59,10 @@ export class Life {
     const out = [], now = this.sound.ctx.currentTime, add = (key, loop, at, room, level, more) => out.push({ key, loop, at, room, level, ...more });
     for (const t of w.things.values()) {
       if (t.gone) continue; const id = t.id, live = w.powered(t);
-      if (!this.over && t.def.sound === 'music' && this.playing(w, t)) { add(`m${id}`, null, t.pos, t.room, 0.85, { style: TUNE[t.type] ?? 'strings', thin: t.type === 'gramophone' ? 480 : 0 }); if (t.type === 'gramophone') add(`g${id}`, 'crackle', t.pos, t.room, 0.5, { shy: 1 }); }
+      if (!this.over && t.def.sound === 'music' && this.playing(w, t)) {
+        const record = t.type === 'gramophone' ? t : null;
+        add(`m${id}`, null, t.pos, t.room, 0.85, { style: TUNE[t.type] ?? 'strings', thin: record ? 480 : 0, record });
+      }
       if (t.def.sound === 'chatter' && live && !t.parts.screen?.broken) add(`v${id}`, 'telly', t.pos, t.room, 0.35, { shy: 1 });
       if (t.burning) add(`f${id}`, 'fire', t.pos, t.room, 0.7 + Math.min(0.6, t.half.x * t.half.z)); else if (t.lit && t.half.x * t.half.z > 0.3) add(`f${id}`, 'fire', t.pos, t.room, 0.3, { shy: 0.6 });
       if ((t.live || t.charged) && w.circuits.get(t.room.circuit).on) add(`z${id}`, 'buzz', t.pos, t.room, 0.4);
@@ -114,9 +120,11 @@ export class Life {
     this.due = t + 0.1;
     const inside = sound.focusOn(w, view);
     this.weather(t, wind, inside, rate);
-    const list = w && rate > 0
-      ? this.wants(w, wind).filter(n => (!n.style || music) && sound.buffers.has(n.loop ?? n.style))
-      : [];
+    // A playing turntable can be shot while we're listening to another room.
+    const sources = w && rate > 0 ? this.wants(w, wind) : [];
+    this.turntables.clear();
+    for (const n of sources) if (n.record) this.turntables.add(n.record);
+    const list = sources.filter(n => (!n.style || music) && sound.buffers.has(n.loop ?? n.style));
     if (w && rate > 0 && inside > 0.05 && sound.buffers.has('air')) {
       list.push({ key: 'air', loop: 'air', at: sound.mark(view), room: null, level: 0.3 * inside, indoors: true });
     }
@@ -131,12 +139,19 @@ export class Life {
     }
     if (this.lead) this.playhead += t - this.lastMusic;
     this.lastMusic = t; this.lead = lead?.key;
+    // Keep unrelated recordings out of the mix. Surface noise follows the
+    // selected gramophone and drops out with it when music is disabled.
+    const audible = list.filter(n => !n.style || n === lead);
+    if (lead?.record && sound.buffers.has('crackle')) {
+      const { at, room, ear } = lead;
+      audible.push({ key: 'g' + lead.record.id, loop: 'crackle', at, room, ear, loud: 0.5 * ear.gain * (0.1 + 0.9 * ear.focus) });
+    }
 
     // Rank by the gain we will actually send to the mixer. Keep a running
     // machine's age across culls so it cannot return at full volume next tick.
     const running = new Map();
-    for (const n of list) {
-      n.gain = n.loud * (n.style ? PLAYS[n.style] * (n === lead ? 1 : 0.05) : SETS[n.loop]);
+    for (const n of audible) {
+      n.gain = n.loud * (n.style ? PLAYS[n.style] : SETS[n.loop]);
       if (WEARY.has(n.loop)) {
         const since = this.runningSince.get(n.key) ?? t;
         running.set(n.key, since);
@@ -145,30 +160,30 @@ export class Life {
       }
     }
     this.runningSince = running;
-    const active = list.sort((a, b) => b.gain - a.gain).slice(0, KEEP);
+    const active = audible.sort((a, b) => b.gain - a.gain).slice(0, KEEP);
     // Keep one warning audible even when an entire room catches fire.
-    const alarm = list.find(n => n.loop === 'alarm');
+    const alarm = audible.find(n => n.loop === 'alarm');
     if (alarm && !active.includes(alarm)) active[KEEP - 1] = alarm;
     const keep = new Set(active.map(n => n.key));
     for (const [key, v] of this.on) {
-      if (!keep.has(key)) this.stop(key, v, v.style && w && rate > 0 && music ? 0.7 : 0.25);
+      if (!keep.has(key)) this.stop(key, v);
     }
 
     for (const n of active) {
       let v = this.on.get(n.key);
       // Animal indices and leak slots can be reused for a different sound.
       if (v && v.source.buffer !== sound.buffers.get(n.loop ?? n.style)) {
-        this.stop(n.key, v, 0.25);
+        this.stop(n.key, v);
         v = null;
       }
       if (!v) { v = this.begin(n); this.on.set(n.key, v); }
-      const speed = n.drunk ? 1 + n.drunk * (0.018 * Math.sin(t * 3.7) + 0.012 * Math.sin(t * 7.2)) : n.speed ?? 1;
+      const speed = n.speed ?? 1;
       if (speed !== v.speed) {
         v.speed = speed;
         v.source.playbackRate.setTargetAtTime(v.pitch * speed, t, 0.12);
       }
       v.spot.aim(n.ear, t);
-      v.gain.gain.setTargetAtTime(n.gain, t, 0.2);
+      v.gain.gain.setTargetAtTime(n.gain, t, n.style ? MUSIC_FADE : 0.2);
     }
     this.drip(w, rate, t);
   }
@@ -214,20 +229,14 @@ export class Life {
     return { spot, gain, source, pitch, speed, style: n.style, lid };
   }
 
-  stop(key, v, fade) {
-    const t = this.sound.ctx.currentTime, end = t + fade, { source, gain, lid, spot } = v;
+  stop(key, v) {
+    const t = this.sound.ctx.currentTime, { source, gain, lid, spot } = v;
     this.on.delete(key);
-    const windDown = v.style && fade > 0.5;
+    // Match the incoming performance's fade without bending either pitch.
     gain.gain.cancelScheduledValues(t);
-    gain.gain.setTargetAtTime(0, windDown ? t + fade * 0.5 : t, fade * 0.18);
-    if (windDown) {
-      const speed = source.playbackRate;
-      speed.cancelScheduledValues(t);
-      speed.setValueAtTime(speed.value, t);
-      speed.exponentialRampToValueAtTime(2 ** (-1700 / 1200), end);
-    }
+    gain.gain.setTargetAtTime(0, t, v.style ? MUSIC_FADE : 0.045);
     source.onended = () => { source.disconnect(); gain.disconnect(); lid?.disconnect(); spot.close(); };
-    source.stop(end + 0.1);
+    source.stop(t + 0.35);
   }
 
   clear() {
@@ -235,7 +244,8 @@ export class Life {
       const t = this.sound.ctx.currentTime;
       this.gale.gain.cancelScheduledValues(t); this.gale.gain.setTargetAtTime(1, t, 0.07); this.lulled = 0;
     }
-    for (const [key, v] of this.on) this.stop(key, v, 0.25);
+    for (const [key, v] of this.on) this.stop(key, v);
+    this.turntables.clear();
     this.stopped.clear(); this.plinks.clear(); this.hush.clear(); this.runningSince.clear(); this.rings = [];
     this.quiet = 0; this.over = false; this.lead = null; this.playhead = 0; this.due = 0;
   }

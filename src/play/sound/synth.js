@@ -1,4 +1,13 @@
-export const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), any = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)], hz = m => 440 * 2 ** ((m - 69) / 12);
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), any = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
+
+// The takes contain their own attacks, rattles and decays. Use a few
+// recorded layers per event, even for dense cascades of coins or debris.
+// Each layer is [recording, relative gain, delay in seconds, playback options].
+export function play(k, to, t, g, ...layers) {
+  for (const [name, level, delay = 0, options] of layers) {
+    k.sample(to, t + delay, name, g * level, options);
+  }
+}
 
 // A contact is a single take, with a short second contact for resonant objects.
 // Smaller objects play faster. Gentle bumps lose the top end and ring less.
@@ -107,56 +116,6 @@ export class Synth {
     return this.run(src, to, start, end, offset, parts, detune);
   }
 
-  // The event scripts describe small incidental layers by brightness, motion
-  // and duration. Cut a different piece of foley for a fleck, rustle or gust.
-  hiss(to, at, { f = 1000, q = 0.7, type, gain = 0.3, attack = 0.002, decay = 0.2, end }) {
-    const seconds = attack + decay, bright = type === 'highpass' || f >= 3100;
-    let name;
-    if (q >= 7) name = f < 1250 ? 'creak' : 'scrape';
-    else if (seconds < 0.085) {
-      if (q >= 4 && bright) name = 'ice';
-      else if (bright) name = 'key';
-      else name = f < 550 ? 'step' : f < 1450 ? 'stone' : 'tap';
-    } else if (seconds < 0.23 && attack < 0.02) {
-      name = bright ? 'paper' : f < 700 ? 'thud' : 'cloth';
-    } else if (bright) name = 'steam';
-    else if (seconds > 0.85 || f < 390) name = 'wind';
-    else name = end ? 'whoosh' : 'cloth';
-
-    const rate = clamp((f / 1450) ** 0.2, 0.68, 1.38) * any(0.91, 1.08);
-    const cutoff = bright ? undefined : Math.max(f, end ?? 0) * (type === 'lowpass' ? 1.5 : 3.5);
-    const offset = seconds < 0.085 ? 0 : any(0, 0.035);
-    return this.sample(to, at, name, gain * (q >= 4 ? 0.16 : 0.29), { seconds, rate, offset, attack, cutoff, bend: sweep(f, end) });
-  }
-  tone(to, at, { f = 440, end, gain = 0.2, attack = 0.002, decay = 0.4, type, bend }) {
-    const seconds = attack + decay, motion = sweep(f, end);
-    let name, rate;
-    if (type === 'sawtooth' || type === 'square') {
-      name = seconds < 0.12 ? 'creak' : 'buzz'; rate = clamp((f / 210) ** 0.4, 0.56, 1.8);
-    } else if (type === 'triangle' && f < 260) {
-      // Leave room for the second, lower alarm hit to pitch down.
-      name = 'bell'; rate = f / 460;
-    } else if (f < 260 && seconds < 0.36) {
-      name = 'thud'; rate = clamp(f / 145, 0.6, 1.55);
-    } else if (f < 100 || (f < 380 && end && end < 110)) {
-      name = 'boom'; rate = clamp(f / 160, 0.55, 1.05);
-    } else if (f < 620 && seconds < 0.15) {
-      name = 'wood'; rate = clamp(f / 420, 0.66, 1.66);
-    } else if (f > 2000 && motion < 0.8) {
-      name = seconds < 0.2 ? 'ice' : 'steel'; rate = clamp(f / 2450, 0.8, 1.8);
-    } else if (f > 1650 && seconds < 0.32) {
-      // A single recorded chip already has the upper partials of a coin.
-      if (to.shardAt === at) return null;
-      to.shardAt = at;
-      name = 'shard'; rate = clamp(f / 3100, 0.65, 1.95);
-    } else if (f > 800 && motion > 1.1 && seconds > 0.4) {
-      name = 'scrape'; rate = clamp(f / 1700, 0.75, 1.5);
-    } else {
-      name = 'bell'; rate = clamp(f / 740, 0.28, 2.65);
-    }
-    return this.sample(to, at, name, gain * 0.56, { rate, seconds, attack, bend: bend ?? motion });
-  }
-
   hit(to, at, material, g = 0.6, mass = 12, strike = 1) {
     if (material === 'ice') return this.iceCrack(to, at, g * 0.7, 1);
     if (material === 'wire') return this.pluck(to, at, 190 * weight(mass), g);
@@ -254,28 +213,6 @@ export class Synth {
   }
   spin(to, at, g = 0.5, from = 40, end = 120, len = 1) {
     this.sample(to, at, 'ratchet', 0.44 * g, { rate: clamp(from / 92, 0.45, 1.4), seconds: len, attack: len * 0.14, bend: clamp(end / from, 0.34, 2.8) });
-  }
-  bell(to, at, f, g = 0.5, decay = 1.4) {
-    this.sample(to, at, 'bell', 0.58 * g, { rate: clamp(f / 880, 0.32, 2.65), seconds: decay });
-  }
-
-  voice(to, at, { pitch = 140, path = [1, 1.1, 0.8], len = 0.4, vowel = 'a', g = 0.5, air = 0.1, rough = 0, attack = 0.04 }) {
-    const open = vowel === 'a' || vowel === 'e' || vowel === 'i';
-    const startled = (open && pitch > 235 && rough < 0.65) || air > 0.45;
-    // During a quick exchange, cut the next syllable from a different
-    // part of a breath. Keep the history local to this event's audio bus.
-    const last = to.lastVoice, quick = last && at - last.end < 0.38;
-    let name = startled ? 'gasp' : 'grunt';
-    if (quick && name === last.name) name = pick(['inhale', 'exhale']);
-    to.lastVoice = { name, end: at + len };
-    const rate = clamp((pitch / (startled ? 330 : 160)) ** 0.34, 0.73, 1.46) * any(0.92, 1.08);
-    const bend = clamp((path.at(-1) / path[0]) ** 0.4, 0.77, 1.21);
-    // Keep the peak of the take inside a brief yelp or a clipped syllable.
-    const peak = name === 'grunt' ? 0.18 : 0.15;
-    const offset = Math.max(quick ? any(0.04, 0.11) : 0, peak - len * rate * 0.48);
-    this.sample(to, at, name, g * (quick ? 0.57 : 0.74), {
-      rate, bend, seconds: len, attack: attack * 0.45, offset, cutoff: open ? undefined : 2800
-    });
   }
   under(to, f) {
     const b = this.ctx.createBiquadFilter();

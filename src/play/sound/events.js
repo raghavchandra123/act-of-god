@@ -1,99 +1,349 @@
-import { any, pick, hz } from './synth.js';
-import { SLIPS, mass, second, shaft, NOISE, ANIMAL, FRIGHT, person, avalanche, wires, breaks, pours, gone, main, part, brittle, runny, pitch } from './shared.js';
+import { any, play } from './synth.js';
+import { SLIPS, mass, second, shaft, NOISE, ANIMAL, FRIGHT, person, avalanche, breaks, pours, gone, main, part, brittle, runny } from './shared.js';
 import { OBJECTS, STILL } from './objects.js';
 import { WALL, LURED, alarmed, held, missedBy } from './cues.js';
 import { swingsInto, raises, takesWeapon, stabs, clubs, comesBack, iced, iceCloses, iceGrips, iceKnocks, iceGives, iceFrees, flungOff, fallsOut } from './perils.js';
 import { crash, paneBreaks } from './impacts.js';
 import { markOf } from '../../world/effects/plan.js';
+import { DIES, VERBS } from './people.js';
 
-export const DIES = {
-  'allergic reaction': (k, to, t, e, g) => { [0, 0.5, 0.95].forEach((d, i) => { k.hiss(to, t + d, { f: 1500, end: 2700, q: 5, gain: (1.1 - i * 0.2) * g, attack: 0.1, decay: 0.26 }); k.tone(to, t + d + 0.05, { f: 1150, end: 1500, gain: 0.07 * g, attack: 0.08, decay: 0.2 }); }); k.thud(to, t + 1.4, 0.8 * g); }, smoke: (k, to, t, e, g) => { person.cough(k, to, t, e, 0.9 * g); k.breath(to, t + 1, 0.5 * g, true, 0.5); k.thud(to, t + 1.5, 0.8 * g); }, overheated: (k, to, t, e, g) => { k.breath(to, t, 0.9 * g, false, 0.9); k.hit(to, t + 0.75, 'wood', 0.6 * g, 45); k.thud(to, t + 0.8, 0.8 * g); },
-  struck: (k, to, t, e, g) => { k.hit(to, t, main(e.thing), 0.9 * g, mass(e)); person.oof(k, to, t + 0.04, e, 0.9 * g); k.thud(to, t + 0.45, 0.8 * g); }, poisoned: (k, to, t, e, g) => { person.groan(k, to, t, e, 0.7 * g); person.groan(k, to, t + 1.05, e, 0.4 * g); k.hit(to, t + 0.6, 'ceramic', 0.3 * g, 0.4); k.thud(to, t + 1.5, 0.8 * g); },
-  stung: (k, to, t, e, g) => { FRIGHT.bees(k, to, t, 0.9 * g); person.yelp(k, to, t + 0.2, e, 0.8 * g); k.thud(to, t + 1, 0.8 * g); }, trampled: (k, to, t, e, g) => { for (let i = 0; i < 8; i++) k.hit(to, t + i * 0.075 + any(0, 0.02), 'wood', any(0.4, 0.8) * g, 30); person.oof(k, to, t + 0.1, e, g); k.thud(to, t + 0.3, g, 90); }, beheaded: (k, to, t, e, g) => { k.hit(to, t, 'steel', 0.6 * g, 20); k.hit(to, t + 0.02, 'wood', 0.9 * g, 60); [0.35, 0.52, 0.63].forEach((d, i) => k.hit(to, t + d, 'wood', (0.5 - i * 0.13) * g, 5)); k.thud(to, t + 0.75, 0.8 * g); },
-  fell: (k, to, t, e, g) => { k.thud(to, t, 1.1 * g, 95); k.thud(to, t + 0.13, 0.35 * g, 40); }, crushed: (k, to, t, e, g) => { k.thud(to, t, 1.1 * g, 200); k.splinter(to, t + 0.02, 0.35 * g, 30); }, electrocuted: (k, to, t, e, g) => { k.zap(to, t, 0.9 * g, 0.8); person.yelp(k, to, t + 0.05, e, 0.8 * g); k.thud(to, t + 0.9, 0.7 * g); },
-  drowned: (k, to, t, e, g) => k.drops(to, t, 16, 1.5, 1.2 * g, 140, 480), 'cracked their head': (k, to, t, e, g) => { k.hit(to, t, 'wood', 0.9 * g, 5); k.thud(to, t + 0.16, 0.8 * g); }, stabbed: (k, to, t, e, g) => { k.hiss(to, t, { f: 3600, end: 1200, q: 1.5, gain: 0.7 * g, decay: 0.09 }); person.oof(k, to, t + 0.05, e, g); k.thud(to, t + 0.5, 0.6 * g); },
-  burned: (k, to, t, e, g) => { person.scream(k, to, t, e, 0.8 * g); k.flare(to, t, 0.6 * g); }, scalded: (k, to, t, e, g) => { person.scream(k, to, t, e, 0.8 * g); k.steam(to, t, 0.7 * g); }, frozen: (k, to, t, e, g) => { k.iceCrack(to, t, 0.5 * g, 1); k.thud(to, t + 0.25, 0.7 * g); }, 'caught in the machinery': (k, to, t, e, g) => { person.yelp(k, to, t, e, g); k.spin(to, t + 0.1, 1.3 * g, 95, 28, 1); k.hit(to, t + 0.35, 'steel', 0.6 * g, 80); }, explosion: (k, to, t, e, g) => k.thud(to, t + 0.35, g),
-  suffocated: (k, to, t, e, g) => { for (const d of [0, 0.5, 1.2]) k.thud(to, t + d, 0.25 * g / (1 + d), 90); k.breath(to, t + 0.2, 0.32 * g, true, 0.8); }, choked: (k, to, t, e, g) => { for (const d of [0, 0.28, 0.7]) k.breath(to, t + d, 0.5 * g, true, 0.14); k.thud(to, t + 1.1, 0.8 * g); }, 'cut their own throat': (k, to, t, e, g) => { k.tone(to, t, { f: 5200, end: 6900, gain: 0.1 * g, attack: 0.02, decay: 0.3 }); person.gasp(k, to, t + 0.08, e, 0.8 * g); k.hit(to, t + 0.6, 'ceramic', 0.5 * g, 3); k.thud(to, t + 0.9, 0.8 * g); },
-  baked: (k, to, t, e, g) => { person.groan(k, to, t, e, 0.62 * g); k.scrape(to, t + 0.5, 'stone', 0.32 * g, 0.5); }, gassed: (k, to, t, e, g) => { person.cough(k, to, t, e, g); k.thud(to, t + 1.2, 0.8 * g); }, 'burned by chemicals': (k, to, t, e, g) => { person.scream(k, to, t, e, 0.45 * g); k.steam(to, t + 0.1, 0.34 * g, 1.6, 5200); },
-  'put to sleep': (k, to, t, e, g) => { k.breath(to, t, 0.5 * g, true, 0.8); k.voice(to, t + 0.95, { pitch: 64, path: [0.85, 1.1, 0.75], len: 0.7, vowel: 'u', g: 0.45 * g, rough: 0.9, attack: 0.2, air: 0.3 }); k.thud(to, t + 1.5, 0.5 * g, 60); k.breath(to, t + 1.9, 0.35 * g, false, 1.1); }
-};
-export const VERBS = {
-  deliver: (k, to, t, g) => { for (let i = 0; i < 3; i++) k.hit(to, t + 0.2 + i * 0.16, 'wood', (i ? 0.3 : 0.34) * g, 3); k.hit(to, t + 1.1, 'ceramic', 0.14 * g, 0.4); }, jiggle: (k, to, t, g) => { for (let i = 0; i < 14; i++) k.hit(to, t + i * 0.09, 'leather', any(0.28, 0.4) * g, 8); },
-  eat: (k, to, t, g) => { for (let i = 0; i < 4; i++) { k.hit(to, t + i * any(0.4, 0.7), 'ceramic', 0.35 * g, 0.4); k.hit(to, t + i * 0.55 + 0.09, 'steel', 0.12 * g, 0.1); } }, drink: (k, to, t, g) => { k.hit(to, t + 0.5, 'crystal', 0.3 * g, 0.2); k.hit(to, t + 0.55, 'crystal', 0.2 * g, 0.3); }, read: (k, to, t, g) => { for (const d of [0.4, 2.6]) k.hiss(to, t + d, { f: 2600, end: 5000, q: 0.7, gain: 0.3 * g, attack: 0.09, decay: 0.18 }); },
-  light: (k, to, t, g) => { k.hiss(to, t, { f: 3800, q: 0.7, gain: 0.5 * g, attack: 0.03, decay: 0.3 }); k.flare(to, t + 0.1, 0.3 * g); }, repair: (k, to, t, g) => { for (let j = 0; j < 3; j++) for (let i = 0; i < 6; i++) k.hit(to, t + 0.4 + j * 0.9 + i * 0.06, 'steel', 0.16 * g, 0.4); }, clean: (k, to, t, g) => { for (let i = 0; i < 4; i++) k.hiss(to, t + i * 0.5, { f: 1900, end: 2900, q: 0.8, gain: 0.3 * g, attack: 0.13, decay: 0.2 }); },
-  open: (k, to, t, g) => { k.hit(to, t, 'brass', 0.3 * g, 0.5); k.creak(to, t + 0.12, 0.25 * g, 150, 7); }, sit: (k, to, t, g) => k.creak(to, t, 0.16 * g, 130, 4), sleep: (k, to, t, g) => k.creak(to, t, 0.2 * g, 95, 6), bathe: (k, to, t, g) => k.splash(to, t, 0.45 * g), wash: (k, to, t, g) => k.splash(to, t, 0.4 * g), relax: (k, to, t, g, e) => e.thing?.def.bathes && k.splash(to, t, 0.4 * g), exercise: (k, to, t, g, e) => { for (let i = 0; i < 4; i++) if (e.thing?.type === 'barbell') k.hit(to, t + i * 1.3, 'steel', 0.3 * g, 70); else k.thud(to, t + i * 0.38, 0.3 * g); }, cook: (k, to, t, g) => { for (let i = 0; i < 8; i++) k.hit(to, t + i * 0.16, 'wood', 0.3 * g, 2); },
-  play: (k, to, t, g, e) => { const n = e.thing?.type; if (n === 'billiard_table') { k.hit(to, t + 0.4, 'ceramic', 0.6 * g, 0.2); k.hit(to, t + 0.52, 'ceramic', 0.35 * g, 0.3); k.hit(to, t + 1.1, 'wood', 0.35 * g, 60); } else if (n === 'dartboard') for (const d of [0.4, 1.7, 3]) k.hit(to, t + d, 'wood', 0.5 * g, 1); else if (n === 'chess_set') k.hit(to, t + 0.8, 'wood', 0.35 * g, 0.2); }, answer: (k, to, t, g) => { k.hit(to, t, 'plastic', 0.5 * g, 1); k.bell(to, t + 0.02, 1200, 0.08 * g, 0.5); }, carry: (k, to, t, g, e) => k.hit(to, t, main(e.thing), 0.2 * g, mass(e)), decorate: (k, to, t, g) => NOISE.jingle(k, to, t, 0.3 * g), shave: (k, to, t, g) => { for (let i = 0; i < 3; i++) k.hiss(to, t + 0.3 + i * 0.8, { f: 2900, end: 2200, q: 1.6, gain: 0.35 * g, attack: 0.06, decay: 0.22 }); }, spray: (k, to, t, g) => { for (const d of [0.2, 0.9]) k.hiss(to, t + d, { type: 'highpass', f: 5200, gain: 0.3 * g, attack: 0.03, decay: 0.35 }); }, shine: (k, to, t, g) => { for (let i = 0; i < 5; i++) k.hiss(to, t + i * 0.22, { f: 1300, end: 1800, q: 1, gain: 0.35 * g, attack: 0.07, decay: 0.08 }); }, gamble: (k, to, t, g) => { k.tone(to, t + 0.2, { f: 3900, gain: 0.1 * g, decay: 0.12 }); k.hit(to, t + 0.7, 'steel', 0.4 * g, 6); for (let i = 0; i < 16; i++) k.hit(to, t + 0.85 + i * (0.05 + i * 0.004), 'plastic', 0.2 * g, 0.2); }, consult: (k, to, t, g) => { for (const f of [1319, 1661]) k.bell(to, t + f / 3000, f, 0.12 * g, 0.7); }, fish: (k, to, t, g) => k.drops(to, t + 0.4, 3, 0.6, 0.6 * g, 300, 700), curl: (k, to, t, g) => k.hiss(to, t + 0.3, { f: 700, end: 480, q: 1.4, gain: 0.5 * g, attack: 0.15, decay: 1.6 }), pose: (k, to, t, g) => k.hit(to, t + 1, 'plastic', 0.4 * g, 0.4), water: (k, to, t, g) => k.drops(to, t, 14, 1.8, 0.4 * g, 700, 1700)
-};
-const FIRED = { letter: (k, to, t) => { k.hiss(to, t, { f: 1500, end: 3400, q: 0.8, gain: 0.5, attack: 0.16, decay: 0.16 }); k.hit(to, t + 0.3, 'paper', 0.5, 0.05); }, winch: (k, to, t) => { k.hiss(to, t, { f: 3000, end: 5200, q: 2, gain: 0.3, attack: 0.01, decay: 0.35 }); for (let i = 0; i < 7; i++) k.hit(to, t + i * 0.045, 'steel', 0.1, 0.3); }, thumb: (k, to, t) => { k.tone(to, t, { f: 1240, gain: 0.16, decay: 0.09 }); k.tone(to, t + 0.09, { f: 1660, gain: 0.16, decay: 0.12 }); }, page: (k, to, t) => { k.hiss(to, t, { f: 1800, q: 1, gain: 0.25, attack: 0.02, decay: 0.2 }); k.tone(to, t + 0.05, { f: 830, gain: 0.12, decay: 0.15 }); } };
-const thump = (k, to, t) => { k.tone(to, t, { f: 165, end: 58, gain: 0.6, attack: 0.004, decay: 0.16 }); k.hiss(to, t, { f: 620, end: 240, q: 0.8, gain: 0.7, attack: 0.006, decay: 0.2 }); k.hit(to, t + 0.17, 'steel', 0.07, 0.6); };
-const LANDS = { frost: (k, to, t, g) => { k.steam(to, t, 0.7 * g, 0.4, 5200); for (let i = 0; i < 5; i++) k.iceCrack(to, t + 0.1 + i * 0.13, 0.3 * g, 0); }, match: (k, to, t, g) => { k.hiss(to, t, { type: 'highpass', f: 3000, gain: 0.5 * g, attack: 0.02, decay: 0.8 }); k.flare(to, t + 0.05, 0.6 * g); } };
-const START = { television: (k, to, t, g) => k.tone(to, t, { f: 7600, gain: 0.05 * g, attack: 0.1, decay: 0.8 }), telephone: (k, to, t, g) => NOISE.ring(k, to, t, 1.3 * g) }, electronic = t => !!t?.def.sound || t?.def.power?.watts < 200;
-const click = (k, to, t, g) => { k.hit(to, t, 'plastic', 0.6 * g, 0.4); k.hiss(to, t + 0.035, { f: 2900, q: 1.6, gain: 0.35 * g, decay: 0.02 }); };
+export { DIES, VERBS };
 
-const shell = t => shaft(t, 'vessel') ?? main(t);
+// Keep the player's controls close and dry. Only the effect at the other end
+// of the line is spatialized. The whistle and thunder have their own events.
+const triggers = {
+  letter: 'paper', page: 'key', thumb: 'tap', winch: 'ratchet', seasoning: 'shutter',
+  slick: 'open', nightcap: 'close', match: 'steel', frost: 'brass', gust: 'whoosh',
+  thunder: 'stamp', whistler: 'cable'
+};
+export function fired(k, to, t, id) {
+  const name = triggers[id] ?? 'close';
+  if (!k.sampler.has(name)) return k.sample(to, t, 'tap', 0.18);
+  return k.sample(to, t, name, 0.23, { rate: any(0.95, 1.05), seconds: id === 'winch' ? 0.55 : 0.29 });
+}
+
+function contact(k, to, t, e, g) {
+  const p = e.thing?.parts?.[e.part], chime = p?.role === 'chime' && NOISE[e.thing.def.noise];
+  if (chime) return chime(k, to, t, g);
+  k.hit(to, t, part(e), g, mass(e));
+}
+
+function switchPower(k, to, t, e, g, on) {
+  k.sample(to, t, on ? 'key' : 'tap', 0.4 * g, { rate: on ? 0.89 : 0.75 });
+  if (e.thing?.def.sound || e.thing?.def.power?.watts < 200) return;
+  k.sample(to, t + 0.036, 'motor', g * 0.31, {
+    attack: on ? 0.13 : 0.02, rate: on ? 0.52 : 1.02, bend: on ? 1.86 : 0.38, seconds: on ? 0.66 : 1.04
+  });
+}
+
+const shell = thing => shaft(thing, 'vessel') ?? main(thing);
+
 export const HEARD = {
-  shot(k, to, t, e, g) { const p = e.thing?.parts[e.part], m = p?.material; if (e.who) { k.hit(to, t, 'flesh', 0.8 * g); return; } if (!e.thing) return WALL[markOf(e.surface)](k, to, t, g); k.hiss(to, t, { f: 3300, q: 0.6, gain: 0.35 * g, attack: 0.0005, decay: 0.02 }); if (brittle(m)) return; if (p?.role === 'chime' && NOISE[e.thing?.def.noise]) return NOISE[e.thing?.def.noise](k, to, t, g); k.hit(to, t, m ?? main(e.thing), 0.8 * g, mass(e)); },
-  ping(k, to, t, e, g) { if (e.cause?.kind === 'shot') return; const p = e.thing?.parts[e.part]; if (p?.role === 'chime' && NOISE[e.thing?.def.noise]) return NOISE[e.thing?.def.noise](k, to, t, 0.8 * g); k.hit(to, t, part(e), 0.7 * g, mass(e)); },
-  ricochet: (k, to, t, e, g) => { k.tone(to, t, { f: 3900, end: 900, gain: 0.2 * g, attack: 0.004, decay: 0.5 }); k.hiss(to, t, { f: 4200, end: 1000, q: 9, gain: 1.1 * g, attack: 0.004, decay: 0.45 }); },
-  tear: (k, to, t, e, g) => k.rip(to, t, 0.7 * g), snap: (k, to, t, e, g) => { const m = part(e); if (['rope', 'wire'].includes(m)) { k.pluck(to, t, m === 'rope' ? 84 : 210, g, 0.6); return k.hiss(to, t + 0.02, { f: 1600, end: 600, q: 1, gain: 0.5 * g, decay: 0.16 }); } breaks(k, to, t, e, g); },
-  fizzled: (k, to, t, e, g) => { k.tone(to, t, { f: 520, end: 390, gain: 0.35 * g, attack: 0.002, decay: 0.05 }); k.hiss(to, t + 0.07, { f: 900, end: 260, q: 1, gain: 0.5 * g, attack: 0.02, decay: 0.22 }); },
-  held, missed_by: missedBy, weaken: (k, to, t, e, g) => k.creak(to, t, 0.5 * g, 210, 5), askew: (k, to, t, e, g) => k.scrape(to, t, main(e.thing), 0.4 * g, 0.25), gives_way: (k, to, t, e, g) => { k.creak(to, t, 0.6 * g, 240, 6); breaks(k, to, t + 0.22, e, g); person.yelp(k, to, t + 0.2, e, g); },
-  fall: (k, to, t, e, g) => { k.whoosh(to, t, 0.5 * g, 900, 260, 0.55); if (e.thing?.has('shatter')) k.shatter(to, t, 'crystal', 0.2, 0.25 * g); }, swing: (k, to, t, e, g) => { k.creak(to, t, 0.7 * g, 300, 8); k.hit(to, t, shaft(e.thing, 'support') ?? 'steel', 0.5 * g, mass(e)); k.creak(to, t + 0.9, 0.35 * g, 260, 7); }, slide: (k, to, t, e, g) => { if (!e.thing) return avalanche(k, to, t, g); if (part(e) !== 'snow') return k.scrape(to, t, main(e.thing), g, 0.6); k.hiss(to, t, { type: 'lowpass', f: 240, end: 900, gain: 1.5 * g, attack: 0.5, decay: 1.7 }); k.hiss(to, t, { f: 1900, q: 0.4, gain: 0.3 * g, attack: 0.6, decay: 1.5 }); },
-  topple: (k, to, t, e, g) => { k.creak(to, t, 0.7 * g, 110 + 900 / (6 + mass(e) ** 0.5), 9); k.whoosh(to, t + 0.25, 0.35 * g, 260, 620, 0.4); }, crash, rattle: (k, to, t, e, g) => { for (let i = 0; i < 4; i++) k.hit(to, t + i * any(0.04, 0.08), i % 2 ? second(e.thing) ?? main(e.thing) : main(e.thing), g * 0.5 / (1 + i * 0.4), mass(e) * 0.4); }, thud: (k, to, t, e, g) => k.thud(to, t, g),
-  shatter: (k, to, t, e, g) => k.shatter(to, t, part(e), Math.min(2.2, 0.4 + mass(e) / 90), g), burst_open: (k, to, t, e, g) => { breaks(k, to, t, e, g); if (e.thing?.def.holds) pours(k, to, t + 0.06, e.thing?.def.holds.fluid, 0.9 * g); }, spill: (k, to, t, e, g) => { const rim = e.cause?.kind === 'dunked'; pours(k, to, t + (rim ? 0.35 : 0), e.fluid, (rim ? 0.35 : 0.7) * g, Math.min(2, (e.puddle?.litres ?? 3) / 10 + 0.3)); }, cloud: (k, to, t, e, g) => pours(k, to, t, e.fluid, 0.7 * g),
-  leak: (k, to, t, e, g) => { const f = e.fluid; if (gone[f]) k.steam(to, t, 0.7 * g, 1.1, gone[f]); else pours(k, to, t, f, 0.6 * g, 0.6); }, soaked: (k, to, t, e, g) => k.drops(to, t, 6, 0.5, 0.5 * g), boiling: (k, to, t, e, g) => k.drops(to, t, 18, 1.2, 0.9 * g, 160, 420), melting: (k, to, t, e, g) => k.drops(to, t, 3, 0.9, 0.5 * g, 900, 1700), melted: (k, to, t, e, g) => k.splash(to, t, 0.5 * g), froze: (k, to, t, e, g) => { for (let i = 0; i < 4; i++) k.iceCrack(to, t + i * 0.17, 0.28 * g, 0); }, thawed: (k, to, t, e, g) => { if (iced(e)) return iceGives(k, to, t, g); k.drops(to, t, 4, 0.8, 0.5 * g); }, cooled: (k, to, t, e, g) => k.steam(to, t, 0.5 * g, 0.7),
-  opened: (k, to, t, e, g) => { if (e.thing?.def.animals || e.cause?.kind === 'shatter') return; const m = main(e.thing); if (e.thing?.def.drapes) { for (let i = 0; i < 6; i++) k.hit(to, t + i * 0.05, 'brass', 0.12 * g, 0.3); return k.whoosh(to, t, 0.4 * g, 700, 1900, 0.5); } k.hit(to, t, shaft(e.thing, 'latch') ?? 'steel', 0.6 * g, 1.5); if (mass(e) > 15) k.creak(to, t + 0.08, 0.45 * g, m === 'steel' ? 260 : 160, 8); }, stuck: (k, to, t, e, g) => { k.hit(to, t, 'steel', 0.8 * g, 40); k.scrape(to, t + 0.05, 'steel', 0.4 * g, 0.3); k.thud(to, t + 0.33, 0.5 * g, 120); },
-  knocked_off: (k, to, t, e, g) => { const m = part(e); k.hit(to, t, m, 0.8 * g, 2); for (const d of [0.32, 0.5, 0.61]) k.hit(to, t + d, m, 0.5 * g * (1.1 - d), 2); }, blade_flies: (k, to, t, e, g) => { k.hiss(to, t, { f: 4200, end: 7000, q: 5, gain: 0.9 * g, attack: 0.03, decay: 0.26 }); for (const f of [2930, 4410, 6020]) k.tone(to, t, { f, gain: 0.12 * g, attack: 0.03, decay: 0.8 }); }, grip_lost: (k, to, t, e, g) => { k.hit(to, t, 'steel', 0.6 * g, 3); k.scrape(to, t + 0.05, 'steel', 0.6 * g, 0.4); }, brake_gone: (k, to, t, e, g) => { k.hit(to, t, part(e), 0.7 * g, 4); k.hiss(to, t + 0.03, { f: 2700, end: 1500, q: 7, gain: 0.9 * g, attack: 0.02, decay: 0.3 }); k.scrape(to, t + 0.3, 'wood', 0.4 * g, 0.8); },
-  snagging: (k, to, t, e, g) => { k.spin(to, t, 0.9 * g, 120, 62, 0.7); k.rip(to, t + 0.12, 0.6 * g, 0.4); }, scatter: (k, to, t, e, g) => { const m = { balls: 'ceramic', books: 'paper', stones: 'stone', seed: 'plant', contents: 'fabric' }[e.what] ?? 'wood', w = { books: 30, pieces: 0.3, seed: 0.2 }[e.what] ?? 1; for (let i = 0; i < 13; i++) { const d = Math.random() ** 1.3 * 0.9; k.hit(to, t + d, m, any(0.3, 0.7) * g * (1.2 - d), w); if (m === 'paper' && i % 2) k.thud(to, t + d, 0.3 * g, 12); if (e.what === 'contents') k.hit(to, t + d, i % 2 ? 'steel' : 'plastic', any(0.1, 0.3) * g, 0.2); } },
-  food_ruined: (k, to, t, e, g) => { k.hit(to, t, 'food', g, 2); k.hiss(to, t + 0.03, { f: 700, end: 1500, q: 3, gain: 0.5 * g, attack: 0.02, decay: 0.1 }); }, message_changed: (k, to, t, e, g) => (part(e) === 'stone' ? k.scrape(to, t, 'stone', 0.5 * g, 0.2) : k.rip(to, t, 0.4 * g, 0.12)), feedback_howl: (k, to, t, e, g) => { k.tone(to, t, { f: 1250, end: 2300, gain: 0.3 * g, attack: 0.25, decay: 1.7 }); k.tone(to, t, { f: 2510, end: 4600, gain: 0.08 * g, attack: 0.4, decay: 1.4 }); k.rip(to, t, 0.5 * g, 0.2); },
-  ice_cracks: (k, to, t, e, g) => { k.iceCrack(to, t, 1.1 * g, Math.min(4, 1 + (e.cracks ?? 1))); k.tone(to, t + 0.2, { f: 330, end: 90, gain: 0.3 * g, attack: 0.02, decay: 0.7 }); }, falls_through: (k, to, t, e, g) => { k.iceCrack(to, t, 1.1 * g, 4); k.shatter(to, t + 0.04, 'ice', 1.2, 0.7 * g); k.splash(to, t + 0.16, 1.2 * g, false, 2); person.yelp(k, to, t + 0.05, e, g); },
-  ignite: (k, to, t, e, g) => k.flare(to, t, 1.1 * g), embers: (k, to, t, e, g) => { k.crackle(to, t, 14, 0.6, 1.2 * g); k.hiss(to, t, { f: 900, end: 2400, q: 0.6, gain: 0.35 * g, attack: 0.02, decay: 0.3 }); }, fire_out: (k, to, t, e, g) => k.steam(to, t, g, 1.2, 3300), flame_out: (k, to, t, e, g) => k.hiss(to, t, { type: 'lowpass', f: 1100, end: 260, gain: 0.7 * g, attack: 0.01, decay: 0.16 }), lit: (k, to, t, e, g) => VERBS.light(k, to, t, g), burnt: (k, to, t, e, g) => { k.crackle(to, t, 8, 0.7, 0.8 * g); k.hit(to, t + 0.2, 'paper', 0.6 * g); }, scorching: (k, to, t, e, g) => k.crackle(to, t, 5, 0.7, 0.4 * g), flash: (k, to, t, e, g) => k.whoosh(to, t, 1.1 * g, 200, 2400, 0.14), fuse_lit: (k, to, t, e, g) => { k.hiss(to, t, { type: 'highpass', f: 4300, gain: 0.35 * g, attack: 0.04, decay: 2.6 }); k.crackle(to, t, 24, 2.2, 0.6 * g); },
-  bang: (k, to, t, e, g) => { k.hiss(to, t, { f: 1700, q: 0.4, gain: 1.4 * g, attack: 0.0005, decay: 0.05 }); k.tone(to, t, { f: 240, end: 90, gain: 0.7 * g, attack: 0.001, decay: 0.07 }); for (const d of [0.09, 0.21]) k.hiss(to, t + d, { f: 1900, q: 0.5, gain: 0.7 * g, attack: 0.0005, decay: 0.04 }); },
-  launch(k, to, t, e, g) { if (e.what === 'cork') { k.tone(to, t, { f: 380, end: 760, gain: 0.8 * g, attack: 0.001, decay: 0.05 }); k.hiss(to, t, { f: 1500, q: 0.8, gain: 0.8 * g, attack: 0.001, decay: 0.03 }); return k.hiss(to, t + 0.05, { type: 'highpass', f: 5200, gain: 0.2 * g, attack: 0.05, decay: 0.9 }); } if (e.what === 'rocket') { k.whoosh(to, t, 0.9 * g, 700, 3600, 0.6); return k.tone(to, t, { f: 900, end: 2700, gain: 0.12 * g, attack: 0.1, decay: 0.7 }); } if (e.what === 'confetti') { k.boom(to, t, 0.3 * g); for (let i = 0; i < 12; i++) k.hit(to, t + 0.2 + any(0, 1.1), 'paper', 0.25 * g, 0.1); return; } k.hit(to, t, 'steel', 0.8 * g, 60); k.steam(to, t, 1.3 * g, 1.5, 2600); k.hiss(to, t, { type: 'lowpass', f: 420, end: 900, gain: g, attack: 0.05, decay: 1.2 }); },
-  explosion: (k, to, t, e, g) => k.boom(to, t, g), thunderclap: (k, to, t, e, g) => { k.boom(to, t, 1.15 * g); for (let i = 0; i < 7; i++) k.hiss(to, t + 0.1 + i * 0.22 + any(0, 0.1), { type: 'lowpass', f: any(160, 420), gain: 0.8 * g / (1 + i * 0.35), attack: 0.03, decay: 0.7 }); }, eruption: (k, to, t, e, g) => { k.flare(to, t, 1.4 * g); k.steam(to, t, 1.1 * g, 1.3, 3000); k.crackle(to, t, 16, 0.9, g); }, pressure_burst: (k, to, t, e, g) => { k.hit(to, t, 'steel', g, 200); k.steam(to, t, 1.4 * g, 1.6, 2400); }, guard_fires: (k, to, t, e, g) => {
-    k.sample(to, t, 'pistol', 0.78 * g, { rate: any(0.92, 1.04) });
-    k.sample(to, t + 0.003, 'valley', 0.48 * g, { rate: 1.16, seconds: 0.48 });
+  shot(k, to, t, e, g) {
+    if (e.who) return k.hit(to, t, 'flesh', g, 9);
+    if (!e.thing) return (WALL[markOf(e.surface)] ?? WALL.plaster)(k, to, t, g);
+    // The shatter event carries the full break. Only play the first chip.
+    if (brittle(part(e))) return k.sample(to, t, 'shard', 0.24 * g, { seconds: 0.09, rate: 1.4 });
+    contact(k, to, t, e, g);
   },
-  spark: (k, to, t, e, g) => wires(k, to, t, 0.8 * g, 0.14), short: (k, to, t, e, g) => { wires(k, to, t, 1.1 * g, 0.5); k.hiss(to, t, { f: 1500, q: 0.4, gain: 0.9 * g, attack: 0.0005, decay: 0.05 }); }, live_end: (k, to, t, e, g) => wires(k, to, t, 0.7 * g, 0.6), live_puddle: (k, to, t, e, g) => { wires(k, to, t, 0.9 * g, 0.7); k.drops(to, t, 8, 0.7, 0.8 * g, 260, 900); }, live_bath: (k, to, t, e, g) => { wires(k, to, t, 0.9 * g, 0.9); k.drops(to, t, 14, 0.9, g, 180, 620); }, charged: (k, to, t, e, g) => k.tone(to, t, { f: 100, gain: 0.3 * g, attack: 0.1, decay: 0.8, type: 'square' }), fuses_bridged: (k, to, t, e, g) => { click(k, to, t, 1.2 * g); wires(k, to, t + 0.04, g, 0.3); }, fuse_trips: (k, to, t, e, g) => { k.hit(to, t, 'plastic', 1.4 * g, 8); k.hit(to, t + 0.02, 'steel', 0.3 * g, 6); k.spin(to, t, 0.6 * g, 100, 34, 0.7); },
-  dark: (k, to, t, e, g) => { if (e.cause?.kind === 'shatter' || e.cause?.cause?.kind === 'shatter') return; if (e.room) { k.hit(to, t, 'steel', 0.6 * g, 90); return k.spin(to, t, 0.9 * g, 100, 24, 1.1); } k.spin(to, t, 1.5 * g, 100, 18, 2.2); for (const d of [0, 0.11, 0.3]) k.hit(to, t + d, 'plastic', 0.8 * g, 3); }, lights_on: (k, to, t, e, g) => { if (e.room) { k.hit(to, t, 'steel', 0.6 * g, 90); return k.spin(to, t, 0.6 * g, 50, 100, 0.8); } for (const d of [0, 0.16, 0.24, 0.41]) k.hit(to, t + d, 'plastic', 0.8 * g, 3); k.spin(to, t + 0.05, 1.1 * g, 26, 100, 1.7); }, switched_on: (k, to, t, e, g) => { const s = START[e.thing?.type]; if (s) return s(k, to, t, g); click(k, to, t, g); if (!electronic(e.thing)) k.spin(to, t + 0.05, 0.8 * g, 34, 96, 1); }, switched_off: (k, to, t, e, g) => { click(k, to, t, g); if (!electronic(e.thing)) k.spin(to, t + 0.03, 0.6 * g, 96, 26, 0.9); }, runaway: (k, to, t, e, g) => k.spin(to, t, g, 48, 150, 1.6), speed_up: (k, to, t, e, g) => k.spin(to, t, 1.1 * g, 60, e.thing?.def.drives ? 190 : 230, 1.5), turned: (k, to, t, e, g) => k.creak(to, t, 0.6 * g, 380, 5),
-  alarm: (k, to, t, e, g) => k.hit(to, t, 'glass', 0.5 * g, 0.4), hits_the_top: (k, to, t, e, g) => { k.hit(to, t, 'steel', 1.1 * g, 700); k.thud(to, t, 1.2 * g, 700); k.creak(to, t + 0.3, 0.6 * g, 130, 9); }, whistle: (k, to, t, e, g) => { k.tone(to, t, { f: 1500, end: 2350, gain: 0.3 * g, attack: 0.03, decay: 0.3 }); k.tone(to, t + 0.33, { f: 2350, end: 1280, gain: 0.3 * g, attack: 0.03, decay: 0.42 }); }, gust: (k, to, t, e, g) => { k.whoosh(to, t, 1.1 * g, 300, 1000, 0.6); k.hiss(to, t + 0.05, { type: 'lowpass', f: 260, gain: g, attack: 0.08, decay: 0.4 }); }, strung: (k, to, t, e, g) => k.pluck(to, t, 330, 0.7 * g, 0.6), dragged: (k, to, t, e, g) => k.scrape(to, t, main(e.thing), g, 1.3), paged: (k, to, t, e, g) => { k.bell(to, t, hz(76), 0.6 * g, 1.3); k.bell(to, t + 0.38, hz(72), 0.6 * g, 1.6); }, seasoned: (k, to, t, e, g) => { for (let i = 0; i < 10; i++) k.hiss(to, t + i * 0.022, { type: 'highpass', f: 6000, gain: 0.2 * g, attack: 0.001, decay: 0.02 }); },
-  gadget: (k, to, t, e, g) => (e.special && e.gadget === 'match' ? click : LANDS[e.gadget])?.(k, to, t, g), shell_lit: (k, to, t, e, g) => LANDS.match(k, to, t, g),
-  hurt: (k, to, t, e, g) => { k.hit(to, t, 'flesh', 0.7 * g); person.yelp(k, to, t + 0.04, e, 1.1 * g); }, flees: (k, to, t, e, g) => person.scream(k, to, t + any(0, 0.25), e, g), startled: (k, to, t, e, g) => person.gasp(k, to, t + any(0, 0.18), e, g), noticed: (k, to, t, e, g) => { person.gasp(k, to, t, e, g); k.voice(to, t + 0.24, { pitch: pitch(e.who) * 1.5, path: [0.85, 1.25], len: 0.2, vowel: 'e', g: 0.3 * g }); }, escapes: (k, to, t, e, g) => { person.yelp(k, to, t, e, g); for (let i = 0; i < 6; i++) k.thud(to, t + 0.25 + i * 0.17, 0.3 * g, 60); }, away: (k, to, t, e, g) => { for (const d of [0, 0.35]) k.bell(to, t + d, 880, 0.3 * g, 0.9); k.creak(to, t + 0.5, 0.4 * g, 90, 6); }, body_found: (k, to, t, e, g) => { person.gasp(k, to, t, e, g); person.scream(k, to, t + 0.32, e, 1.2 * g); }, argument: (k, to, t, e, g) => person.row(k, to, t, e, g), swings_into: swingsInto, raises, takes_weapon: takesWeapon, stabs, clubs, drops_weapon: (k, to, t, e, g) => { const slip = SLIPS[e.thing?.type]; if (slip && e.cause?.kind !== 'shot') slip(k, to, t, g); else k.hit(to, t, 'fabric', 1.4 * g, 0.6); },
-  shove: (k, to, t, e, g) => { k.hit(to, t, 'fabric', g); person.oof(k, to, t + 0.05, { who: e.with }, g); }, slipped: (k, to, t, e, g) => { k.hiss(to, t, { f: 1900, end: 3100, q: 8, gain: 1.1 * g, attack: 0.02, decay: 0.13 }); person.oof(k, to, t + 0.12, e, 0.7 * g); k.thud(to, t + 0.34, 0.8 * g); }, trips: (k, to, t, e, g) => { k.hit(to, t, 'leather', 0.6 * g); person.oof(k, to, t + 0.1, e, 0.7 * g); k.thud(to, t + 0.36, 0.8 * g); }, tumbles: (k, to, t, e, g) => { person.yelp(k, to, t, e, 0.8 * g); for (let i = 0; i < 6; i++) { const at = t + 0.12 + i * 0.2 + any(0, 0.05); k.thud(to, at, any(0.5, 0.9) * g, 60); k.hit(to, at, 'wood', 0.3 * g, 80); } person.oof(k, to, t + 1.35, e, 0.8 * g); }, blown_over: (k, to, t, e, g) => { person.oof(k, to, t + 0.1, e, 0.8 * g); k.thud(to, t + 0.42, 0.8 * g); }, thrown: (k, to, t, e, g) => { if (e.thing?.type === 'treadmill') return flungOff(k, to, t, e, g); person.yelp(k, to, t, e, g); k.thud(to, t + 0.45, g); }, near_miss: (k, to, t, e, g) => person.gasp(k, to, t, e, 1.2 * g), burnt_hand: (k, to, t, e, g) => { k.steam(to, t, 0.4 * g, 0.25, 5000); person.yelp(k, to, t + 0.06, e, g); },
-  dropped: (k, to, t, e, g) => { if (e.thing) { k.hit(to, t + 0.44, main(e.thing), 0.8 * g, mass(e)); k.thud(to, t + 0.44, 0.35 * g, mass(e)); } else (SLIPS[e.what] ?? SLIPS.load)(k, to, t, g); },
-  dazzled: (k, to, t, e, g) => { k.breath(to, t, 0.3 * g, true, 0.14); k.voice(to, t + 0.1, { pitch: pitch(e.who) * 1.6, path: [1, 1.25, 1.02], len: 0.19, vowel: 'o', g: 0.3 * g, attack: 0.02 }); },
-  hat_off: (k, to, t, e, g) => { k.hiss(to, t, { f: 640, end: 300, q: 0.7, gain: 1.1 * g, attack: 0.008, decay: 0.1 }); k.whoosh(to, t + 0.06, 0.25 * g, 500, 1100, 0.3); k.hit(to, t + 0.55, 'fabric', 0.5 * g, 0.2); }, hem_torn: (k, to, t, e, g) => { for (let i = 0; i < 5; i++) k.hiss(to, t + i * 0.026, { f: 2400 + i * 260, q: 1.8, gain: 0.8 * g, attack: 0.004, decay: 0.03 }); k.hit(to, t + 0.15, 'fabric', 0.4 * g, 0.3); },
-  dunked: (k, to, t, e, g) => {
-    const body = e.who && !e.thing; if (body && e.into?.type === 'frozen_lake') return; if (e.cause?.kind === 'falls_into') t += 0.16; const kg = body ? 75 : mass(e), size = Math.min(3, 0.4 + kg / 20); if (!e.fluid) { k.hit(to, t, shell(e.into), g, 40 + kg); k.hit(to, t + 0.012, main(e.thing), 0.5 * g, kg); k.thud(to, t, 0.3 * g, 40 + kg); return; }
-    if (e.fluid === 'oil' && (e.into?.fluidTemp ?? 180) > 100) { k.hiss(to, t, { type: 'highpass', f: 2400, end: 3600, gain: 0.9 * g, attack: 0.02, decay: 0.5 + 0.4 * size }); k.crackle(to, t + 0.03, Math.round(18 + 10 * size), 0.9 + 0.3 * size, 0.8 * g); k.drops(to, t, 3, 0.2, 0.7 * g, 160, 340); return; }
-    if (runny(e.fluid)) { k.tone(to, t, { f: 175, end: 68, gain: 0.7 * g, attack: 0.012, decay: 0.16 }); k.splash(to, t + 0.03, 0.8 * g, true, size); k.tone(to, t + 0.42, { f: 110, end: 190, gain: 0.35 * g, attack: 0.02, decay: 0.1 }); return; }
-    k.splash(to, t, (0.65 + 0.15 * size) * g, false, size); if (kg > 8) k.thud(to, t, 0.3 * size * g, kg);
+  ping(k, to, t, e, g) { if (e.cause?.kind !== 'shot') contact(k, to, t, e, g * 0.69); },
+  ricochet(k, to, t, e, g) { k.sample(to, t, 'ricochet', 0.63 * g, { rate: any(0.88, 1.13) }); },
+  tear(k, to, t, e, g) { k.sample(to, t, 'canvas', 0.31 * g, { seconds: 0.46, rate: 1.21 }); },
+  snap(k, to, t, e, g) {
+    if (['rope', 'wire'].includes(part(e))) return NOISE.twang(k, to, t, 0.91 * g);
+    breaks(k, to, t, e, 0.82 * g);
   },
-  lured: (k, to, t, e, g) => LURED[e.mood](k, to, t + 0.2, e, g), alarmed,
-  comes_off: (k, to, t, e, g) => {
-    if (e.burst) { k.hiss(to, t, { type: 'highpass', f: 5200, gain: 0.5 * g, attack: 0.0005, decay: 0.035 }); k.tone(to, t, { f: any(3400, 4200), end: 2700, gain: 0.35 * g, attack: 0.001, decay: 0.05 }); for (let i = 0; i < 4; i++) k.tone(to, t + any(0.03, 0.2), { f: any(5200, 8600), gain: any(0.07, 0.13) * g, attack: 0.001, decay: any(0.05, 0.12) }); return; }
-    for (let i = 0; i < 3; i++) k.hiss(to, t + i * 0.08, { f: any(3000, 4600), q: 0.6, gain: (0.42 - i * 0.1) * g, attack: 0.03, decay: 0.17 }); for (let i = 0; i < Math.min(12, 1 + 2 * (e.n ?? 1)); i++) k.tone(to, t + any(0.05, 0.45), { f: any(2700, 4400), gain: any(0.08, 0.16) * g, attack: 0.001, decay: 0.035 });
+  fizzled(k, to, t, e, g) { play(k, to, t, g, ['tap', 0.27], ['hiss', 0.22, 0.05, { seconds: 0.33, bend: 0.59 }]); },
+  held, missed_by: missedBy,
+  weaken(k, to, t, e, g) { k.sample(to, t, 'creak', 0.24 * g, { rate: 1.13, seconds: 0.4 }); },
+  askew(k, to, t, e, g) { k.scrape(to, t, part(e), 0.28 * g, 0.31); },
+  gives_way(k, to, t, e, g) {
+    k.sample(to, t, 'creak', 0.4 * g, { seconds: 0.24, bend: 1.24 });
+    breaks(k, to, t + 0.15, e, g);
+    if (e.who) person.yelp(k, to, t + 0.19, e, g);
   },
-  coat_burns: (k, to, t, e, g) => { k.hiss(to, t, { f: 280, end: 1150, q: 0.8, gain: 1.2 * g, attack: 0.14, decay: 0.32 }); k.flare(to, t + 0.12, 0.7 * g); k.crackle(to, t + 0.35, 20, 1.9, 0.7 * g); person.yelp(k, to, t + 0.3, e, 0.8 * g); }, doused: (k, to, t, e, g) => { k.hiss(to, t, { type: 'highpass', f: 2600, end: 5200, gain: 0.7 * g, attack: 0.01, decay: 0.42 }); k.hiss(to, t + 0.05, { f: 800, end: 300, q: 0.6, gain: 0.5 * g, attack: 0.03, decay: 0.3 }); },
-  trails: (k, to, t, e, g) => { for (let i = 0; i < 6; i++) k.crackle(to, t + i * 0.42, 4, 0.4, 0.95 * g * 0.72 ** i); k.scrape(to, t + 0.1, 'brass', 0.3 * g, 0.5); for (let i = 0; i < 5; i++) k.hit(to, t + 0.15 + i * 0.3, 'brass', 0.3 * g * 0.7 ** i, 0.05); }, draws: (k, to, t, e, g) => { k.hit(to, t, 'fabric', 0.8 * g, 4); k.hit(to, t + 0.14, 'iron', 0.7 * g, 1.2); k.hit(to, t + 0.24, 'iron', 1.1 * g, 0.7); }, hooked: (k, to, t, e, g) => { k.hiss(to, t, { type: 'highpass', f: 3000, gain: 0.4 * g, attack: 0.05, decay: 0.05 }); k.pluck(to, t + 0.08, 235, 1.1 * g, 0.35); k.pluck(to, t + 0.085, 352, 0.4 * g, 0.2); k.hit(to, t + 0.2, 'fabric', 1.3 * g, 12); k.hiss(to, t + 0.22, { f: 900, end: 420, q: 0.7, gain: 0.6 * g, attack: 0.05, decay: 0.3 }); },
-  pulled_off: (k, to, t, e, g) => { const load = Math.min(6, e.load ?? 0); k.hiss(to, t, { f: 700, end: 2600, q: 0.8, gain: 1.1 * g, attack: 0.11, decay: 0.05 }); k.hiss(to, t + 0.15, { type: 'highpass', f: 1500, gain: 0.8 * g, attack: 0.002, decay: 0.05 }); k.hit(to, t + 0.17, 'fabric', 0.9 * g, 3); for (let i = 0; i < load; i++) k.hit(to, t + 0.03 + i * 0.03, i % 2 ? 'steel' : 'ceramic', 0.12 * g, 0.2); },
-  shouts: (k, to, t, e, g) => { k.voice(to, t, { pitch: pitch(e.who) * 1.3, path: [1, 1.12, 1.06], len: 0.2, vowel: 'a', g: 0.7 * g, attack: 0.02, air: 0.15 }); k.voice(to, t + 0.27, { pitch: pitch(e.who) * 1.62, path: [1, 1.04, 0.8], len: 0.46, vowel: 'o', g: 0.8 * g, attack: 0.03, air: 0.15 }); }, tells: (k, to, t, e, g) => { let at = t; for (const [f, len] of [[0.96, 0.11], [1.06, 0.09], [0.92, 0.16], [0.84, 0.22]]) { k.voice(to, at, { pitch: pitch(e.who) * f, path: [1, 0.97, 0.9], len, vowel: pick(['e', 'a', 'i']), g: 0.26 * g, attack: 0.02, air: 0.35 }); at += len + any(0.02, 0.07); } },
-  wary: (k, to, t, e, g) => { let at = t; for (const [f, len] of [[1.08, 0.15], [1.02, 0.12], [1.12, 0.2], [0.95, 0.13], [0.86, 0.26]]) { k.voice(to, at, { pitch: pitch(e.who) * f, path: [1, 1.05, 0.92], len, vowel: pick(['u', 'o', 'e']), g: 0.3 * g, attack: 0.03, air: 0.2 }); at += len + any(0.03, 0.12); } }, snowed: (k, to, t, e, g) => { for (let i = 0; i < 6; i++) k.hit(to, t + i * 0.17 + any(0, 0.06), 'snow', any(0.6, 1) * g, 2); k.hiss(to, t, { f: 620, end: 330, q: 0.5, gain: 0.6 * g, attack: 0.25, decay: 0.9 }); k.drops(to, t + 0.3, 5, 0.9, 0.35 * g, 260, 520); }, heel_snaps: (k, to, t, e, g) => { k.hit(to, t, 'wood', 0.9 * g, 0.4); person.yelp(k, to, t + 0.08, e, 0.6 * g); }, allergic: (k, to, t, e, g) => person.cough(k, to, t, e, g), smells_gas: (k, to, t, e, g) => { k.breath(to, t, 0.4 * g, true, 0.2); person.cough(k, to, t + 0.3, e, 0.7 * g); }, food_poisoning: (k, to, t, e, g) => { person.groan(k, to, t, e, g); k.drops(to, t + 0.2, 6, 0.5, 0.8 * g, 90, 190); }, sneeze: (k, to, t, e, g) => { k.breath(to, t, 0.6 * g, true, 0.4); k.hiss(to, t + 0.46, { f: 2900, end: 1500, q: 0.6, gain: 1.2 * g, attack: 0.008, decay: 0.2 }); k.voice(to, t + 0.45, { pitch: pitch(e.who) * 1.7, path: [1.3, 0.8], len: 0.22, vowel: 'u', g: 0.45 * g, attack: 0.01 }); }, dozes_off: (k, to, t, e, g) => k.breath(to, t, 0.5 * g, false, 1),
-  trapped: (k, to, t, e, g) => { if (iced(e)) return iceGrips(k, to, t, e, g); k.hit(to, t, main(e.thing), 0.8 * g, 40); k.hit(to, t + 0.1, shaft(e.thing, 'latch') ?? 'steel', 0.5 * g, 1); }, banging: (k, to, t, e, g) => { if (iced(e)) return iceKnocks(k, to, t, e, g); for (const d of [0, 0.21, 0.4, 0.74]) { k.hit(to, t + d, main(e.thing), any(0.5, 0.8) * g, 60); k.thud(to, t + d, 0.45 * g, 60); } }, freed: (k, to, t, e, g) => { if (iced(e)) return iceFrees(k, to, t, e, g); k.hit(to, t, 'steel', 0.5 * g, 2); k.creak(to, t + 0.06, 0.4 * g, 200, 6); }, falls_out: fallsOut, tumbles_in: (k, to, t, e, g) => { person.yelp(k, to, t, e, 0.8 * g); for (let i = 0; i < 6; i++) k.hit(to, t + 0.15 + i * 0.13, 'steel', 0.55 * g * (1 - i * 0.12), 90); }, bolts: (k, to, t, e, g) => (e.thing?.def.animals ? ANIMAL[e.thing?.def.animals](k, to, t, g) : k.spin(to, t, 1.3 * g, 55, 210, 1.6)), animal_loose: (k, to, t, e, g) => ANIMAL[e.animal]?.(k, to, t, g), spooked: (k, to, t, e, g) => FRIGHT[e.animal](k, to, t, g), strains: (k, to, t, e, g) => { FRIGHT[e.animal](k, to, t, g); if (e.animal === 'dog') for (const d of [0.25, 0.7]) { k.hit(to, t + d, 'leather', 0.8 * g, 3); for (let i = 0; i < 4; i++) k.hit(to, t + d + i * 0.035, 'steel', 0.15 * g, 0.2); } else { k.scrape(to, t + 0.5, 'wood', 0.9 * g, 1.1); NOISE.jingle(k, to, t + 0.4, 0.7 * g); } }, frosted: (k, to, t, e, g) => { if (iced(e)) return iceCloses(k, to, t, g); k.steam(to, t, 1.3 * g, 0.55, 5400); k.iceCrack(to, t + 0.04, 0.3 * g, 0); if (e.who) person.yelp(k, to, t + 0.12, e, g); }, gasps: (k, to, t, e, g) => { for (const [d, inward] of [[0, true], [0.42, false], [0.86, true]]) k.breath(to, t + d, g, inward, 0.3); k.voice(to, t + 0.9, { pitch: pitch(e.who) * 1.5, path: [0.95, 1.15], len: 0.22, vowel: 'u', g: 0.12 * g, air: 0.5 }); }, faints: (k, to, t, e, g) => { k.breath(to, t, 0.7 * g, false, 0.4); k.hit(to, t + 0.32, 'fabric', 0.6 * g, 20); k.thud(to, t + 0.5, 0.55 * g, 60); k.hit(to, t + 0.66, 'fabric', 0.4 * g, 20); }, pane_breaks: paneBreaks,
-  draught: (k, to, t, e, g) => { k.hiss(to, t + 0.6, { f: 520, end: 240, q: 0.8, gain: 0.9 * g, attack: 0.5, decay: 1.2 }); k.hiss(to, t + 0.8, { f: 780, end: 560, q: 9, gain: 0.35 * g, attack: 0.5, decay: 0.9 }); }, tipped_out: (k, to, t, e, g) => { k.creak(to, t, 0.6 * g, 210, 4); k.hit(to, t + 0.24, main(e.thing), 0.9 * g, mass(e)); person.oof(k, to, t + 0.28, e, 0.9 * g); k.thud(to, t + 0.3, 0.7 * g, 75); }, covered: (k, to, t, e, g) => {
-    k.hiss(to, t, { f: 420, end: 190, q: 0.6, gain: 1.1 * g, attack: 0.05, decay: 0.2 }); k.thud(to, t + 0.1, 0.9 * g, 40); k.hit(to, t + 0.1, 'fabric', 1.2 * g, 30); k.hit(to, t + 0.34, 'fabric', 0.6 * g, 14);
-    const cloth = k.under(to, 520), p = pitch(e.who); for (const [d, words] of [[0.8, 2], [1.9, 4], [3.3, 3], [4.7, 2]]) { let at = t + d + any(0, 0.15); k.hiss(to, at - 0.2, { f: 700, end: 480, q: 0.7, gain: 0.3 * g, attack: 0.09, decay: 0.22 }); for (let i = 0; i < words; i++) { const len = any(0.13, 0.22) + (i === words - 1 ? 0.12 : 0); k.voice(cloth, at, { pitch: p * any(1.05, 1.25), path: i === words - 1 ? [1.12, 0.95, 0.78] : [0.95, 1.08, 0.92], len, vowel: ['u', 'o', 'e', 'o'][i], g: 0.75 * g, rough: 0.25, attack: 0.03, air: 0 }); at += len + any(0.03, 0.08); } }
-  }, drips: (k, to, t, e, g) => k.drops(to, t, 2, 0.5, g, 700, 1300), called: (k, to, t, e, g) => k.voice(to, t + 0.75, { pitch: 340, path: [0.9, 1.35, 0.75], len: 0.14, vowel: 'a', g: 0.8 * g, rough: 0.4, attack: 0.012, air: 0.3 }), chases: (k, to, t, e, g) => { for (const d of [0, 0.42]) k.voice(to, t + d, { pitch: pitch(e.who) * 1.9, path: [0.9, 1.25, 0.95], len: 0.26, vowel: 'e', g: 0.5 * g, attack: 0.02, air: 0.2 }); },
-  death: (k, to, t, e, g) => { const kind = DIES[e.how]; if (kind) kind(k, to, t, e, g); else { if (!e.how.startsWith('shot')) person.groan(k, to, t, e, 0.7 * g); k.thud(to, t + (e.how.startsWith('shot') ? 0.35 : 0.8), 0.8 * g); } (e.witnesses ?? []).slice(0, 3).forEach((who, i) => person.gasp(k, to, t + 0.55 + i * 0.1, { who }, 0.8 * g)); },
-  letter: (k, to, t, e, g) => { k.rip(to, t, 0.35 * g, 0.2); for (const d of [0.45, 0.8]) k.hiss(to, t + d, { f: 2400, end: 4800, q: 0.7, gain: 0.4 * g, attack: 0.05, decay: 0.12 }); }, thin_ice: (k, to, t, e, g) => { k.iceCrack(to, t, 0.5 * g, 2); k.tone(to, t + 0.1, { f: 190, end: 82, gain: 0.5 * g, attack: 0.08, decay: 1.1 }); },
-  surfaces: (k, to, t, e, g) => { k.splash(to, t, 0.5 * g, false, 1.2); k.drops(to, t + 0.15, 12, 1.4, 0.8 * g, 140, 480); k.hit(to, t + 0.3, 'ice', 0.25 * g, 3); },
-  falls_into: (k, to, t, e, g) => { k.thud(to, t, 0.8 * g); if (e.thing?.lit) { for (const d of [0.02, 0.11, 0.24]) k.hit(to, t + d, 'wood', any(0.4, 0.7) * g, 4); k.crackle(to, t + 0.05, 20, 0.7, 1.1 * g); } else if (e.thing) k.hit(to, t, shell(e.thing), 0.7 * g, 60); }, lands_on: (k, to, t, e, g) => { k.thud(to, t, 0.8 * g); k.shatter(to, t + 0.01, 'glass', 0.4, 0.6 * g); for (let i = 0; i < 6; i++) k.hit(to, t + 0.08 + Math.random() * 0.5, 'glass', any(0.15, 0.35) * g, 0.1); },
-  avalanche: (k, to, t, e, g) => { k.iceCrack(to, t, 0.8 * g, 3); k.tone(to, t + 0.12, { f: 62, end: 34, gain: 0.55 * g, attack: 0.5, decay: 2 }); k.hiss(to, t + 0.12, { type: 'lowpass', f: 300, end: 900, gain: 1.5 * g, attack: 0.9, decay: 2.4 }); k.hiss(to, t + 0.2, { f: 420, end: 700, q: 0.7, gain: 1.2 * g, attack: 1, decay: 2 }); for (let i = 0; i < 9; i++) k.hit(to, t + any(0.5, 2.4), 'snow', any(0.4, 0.9) * g, any(60, 400)); }, billows: (k, to, t, e, g) => { k.whoosh(to, t, 0.7 * g, 320, 900, 0.5); for (const d of [0.22, 0.5, 0.86]) k.hit(to, t + d, 'fabric', any(0.5, 0.8) * g, 3); }, folds_up: (k, to, t, e, g) => { k.creak(to, t, 0.7 * g, 150, 6); for (const [d, f] of [[0.02, 98], [0.1, 131], [0.18, 165]]) k.pluck(to, t + d, f, 0.8 * g, 0.7); k.hit(to, t + 0.32, 'wood', g, 90); k.thud(to, t + 0.32, 0.8 * g, 95); },
-  sent: (k, to, t, e, g) => { k.hit(to, t, 'steel', 0.5 * g, 3); k.spin(to, t + 0.05, 0.6 * g, 48, 90, 1.4); k.creak(to, t + 0.15, 0.3 * g, 240, 8); }, comes_back: comesBack, arrives: (k, to, t, e, g) => { k.hit(to, t, 'wood', 0.7 * g, 40); k.thud(to, t, 0.4 * g, 40); k.hit(to, t + 0.14, 'steel', 0.35 * g, 2); }, gropes: (k, to, t, e, g) => { for (const d of [0, 0.36, 0.66]) { k.hit(to, t + d, 'leather', any(0.35, 0.5) * g, 2); k.hiss(to, t + d + 0.03, { f: any(1700, 2300), end: 1200, q: 0.8, gain: 0.55 * g, attack: 0.07, decay: 0.16 }); } k.hit(to, t + 0.95, 'wood', 0.4 * g, 6); }, finds_out: (k, to, t, e, g) => { for (const d of [0, 0.16]) k.hiss(to, t + d, { f: 2600, end: 5000, q: 0.7, gain: 0.4 * g, attack: 0.04, decay: 0.1 }); const p = pitch(e.who); k.voice(to, t + 0.5, { pitch: p * 1.35, path: [1, 1.05], len: 0.1, vowel: 'a', g: 0.5 * g, attack: 0.02 }); k.voice(to, t + 0.68, { pitch: p * 1.7, path: [0.95, 1.15, 0.8], len: 0.34, vowel: 'a', g: 0.55 * g, attack: 0.03 }); },
-  uses: (k, to, t, e, g) => VERBS[e.verb]?.(k, to, t, g, e), repaired: (k, to, t, e, g) => VERBS.repair(k, to, t, g), cleaned: (k, to, t, e, g) => VERBS.clean(k, to, t, g),
+  fall(k, to, t, e, g) { k.sample(to, t, 'whoosh', 0.36 * g, { attack: 0.09, rate: 0.76, bend: 1.34 }); },
+  swing(k, to, t, e, g) {
+    const line = shaft(e.thing, 'support') === 'rope' ? 'creak' : 'chain';
+    play(k, to, t, g, [line, 0.44], ['whoosh', 0.32, 0.095, { rate: 0.68 }]);
+  },
+  slide(k, to, t, e, g) {
+    if (!e.thing) return avalanche(k, to, t, g);
+    if (part(e) === 'snow') return k.sample(to, t, 'skate', 0.37 * g, { rate: 0.7, seconds: 1.42 });
+    k.scrape(to, t, main(e.thing), 0.91 * g, 0.79);
+  },
+  topple(k, to, t, e, g) {
+    play(k, to, t, g, ['creak', 0.38, 0, { bend: 0.78, rate: mass(e) > 50 ? 0.74 : 1.04 }], ['whoosh', 0.19, 0.21]);
+  },
+  crash, pane_breaks: paneBreaks,
+  rattle(k, to, t, e, g) {
+    k.hit(to, t, part(e), g * 0.48, mass(e), 0.64);
+    k.hit(to, t + any(0.07, 0.12), second(e.thing) ?? main(e.thing), g * 0.29, 1.4);
+  },
+  thud(k, to, t, e, g) { k.thud(to, t, g * 0.78, e.thing ? mass(e) : 75); },
+  shatter(k, to, t, e, g) { k.shatter(to, t, part(e), Math.min(2.2, 0.35 + Math.sqrt(mass(e)) * 0.1), g); },
+  burst_open(k, to, t, e, g) {
+    breaks(k, to, t, e, g);
+    const contents = e.thing?.def.holds;
+    if (contents) pours(k, to, t + 0.042, contents.fluid, g * 0.75);
+  },
+  spill(k, to, t, e, g) {
+    const overflow = e.cause?.kind === 'dunked';
+    pours(k, to, t + (overflow ? 0.32 : 0), e.fluid, g * (overflow ? 0.29 : 0.73), Math.min(2, Math.sqrt((e.puddle?.litres ?? 3) / 8) + 0.25));
+  },
+  cloud(k, to, t, e, g) { pours(k, to, t, e.fluid, g * 0.57, 0.8); },
+  leak(k, to, t, e, g) {
+    if (gone[e.fluid]) k.steam(to, t, g * 0.74, 0.83, gone[e.fluid]);
+    else pours(k, to, t, e.fluid, 0.43 * g, 0.44);
+  },
+  soaked(k, to, t, e, g) { play(k, to, t, g, ['cloth', 0.21], ['drop', 0.31, 0.083, { rate: 0.79 }]); },
+  boiling(k, to, t, e, g) { k.sample(to, t, 'bubble', 0.46 * g, { attack: 0.11, seconds: 1.55, bend: 1.28 }); },
+  melting(k, to, t, e, g) { k.drops(to, t, 3, 1.26, g * 0.5); },
+  melted(k, to, t, e, g) { k.splash(to, t, 0.48 * g, true, 0.32); },
+  froze(k, to, t, e, g) { k.sample(to, t, 'ice', 0.56 * g, { rate: 1.19, bend: 0.64 }); },
+  thawed(k, to, t, e, g) { play(k, to, t, g, ['ice', 0.38], ['drip', 0.36, 0.28, { seconds: 1.83 }]); },
+  cooled(k, to, t, e, g) { k.sample(to, t, 'sizzle', 0.19 * g, { seconds: 0.88, bend: 0.72 }); },
+  opened(k, to, t, e, g) {
+    if (e.thing?.def.animals || e.cause?.kind === 'shatter') return;
+    k.hit(to, t, main(e.thing), 0.38 * g, 1.2);
+    k.sample(to, t + 0.024, 'creak', 0.34 * g, { rate: any(0.8, 1.15), seconds: 0.73 });
+  },
+  stuck(k, to, t, e, g) { play(k, to, t, g, ['ratchet', 0.4, 0, { seconds: 0.26 }], ['knock', 0.35, 0.19]); },
+  knocked_off(k, to, t, e, g) {
+    k.hit(to, t, part(e), 0.61 * g, 1.7);
+    k.hit(to, t + any(0.28, 0.48), part(e), 0.37 * g, 0.86, 0.74);
+  },
+  blade_flies(k, to, t, e, g) { play(k, to, t, g, ['steel', 0.54], ['whoosh', 0.76, 0.033, { bend: 0.63 }]); },
+  grip_lost(k, to, t, e, g) { play(k, to, t, g, ['cloth', 0.39], ['scrape', 0.23, 0.026]); },
+  brake_gone(k, to, t, e, g) { play(k, to, t, g, ['ratchet', 0.5, 0, { bend: 1.45 }], ['skid', 0.3, 0.19, { seconds: 0.6 }]); },
+  snagging(k, to, t, e, g) { play(k, to, t, g, ['motor', 0.48, 0, { seconds: 0.55, bend: 0.42 }], ['canvas', 0.31, 0.16]); },
+  scatter(k, to, t, e, g) { k.sample(to, t, 'scatter', 0.71 * g, { rate: any(0.88, 1.19) }); },
+  food_ruined(k, to, t, e, g) { k.splash(to, t, g * 0.42, true, 0.18); },
+  message_changed(k, to, t, e, g) { k.sample(to, t, part(e) === 'stone' ? 'scrape' : 'paper', g * 0.24, { seconds: 0.33 }); },
+  feedback_howl(k, to, t, e, g) { play(k, to, t, g, ['buzz', 0.35, 0, { seconds: 0.66 }], ['skid', 0.32, 0.05, { rate: 1.23, seconds: 0.74 }]); },
+  ice_cracks(k, to, t, e, g) { k.iceCrack(to, t, g, Math.min(4, 1.2 + (e.cracks ?? 1))); },
+  falls_through(k, to, t, e, g) { iceGives(k, to, t, g); },
+  ignite(k, to, t, e, g) { k.flare(to, t, 0.89 * g); },
+  embers(k, to, t, e, g) { k.crackle(to, t, 8, 0.73, g); },
+  fire_out(k, to, t, e, g) { play(k, to, t, g, ['sizzle', 0.38, 0, { seconds: 1.2 }], ['steam', 0.32, 0.03, { bend: 0.72 }]); },
+  flame_out(k, to, t, e, g) { k.sample(to, t, 'whoosh', g * 0.21, { seconds: 0.23, bend: 0.59 }); },
+  lit(k, to, t, e, g) { play(k, to, t, g, ['key', 0.22], ['flame', 0.26, 0.045, { seconds: 0.48 }]); },
+  burnt(k, to, t, e, g) { k.sample(to, t, 'fire', 0.32 * g, { offset: 0.54, seconds: 1.45 }); },
+  scorching(k, to, t, e, g) { k.sample(to, t, 'sizzle', 0.14 * g, { seconds: 1.17 }); },
+  flash(k, to, t, e, g) { k.sample(to, t, 'flame', 0.19 * g, { seconds: 0.36, rate: 1.51 }); },
+  fuse_lit(k, to, t, e, g) { play(k, to, t, g, ['zap', 0.28, 0, { seconds: 0.14 }], ['hiss', 0.39, 0.02, { bend: 1.16 }]); },
+  bang(k, to, t, e, g) { play(k, to, t, g, ['door', 0.61, 0, { rate: 1.2 }], ['valley', 0.3, 0.04, { seconds: 0.75 }]); },
+  launch(k, to, t, e, g) {
+    switch (e.what) {
+      case 'cork': return play(k, to, t, g, ['tap', 0.58, 0, { rate: 0.74 }], ['hiss', 0.36, 0.016, { seconds: 0.57 }]);
+      case 'rocket': return play(k, to, t, g, ['flame', 0.71], ['whoosh', 0.78, 0.09, { bend: 1.63 }]);
+      case 'confetti': return play(k, to, t, g, ['stamp', 0.67], ['paper', 0.5, 0.11, { rate: 0.66 }]);
+      default: return play(k, to, t, g, ['steel', 0.61], ['steam', 0.53, 0.02, { rate: 0.87 }]);
+    }
+  },
+  explosion(k, to, t, e, g) { k.boom(to, t, 0.98 * g); },
+  thunderclap(k, to, t, e, g) {
+    play(k, to, t, g, ['boom', 0.9, 0, { rate: 0.72 }], ['valley', 0.69, 0.092, { rate: 0.78 }], ['boom', 0.35, 0.48, { offset: 0.4, cutoff: 520 }]);
+  },
+  eruption(k, to, t, e, g) { k.boom(to, t, g * 0.69); k.steam(to, t + 0.08, g, 1.62, 2600); },
+  pressure_burst(k, to, t, e, g) { play(k, to, t, g, ['boom', 0.78, 0, { rate: 1.42 }], ['steel', 0.55], ['steam', 0.41, 0.06]); },
+  guard_fires(k, to, t, e, g) {
+    play(k, to, t, g, ['pistol', 0.78, 0, { rate: any(0.92, 1.04) }], ['valley', 0.48, 0.003, { rate: 1.16, seconds: 0.48 }]);
+  },
+  spark(k, to, t, e, g) { k.zap(to, t, g * 0.65, 0.13); },
+  short(k, to, t, e, g) { play(k, to, t, g, ['zap', 0.77], ['stamp', 0.39, 0.043]); },
+  live_end(k, to, t, e, g) { k.sample(to, t, 'buzz', g * 0.45, { seconds: 0.51, bend: 0.44 }); },
+  live_puddle(k, to, t, e, g) { play(k, to, t, g, ['zap', 0.48], ['sizzle', 0.36, 0.02, { seconds: 0.67 }]); },
+  live_bath(k, to, t, e, g) { k.zap(to, t, g, 0.73); k.splash(to, t + 0.071, g * 0.61); },
+  charged(k, to, t, e, g) { k.sample(to, t, 'buzz', 0.4 * g, { rate: 0.73, bend: 1.39, seconds: 0.51 }); },
+  fuses_bridged(k, to, t, e, g) { play(k, to, t, g, ['steel', 0.32], ['zap', 0.42, 0.086, { seconds: 0.16 }]); },
+  fuse_trips(k, to, t, e, g) { play(k, to, t, g, ['zap', 0.37, 0, { seconds: 0.09 }], ['close', 0.57, 0.025, { rate: 1.2 }]); },
+  dark(k, to, t, e, g) {
+    if (e.cause?.kind === 'shatter' || e.cause?.cause?.kind === 'shatter') return;
+    play(k, to, t, g, ['close', 0.49], ['buzz', 0.41, 0.03, { seconds: e.room ? 0.6 : 1.47, bend: 0.28 }]);
+  },
+  lights_on(k, to, t, e, g) { play(k, to, t, g, ['open', 0.41], ['buzz', 0.33, 0.06, { rate: 0.58, bend: 1.7, seconds: 0.68 }]); },
+  switched_on(k, to, t, e, g) {
+    if (e.thing?.type === 'telephone') return NOISE.ring(k, to, t, g);
+    switchPower(k, to, t, e, g, true);
+  },
+  switched_off(k, to, t, e, g) { switchPower(k, to, t, e, g, false); },
+  runaway(k, to, t, e, g) { k.sample(to, t, 'motor', g * 0.71, { rate: 0.8, bend: 1.7, seconds: 1.5 }); },
+  speed_up(k, to, t, e, g) { k.sample(to, t, 'ratchet', g * 0.42, { rate: 1.1, bend: 1.51 }); },
+  turned(k, to, t, e, g) { k.sample(to, t, 'creak', 0.36 * g, { rate: 1.4, seconds: 0.32 }); },
+  alarm(k, to, t, e, g) { k.sample(to, t, 'shard', 0.48 * g, { seconds: 0.19 }); },
+  hits_the_top(k, to, t, e, g) { play(k, to, t, g, ['thud', 0.8, 0, { rate: 0.67 }], ['chain', 0.56, 0.033], ['steel', 0.47, 0.051]); },
+  whistle(k, to, t, e, g) { k.sample(to, t, 'kettle', 0.57 * g, { rate: 1.25, seconds: 1.17 }); },
+  gust(k, to, t, e, g) { play(k, to, t, g, ['whoosh', 0.56], ['howl', 0.29, 0.05, { attack: 0.15, seconds: 1.25 }]); },
+  strung(k, to, t, e, g) { k.sample(to, t, 'cable', 0.54 * g, { rate: 1.19, bend: 1.12 }); },
+  dragged(k, to, t, e, g) { k.scrape(to, t, main(e.thing), g * 0.88, 1.03); k.sample(to, t, 'chain', 0.39 * g); },
+  paged(k, to, t, e, g) { NOISE.chime(k, to, t, 0.82 * g); },
+  seasoned(k, to, t, e, g) { k.sample(to, t, 'paper', 0.21 * g, { rate: 1.48, seconds: 0.33 }); },
+  gadget(k, to, t, e, g) {
+    if (e.gadget === 'match' && !e.special) k.flare(to, t, 0.68 * g);
+    else if (e.gadget === 'frost') k.iceCrack(to, t, 0.64 * g, 0.5);
+    else if (e.gadget === 'slick') k.splash(to, t, 0.48 * g, true);
+    else if (e.gadget === 'winch') k.sample(to, t, 'cable', g * 0.38);
+    else if (e.gadget === 'letter') k.sample(to, t, 'paper', g * 0.19);
+    else k.sample(to, t, 'tap', g * 0.13, { rate: 0.69 });
+  },
+  shell_lit(k, to, t, e, g) { k.flare(to, t, g * 0.74); k.sample(to, t, 'hiss', 0.22 * g); },
+
+  hurt(k, to, t, e, g) { k.thud(to, t, 0.53 * g, 25); person.yelp(k, to, t + 0.061, e, g); },
+  flees(k, to, t, e, g) { play(k, to, t, g, ['gasp', 0.32], ['steps', 0.58, 0.123, { rate: any(1, 1.18) }]); },
+  startled(k, to, t, e, g) { person.gasp(k, to, t + any(0.04, 0.11), e, g); },
+  noticed(k, to, t, e, g) { play(k, to, t, g, ['cloth', 0.25], ['inhale', 0.24, 0.106, { seconds: 0.4 }]); },
+  escapes(k, to, t, e, g) { play(k, to, t, g, ['steps', 0.56], ['door', 0.44, 1.73]); },
+  away(k, to, t, e, g) { play(k, to, t, g, ['bell', 0.36], ['door', 0.31, 0.66]); },
+  body_found(k, to, t, e, g) { person.gasp(k, to, t, e, g); person.scream(k, to, t + 0.49, e, g * 0.86); },
+  argument(k, to, t, e, g) { person.row(k, to, t, e, g); },
+  swings_into: swingsInto, raises, takes_weapon: takesWeapon, stabs, clubs,
+  drops_weapon(k, to, t, e, g) {
+    const slip = SLIPS[e.thing?.type];
+    if (slip && e.cause?.kind !== 'shot') return slip(k, to, t, g);
+    k.hit(to, t + 0.18, part(e), 0.51 * g, 1.4);
+  },
+  shove(k, to, t, e, g) { play(k, to, t, g, ['cloth', 0.58], ['grunt', 0.35, 0.083], ['step', 0.31, 0.25]); },
+  slipped(k, to, t, e, g) { play(k, to, t, g, ['skid', 0.32, 0, { offset: 1.15, seconds: 0.21 }], ['thud', 0.71, 0.31]); },
+  trips(k, to, t, e, g) { play(k, to, t, g, ['steps', 0.39, 0, { seconds: 0.33 }], ['grunt', 0.38, 0.11], ['thud', 0.61, 0.427]); },
+  tumbles(k, to, t, e, g) { play(k, to, t, g, ['grunt', 0.38], ['thud', 0.61, 0.15], ['canvas', 0.31, 0.26], ['thud', 0.32, 0.68, { rate: 1.25 }]); },
+  blown_over(k, to, t, e, g) { play(k, to, t, g, ['wind', 0.41, 0, { seconds: 0.9 }], ['canvas', 0.44], ['thud', 0.63, 0.38]); },
+  thrown(k, to, t, e, g) {
+    if (e.thing?.type === 'treadmill') return flungOff(k, to, t, e, g);
+    person.yelp(k, to, t, e, g); k.thud(to, t + 0.52, g * 0.77);
+  },
+  near_miss(k, to, t, e, g) { play(k, to, t, g, ['whoosh', 0.38], ['gasp', 0.46, 0.125]); },
+  burnt_hand(k, to, t, e, g) { play(k, to, t, g, ['sizzle', 0.31, 0, { seconds: 0.4 }], ['grunt', 0.42, 0.045, { rate: 1.25 }]); },
+  dropped(k, to, t, e, g) {
+    if (!e.thing) return (SLIPS[e.what] ?? SLIPS.load)(k, to, t, g);
+    k.hit(to, t + 0.37, main(e.thing), g * 0.81, mass(e));
+    if (mass(e) > 6) k.thud(to, t + 0.39, g * 0.33, mass(e));
+  },
+  dazzled(k, to, t, e, g) { k.sample(to, t, 'inhale', 0.28 * g, { rate: 1.14, seconds: 0.32 }); },
+  hat_off(k, to, t, e, g) { play(k, to, t, g, ['whoosh', 0.27], ['cloth', 0.23, 0.43]); },
+  hem_torn(k, to, t, e, g) { play(k, to, t, g, ['canvas', 0.46, 0, { rate: 1.4, seconds: 0.38 }], ['step', 0.3, 0.14]); },
+  dunked(k, to, t, e, g) {
+    const body = e.who && !e.thing;
+    if (body && e.into?.type === 'frozen_lake') return;
+    if (e.cause?.kind === 'falls_into') t += 0.19;
+    const kg = body ? 75 : mass(e), size = Math.min(3, 0.3 + Math.sqrt(kg / 10));
+    if (!e.fluid) return k.hit(to, t, shell(e.into), g, kg + 30);
+    if (e.fluid === 'oil' && (e.into?.fluidTemp ?? 180) > 100) {
+      k.sample(to, t, 'sizzle', 0.53 * g, { seconds: 0.83 + size * 0.4 });
+      return k.crackle(to, t + 0.04, 12, 0.7 + size * 0.41, g);
+    }
+    k.splash(to, t, (0.51 + size * 0.18) * g, runny(e.fluid), size);
+    if (kg > 16) k.thud(to, t + 0.047, 0.35 * g, kg);
+  },
+  lured(k, to, t, e, g) { (LURED[e.mood] ?? LURED.curious)(k, to, t + 0.085, e, g); },
+  alarmed,
+  comes_off(k, to, t, e, g) {
+    if (e.burst) return play(k, to, t, g,
+      ['shard', 0.47, 0, { rate: 1.61, seconds: 0.17 }],
+      ['scatter', 0.26, 0.061, { rate: 1.32, seconds: 0.31 }]);
+    k.sample(to, t, 'cloth', 0.31 * g, { rate: 1.26 });
+    const count = Math.min(e.n ?? 1, 8);
+    for (let i = 0; i < count; i++) {
+      k.sample(to, t + 0.07 + i * any(0.05, 0.12), 'shard', 0.33 * g / Math.sqrt(count), { rate: any(1.16, 1.74), seconds: 0.18 });
+    }
+  },
+  coat_burns(k, to, t, e, g) { play(k, to, t, g, ['cloth', 0.38], ['flame', 0.61, 0.071], ['gasp', 0.34, 0.19]); },
+  doused(k, to, t, e, g) { k.splash(to, t, g * 0.74); k.steam(to, t + 0.04, 0.56 * g, 0.72); },
+  trails(k, to, t, e, g) { play(k, to, t, g, ['flame', 0.44], ['brass', 0.24, 0.11]); },
+  draws(k, to, t, e, g) { play(k, to, t, g, ['scrape', 0.35, 0, { seconds: 0.22 }], ['steel', 0.47, 0.143]); },
+  hooked(k, to, t, e, g) { play(k, to, t, g, ['steel', 0.5], ['cable', 0.39, 0.017]); },
+  pulled_off(k, to, t, e, g) { play(k, to, t, g, ['cable', 0.51], ['canvas', 0.39, 0.07], ['thud', 0.41, 0.44]); },
+  shouts(k, to, t, e, g) { person.yelp(k, to, t, e, 1.14 * g); },
+  tells(k, to, t, e, g) { k.sample(to, t, 'talk', 0.42 * g, { seconds: 1.16, offset: any(0.1, 3.5), attack: 0.05 }); },
+  wary(k, to, t, e, g) { LURED.wary(k, to, t, e, 0.81 * g); },
+  snowed(k, to, t, e, g) { play(k, to, t, g, ['snow', 0.69, 0, { rate: 0.68 }], ['exhale', 0.34, 0.17]); },
+  heel_snaps(k, to, t, e, g) { play(k, to, t, g, ['split', 0.37, 0, { seconds: 0.29, rate: 1.42 }], ['step', 0.51, 0.109]); },
+  allergic(k, to, t, e, g) { play(k, to, t, g, ['sneeze', 0.51], ['inhale', 0.19, 0.66]); },
+  smells_gas(k, to, t, e, g) { k.sample(to, t, 'inhale', 0.23 * g, { rate: 1.37, seconds: 0.38 }); },
+  food_poisoning(k, to, t, e, g) { person.groan(k, to, t, e, g); k.sample(to, t + 0.22, 'bubble', 0.19 * g, { seconds: 0.49, cutoff: 620 }); },
+  sneeze(k, to, t, e, g) { k.sample(to, t, 'sneeze', g * 0.67, { rate: any(0.91, 1.08) }); },
+  dozes_off(k, to, t, e, g) { play(k, to, t, g, ['exhale', 0.25], ['snore', 0.37, 0.7, { seconds: 1.38 }]); },
+  trapped(k, to, t, e, g) {
+    if (iced(e)) return iceGrips(k, to, t, e, g);
+    play(k, to, t, g, ['door', 0.72], ['ratchet', 0.31, 0.19, { seconds: 0.27 }]);
+  },
+  banging(k, to, t, e, g) {
+    if (iced(e)) return iceKnocks(k, to, t, e, g);
+    k.hit(to, t, main(e.thing), g * 0.53, 6);
+    k.sample(to, t + 0.19, 'knock', 0.65 * g, { rate: 0.72 });
+  },
+  freed(k, to, t, e, g) {
+    if (iced(e)) return iceFrees(k, to, t, e, g);
+    play(k, to, t, g, ['open', 0.51], ['creak', 0.44, 0.082], ['exhale', 0.25, 0.48]);
+  },
+  falls_out: fallsOut,
+  tumbles_in(k, to, t, e, g) { play(k, to, t, g, ['gasp', 0.42], ['steel', 0.44, 0.19], ['thud', 0.49, 0.24]); },
+  bolts(k, to, t, e, g) {
+    const animal = ANIMAL[e.thing?.def.animals];
+    if (animal) return animal(k, to, t, g);
+    k.sample(to, t, 'motor', g * 0.56, { seconds: 1.2, bend: 1.37 });
+  },
+  animal_loose(k, to, t, e, g) { ANIMAL[e.animal]?.(k, to, t, g); },
+  spooked(k, to, t, e, g) { FRIGHT[e.animal]?.(k, to, t, g); },
+  strains(k, to, t, e, g) {
+    FRIGHT[e.animal]?.(k, to, t, g * 0.84);
+    k.sample(to, t + 0.15, e.animal === 'dog' ? 'chain' : 'creak', g * 0.48);
+  },
+  frosted(k, to, t, e, g) {
+    if (iced(e)) return iceCloses(k, to, t, g);
+    play(k, to, t, g, ['hiss', 0.39, 0, { seconds: 0.53 }], ['ice', 0.49, 0.081, { rate: 1.34 }]);
+    if (e.who) person.yelp(k, to, t + 0.15, e, g);
+  },
+  gasps(k, to, t, e, g) { play(k, to, t, g, ['gasp', 0.41], ['exhale', 0.24, 0.39]); },
+  faints(k, to, t, e, g) { play(k, to, t, g, ['exhale', 0.38], ['canvas', 0.41, 0.26], ['thud', 0.58, 0.46]); },
+  draught(k, to, t, e, g) { k.sample(to, t + 0.31, 'draught', 0.43 * g, { attack: 0.27, seconds: 1.86, bend: 0.87 }); },
+  tipped_out(k, to, t, e, g) { k.hit(to, t, main(e.thing), g * 0.61, mass(e)); person.oof(k, to, t + 0.21, e, g); },
+  covered(k, to, t, e, g) {
+    play(k, to, t, g, ['canvas', 0.64], ['thud', 0.49, 0.12]);
+    const under = k.under(to, 760);
+    play(k, under, t, g, ['grunt', 0.48, 0.4], ['cloth', 0.63, 1.22], ['cough', 0.62, 2.35], ['exhale', 0.53, 4.1]);
+  },
+  drips(k, to, t, e, g) { k.sample(to, t, 'drop', g * 0.37, { rate: any(0.79, 1.24) }); },
+  called(k, to, t, e, g) { play(k, to, t, g, ['phone', 0.43], ['talk', 0.31, 0.74, { seconds: 1.22 }]); },
+  chases(k, to, t, e, g) { k.sample(to, t, 'steps', g * 0.47, { rate: any(1.13, 1.27) }); },
+  death(k, to, t, e, g) {
+    const sound = DIES[e.how];
+    if (sound) sound(k, to, t, e, g);
+    else k.thud(to, t + 0.43, g * 0.69);
+    const witness = e.witnesses?.[0];
+    if (witness) person.gasp(k, to, t + any(0.34, 0.54), { who: witness }, 0.7 * g);
+  },
+  letter(k, to, t, e, g) { play(k, to, t, g, ['paper', 0.4], ['tap', 0.18, 0.53]); },
+  thin_ice(k, to, t, e, g) { play(k, to, t, g, ['ice', 0.6], ['creak', 0.31, 0.09, { rate: 0.54 }]); },
+  surfaces(k, to, t, e, g) { k.splash(to, t, g * 0.58); person.gasp(k, to, t + 0.16, e, g); },
+  falls_into(k, to, t, e, g) {
+    k.thud(to, t, 0.59 * g);
+    if (e.thing?.lit) k.crackle(to, t + 0.027, 13, 0.95, g);
+    else if (e.thing) k.hit(to, t, shell(e.thing), g * 0.69, 43);
+  },
+  lands_on(k, to, t, e, g) { k.thud(to, t, g * 0.83); k.shatter(to, t + 0.014, 'glass', 0.51, g * 0.62); },
+  avalanche(k, to, t, e, g) { k.iceCrack(to, t, 0.77 * g, 3); avalanche(k, to, t + 0.098, g * 0.77); },
+  billows(k, to, t, e, g) { play(k, to, t, g, ['canvas', 0.38, 0, { rate: 0.76 }], ['wind', 0.28, 0.09, { seconds: 1.57 }]); },
+  folds_up(k, to, t, e, g) { play(k, to, t, g, ['creak', 0.48], ['cable', 0.34, 0.08], ['wood', 0.69, 0.28], ['thud', 0.51, 0.31]); },
+  sent(k, to, t, e, g) { play(k, to, t, g, ['ratchet', 0.38], ['motor', 0.39, 0.12, { seconds: 1.27, bend: 1.21 }]); },
+  comes_back: comesBack,
+  arrives(k, to, t, e, g) { play(k, to, t, g, ['door', 0.53], ['bell', 0.29, 0.09]); },
+  gropes(k, to, t, e, g) { play(k, to, t, g, ['cloth', 0.54], ['paper', 0.19, 0.37], ['step', 0.26, 0.74]); },
+  finds_out(k, to, t, e, g) { k.sample(to, t, 'paper', 0.36 * g); person.gasp(k, to, t + 0.42, e, g); },
+  uses(k, to, t, e, g) { VERBS[e.verb]?.(k, to, t, g, e); },
+  repaired(k, to, t, e, g) { VERBS.repair(k, to, t, g); },
+  cleaned(k, to, t, e, g) { VERBS.clean(k, to, t, g); },
   ...OBJECTS
 };
-export const LEVEL = { shouts: -2, tells: 2, raises: -7, takes_weapon: -2, clubs: -3, drops_weapon: -2, stabs: 1, held: 3, missed_by: 5, avalanche: -3, gropes: -4, arrives: -2, lured: -4, alarmed: 3, tear: 11, weaken: 11, askew: 12, gives_way: -5, topple: 9, thud: 7, shatter: -4, burst_open: -5, spill: 3, leak: -2, melting: 4, froze: 7, thawed: -5, knocked_off: -4, blade_flies: -4, scatter: -9, food_ruined: 7, message_changed: 6, feedback_howl: -8, ice_cracks: -6, falls_through: -11, ignite: 5, embers: 5, fire_out: -2, flame_out: 8, burnt: 3, scorching: 12, flash: 14, fuse_lit: -6, launch: 4, pressure_burst: -8, short: -4, charged: -3, fuse_trips: -2, speed_up: -4, turned: 4, alarm: -8, hits_the_top: 2, whistle: -3, strung: 2, dragged: 3, paged: -2, seasoned: 4, body_found: -4, argument: -5, shove: -3, thrown: -5, near_miss: -2, dropped: -8, heel_snaps: -4, allergic: 3, smells_gas: 9, sneeze: -4, dozes_off: -6, trapped: -2, banging: -3, freed: 2, falls_out: -4, bolts: -11, death: 6, uses: -3, thin_ice: -11, repaired: -2, cleaned: -2, snap: -3, stuck: -2, live_bath: -4, fuses_bridged: -5, gust: 2, chases: -4, covered: -3, draught: -7, gasps: -3, strains: -7, ping: -3, boiling: 2, melted: -1, grip_lost: -2, live_puddle: -2, flees: -2, called: -6, pane_breaks: -2, explosion: -4, frosted: -5, faints: -2, spooked: -4, singed: -2, chews: 5, mobs: -5, lets_go: 8, primed: -6, pull: -6, honk: -2, struck_thirteen: -7, runs_out: -7, stranded: -3, ladder_down: -8, track_off: -7, swept: -2, flue_gone: -8, unbalanced: -7, misdosed: -9, goes_off: -4, fumbles: -8, saved: -8, mixed_up: -3, cold_stolen: -4, leaps_out: -5, hisses: -11, overdosed: -6, eaten_away: -6, goes_up: -3, flings: -6, squawk: -7, arcs: -2, foretold: -7, gong: -6, jackpot: -4, sticks_up: -7, shies: -10, butts: -5, roused: -3, squawks: -6, toot: -6, cuckoo: -7, slips_out: -2, slams: -3, burns_out: -2, sets_off: -3, rooted: -3, flares_up: -5, coughs: 2, falls_in: -2, dusts: -5, wafts: -5, rings: -7, drenched: 2, delivers: -4, choking: 6, flinches: -4, missed_step: -2, overflows: -5, shaken: -3, sets: 3, fumes: -12, put_out: -6, trick: -4, blurts: -2, takes_pistol: -4, beckons: -6, gets_loose: -9, flocks: 3, lunges: -3, dazzled: -2, snowed: -9, hat_off: 6, hem_torn: 3, doused: -3, trails: 3, pulled_off: -4, fall: -2, drips: -3, riled: -2, dunked: -2 };
+
+// Gain offsets in dB. Levels here are applied before the distance/room model.
+export const LEVEL = {
+  uses: -4, repaired: -3, cleaned: -3, tear: 3, weaken: 5, askew: 4, held: 2, missed_by: 3,
+  topple: 3, thud: 3, shatter: -3, pane_breaks: -2, snap: -2, flash: 3, ignite: 1, leak: -2,
+  alarm: -4, alarmed: 1, death: 2, called: -3, whistle: -3, honk: -4, toot: -3, lured: -1,
+  explosion: -3, thunderclap: -3, avalanche: -4, falls_through: -4, pressure_burst: -3,
+  launch: -2, frosted: -3, shouts: -2, spooked: -3, squawks: -4, goes_up: -4, fall: -2
+};
 export const SILENT = new Map([['investigates', 'a guest walking over to look'], ['answers', 'the telephone falls quiet and the talk begins'], ['stimulus', 'a cause for others, not a happening'], ['drawn', 'a change of mind'], ['unlocks', 'the tools on the door are heard already'], ['caught', 'the barking stops'], ['sleepwalks', 'nobody should wake them'], ['handled', 'a hand on a thing'], ...STILL]);
 export const CLOSE = new Set(['uses', 'repaired', 'cleaned', 'soaked', 'melting', 'melted', 'thawed', 'cooled', 'scorching', 'charged', 'burnt', 'dozes_off', 'seasoned', 'askew', 'tear', 'message_changed', 'weaken', 'letter', 'drips', 'chews', 'cracked', 'misdosed', 'delivers', 'mixed_up', 'sets', 'eaten_away', 'wafts', 'foretold', 'flocks', 'sticks_up']);
 export const CUES = new Set(['lured', 'alarmed']);
@@ -101,5 +351,9 @@ export const sideRow = e => e.kind === 'slide' && e.cause?.kind === 'avalanche' 
 export const VITAL = new Set([...CUES, 'raises', 'banging', 'swings_into', 'stabs', 'clubs', 'draws', 'held', 'missed_by', 'avalanche', 'shot', 'death', 'explosion', 'thunderclap', 'guard_fires', 'alarm', 'pressure_burst', 'eruption', 'falls_through', 'ice_cracks', 'shatter', 'pane_breaks', 'fall', 'slide', 'feedback_howl', 'whistle', 'gadget', 'gun_fires', 'wild_shot', 'pistol_fires', 'wreck', 'sheds', 'goes_under', 'slams_down', 'goes_up', 'honk']);
 export const FACADE = new Set(['pane_breaks', 'draught']);
 export const ECHO = { pane_breaks: 0.5, gun_fires: 1, wild_shot: 0.9, pistol_fires: 0.4, honk: 0.9, toot: 0.6, clay_hit: 0.5, wreck: 0.5, sheds: 0.5, goes_under: 0.6, explosion: 1, thunderclap: 1, guard_fires: 1, eruption: 0.6, pressure_burst: 0.8, launch: 0.6, bang: 0.4, slide: 0.7, avalanche: 0.9, ice_cracks: 0.7, falls_through: 0.5, hits_the_top: 0.5, body_found: 0.3 };
-export const anything = (k, to, t, e, g) => (e.thing ? k.hit(to, t, part(e), g, mass(e)) : e.who ? person.oof(k, to, t, e, g) : k.thud(to, t, 0.5 * g));
-export const fired = (k, to, t, id) => (FIRED[id] ?? thump)(k, to, t);
+
+export function anything(k, to, t, e, g) {
+  if (e.thing) return contact(k, to, t, e, g * 0.65);
+  if (e.who) return person.oof(k, to, t, e, g * 0.84);
+  k.thud(to, t, 0.42 * g, 58);
+}

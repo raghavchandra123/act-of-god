@@ -1,59 +1,323 @@
-import { any } from './synth.js';
-import { mass, main, part, person, pitch, NOISE } from './shared.js';
+import { any, play } from './synth.js';
+import { mass, main, part } from './shared.js';
 import { slipsOut } from './perils.js';
 
-const bleat = (k, to, t, g, len, p) =>
-  k.sample(to, t, 'goat', 0.4 * g, { rate: (p / 430) ** 0.45 * any(0.94, 1.05), seconds: len + 0.22 });
-const cry = (k, to, t, g, n) =>
-  k.sample(to, t, 'eagle', 0.34 * g, { rate: any(0.92, 1.06), seconds: n === 1 ? 0.48 : n === 2 ? 0.91 : 1.84 });
-const wings = (k, to, t, g, n = 5) => {
-  for (let i = 0; i < n; i++) k.sample(to, t + i * any(0.14, 0.16), 'cloth', 0.23 * g,
-    { rate: any(1.13, 1.37), seconds: 0.19, offset: any(0.03, 0.52), attack: 0.03 });
-};
-const parrot = (k, to, t, g, reply = false) =>
-  k.sample(to, t, reply ? 'parrot2' : 'parrot', 0.35 * g, { rate: any(0.92, 1.1) });
-const hooves = (k, to, t, g, n = 4) => { for (let i = 0; i < n; i++) k.hit(to, t + i * 0.12 + any(0, 0.03), 'stone', 0.35 * g, 6); };
-const goat = e => e.thing?.type === 'mountain_goat', beast = (k, to, t, e, g) => (goat(e) ? bleat(k, to, t, g, 0.3, 520) : cry(k, to, t, g, 1));
-const blast = (k, to, t, g, f = 3800) => {
-  const rate = any(0.91, 1.07) * (f / 3800) ** 0.23;
-  k.sample(to, t, 'rifle2', 0.56 * g, { rate, cutoff: 2 * f });
-  k.sample(to, t + 0.005, 'valley', 0.37 * g, { rate, seconds: 0.63 });
-};
-const ticks = (k, to, t, g, n, gap, m = 'steel') => { let at = t; for (let i = 0; i < n; i++) { k.hit(to, at, m, g, 0.3); at += gap(i); } };
-const alp = (k, to, t, f, len, g, wobble = 0) => [1, 0.62, 0.42, 0.2, 0.1].forEach((a, i) => { k.tone(to, t, { f: f * (i + 1), end: f * (i + 1) * (1 - wobble * 0.5), gain: 0.34 * a * g, attack: 0.09, decay: len }); if (wobble) k.tone(to, t, { f: f * (i + 1) * (1 + wobble), gain: 0.3 * a * g, attack: 0.05, decay: len, type: 'sawtooth' }); });
-const shout = (k, to, t, e, g, vowel = 'e', n = 1) => { for (let i = 0; i < n; i++) k.voice(to, t + i * 0.5, { pitch: pitch(e.who) * 2, path: [0.9, 1.25, 0.9], len: 0.32, vowel, g: 0.45 * g, attack: 0.02, air: 0.2 }); };
-const coins = (k, to, t, g, n, span) => { for (let i = 0; i < n; i++) { const at = t + Math.random() * span, f = any(2700, 5400); k.tone(to, at, { f, gain: any(0.1, 0.22) * g, attack: 0.001, decay: 0.12 }); k.tone(to, at, { f: f * 1.47, gain: 0.08 * g, attack: 0.001, decay: 0.07 }); } };
-const spring = (k, to, t, g, f = 190) => { for (let i = 0; i < 5; i++) k.tone(to, t + i * 0.055, { f: f * (1 + i * 0.16), end: f * (1.5 + i * 0.16), gain: 0.3 * g / (1 + i * 0.4), attack: 0.002, decay: 0.12, type: 'triangle' }); k.pluck(to, t, f * 0.6, 0.5 * g, 0.5); };
+function contact(k, to, t, e, g) {
+  k.hit(to, t, main(e.thing), g, mass(e));
+}
 
+function animal(e) {
+  return e.thing?.type === 'mountain_goat' ? 'goat' : 'eagle';
+}
 export const STILL = [['appears', 'something new comes into view'], ['gathers', 'a guest strolls over to look'], ['dusted', 'powder settling, heard once from the tin'], ['naked_flame', 'a cause for others, not a happening'], ['slinks_off', 'they go quietly on purpose'], ['summoned', 'the gong has already called'], ['tainted', 'crumbs or pollen settling on the next dish'], ['chilled', 'water growing cold']];
 
 export const OBJECTS = {
-  riled: (k, to, t, e, g) => { for (const d of [0, 0.22]) k.hiss(to, t + d, { f: 760, end: 420, q: 1, gain: 1.1 * g, attack: 0.02, decay: 0.12 }); hooves(k, to, t + 0.4, g, 3); bleat(k, to, t + 0.5, 0.8 * g, 0.5, 340); }, shies: (k, to, t, e, g) => { beast(k, to, t, e, 0.8 * g); if (goat(e)) hooves(k, to, t + 0.12, g, 5); else wings(k, to, t + 0.05, 0.7 * g, 3); }, singed: (k, to, t, e, g) => { k.crackle(to, t, 5, 0.18, 0.7 * g); beast(k, to, t + 0.06, e, 1.1 * g); }, butts: (k, to, t, e, g) => { k.hit(to, t, 'wood', g, 9); k.thud(to, t + 0.01, 0.8 * g, 60); person.oof(k, to, t + 0.06, e, g); },
-  chews: (k, to, t, e, g) => { for (let i = 0; i < 6; i++) k.hiss(to, t + i * 0.21, { f: any(700, 1300), q: 2, gain: 0.7 * g, attack: 0.01, decay: 0.06 }); }, roused: (k, to, t, e, g) => { wings(k, to, t, g, 6); cry(k, to, t + 0.18, g, 3); }, mobs: (k, to, t, e, g) => { wings(k, to, t, 1.1 * g, 8); cry(k, to, t + 0.1, 0.8 * g, 2); person.yelp(k, to, t + 0.22, e, g); }, snatches: (k, to, t, e, g) => { k.hit(to, t, main(e.thing), 0.5 * g, mass(e)); wings(k, to, t + 0.08, g, 4); }, lets_go: (k, to, t, e, g) => { k.hiss(to, t, { f: 900, end: 1500, q: 1.2, gain: 0.5 * g, attack: 0.01, decay: 0.08 }); wings(k, to, t + 0.05, 0.4 * g, 2); },
-  squawks: (k, to, t, e, g) => { parrot(k, to, t, g, true); wings(k, to, t + 0.1, 0.8 * g, 4); },
-  primed: (k, to, t, e, g) => { k.hiss(to, t, { type: 'highpass', f: 3900, gain: 0.5 * g, attack: 0.03, decay: 1 }); k.crackle(to, t, 14, 0.9, 0.5 * g); }, gun_fires: (k, to, t, e, g) => { blast(k, to, t, 0.9 * g, 2600); if (mass(e) > 200) { k.boom(to, t, 0.9 * g); k.creak(to, t + 0.25, 0.4 * g, 120, 5); } }, pull: (k, to, t, e, g) => { shout(k, to, t, e, g, 'u'); k.hit(to, t + 0.42, 'steel', 0.6 * g, 9); k.pluck(to, t + 0.43, 130, 0.5 * g, 0.3); k.whoosh(to, t + 0.46, 0.4 * g, 700, 1900, 0.4); }, clay_hit: (k, to, t, e, g) => { blast(k, to, t, 0.6 * g); k.shatter(to, t + 0.3, 'ceramic', 0.25, 0.5 * g); },
-  wild_shot: (k, to, t, e, g) => { blast(k, to, t, g); k.tone(to, t + 0.07, { f: 3400, end: 800, gain: 0.16 * g, attack: 0.004, decay: 0.5 }); }, toot: (k, to, t, e, g) => { alp(k, to, t, 174.6, 1.1, g); alp(k, to, t + 0.95, 261.6, 1.5, g); }, honk: (k, to, t, e, g) => { alp(k, to, t, 92, 1.6, 1.1 * g, 0.045); k.voice(to, t, { pitch: 96, path: [1, 0.96, 1.05, 0.8], len: 1.5, vowel: 'o', g: 0.7 * g, rough: 0.9, attack: 0.05 }); }, cuckoo: (k, to, t, e, g) => { k.hit(to, t, 'wood', 0.25 * g, 1); for (const [d, f, l] of [[0.05, 659, 0.24], [0.4, 523, 0.42]]) { k.tone(to, t + d, { f, gain: 0.5 * g, attack: 0.03, decay: l }); k.tone(to, t + d, { f: f * 2, gain: 0.07 * g, attack: 0.03, decay: l }); k.hiss(to, t + d, { f: f * 2, q: 3, gain: 0.25 * g, attack: 0.02, decay: l * 0.6 }); } },
-  struck_thirteen: (k, to, t, e, g) => { ticks(k, to, t, 0.35 * g, 13, i => 0.13 - i * 0.008); spring(k, to, t + 0.95, g, 150); k.bell(to, t + 1.15, 740, 0.4 * g, 0.8); }, cast_off: (k, to, t, e, g) => { k.hiss(to, t, { f: 1500, end: 600, q: 1.3, gain: 0.9 * g, attack: 0.02, decay: 0.3 }); k.hit(to, t + 0.3, 'rope', 0.9 * g, 8); k.hit(to, t + 0.46, 'fabric', 0.7 * g, 8); }, runs_out: (k, to, t, e, g) => { ticks(k, to, t, 0.4 * g, 26, i => 0.062 - i * 0.0015); k.spin(to, t, 0.7 * g, 70, 210, 1.1); }, boom_swings: (k, to, t, e, g) => { k.whoosh(to, t, 0.9 * g, 240, 950, 0.5); k.creak(to, t, 0.5 * g, 180, 5); k.hit(to, t + 0.42, 'wood', 0.9 * g, 50); for (const d of [0.5, 0.63]) k.hit(to, t + d, 'fabric', 0.8 * g, 20); },
-  wreck: (k, to, t, e, g) => { k.thud(to, t, 1.2 * g, 400); k.hit(to, t, main(e.thing), g, mass(e)); k.splinter(to, t + 0.05, 0.7 * g, 120); for (let i = 0; i < 6; i++) k.hit(to, t + 0.12 + Math.random() * 0.7, i % 2 ? 'steel' : 'wood', any(0.2, 0.5) * g, any(2, 40)); }, crumples: (k, to, t, e, g) => { k.thud(to, t, g, 260); k.hit(to, t, main(e.thing), g, mass(e)); k.creak(to, t, 0.5 * g, 210, 4); k.splinter(to, t + 0.03, 0.9 * g, 170); for (let i = 0; i < 4; i++) k.hit(to, t + 0.08 + Math.random() * 0.4, main(e.thing), any(0.2, 0.5) * g, any(1, 8)); }, slips_out: slipsOut, stranded: (k, to, t, e, g) => { k.creak(to, t, 0.6 * g, 260, 5); shout(k, to, t + 0.4, e, 0.8 * g, 'e', 2); }, slams: (k, to, t, e, g) => { k.hit(to, t, 'steel', g, 60); k.pluck(to, t, 58, 0.9 * g, 1.3); k.thud(to, t + 0.02, g); if (e.who) person.oof(k, to, t + 0.05, e, g); },
-  ladder_down: (k, to, t, e, g) => { ticks(k, to, t, 0.5 * g, 9, () => 0.045); k.hit(to, t + 0.42, 'steel', g, 60); k.hit(to, t + 0.6, 'steel', 0.4 * g, 50); k.thud(to, t + 0.42, 0.7 * g, 60); }, burns_out: (k, to, t, e, g) => { k.hiss(to, t, { type: 'lowpass', f: 1100, end: 180, gain: 1.2 * g, attack: 0.02, decay: 0.8 }); k.crackle(to, t + 0.3, 5, 0.6, 0.7 * g); }, lands: (k, to, t, e, g) => { k.thud(to, t, 1.1 * g, 300); k.creak(to, t + 0.05, 0.8 * g, 230, 8); k.hiss(to, t + 0.3, { f: 520, end: 260, q: 0.6, gain: 0.7 * g, attack: 0.4, decay: 1.4 }); },
-  sets_off: (k, to, t, e, g) => { k.hit(to, t, 'steel', 0.7 * g, 100); k.spin(to, t, 1.2 * g, 34, 72, 1.7); for (let i = 0; i < 13; i++) k.hiss(to, t + 0.1 + i * 0.13, { type: 'lowpass', f: 330, gain: 0.8 * g, attack: 0.01, decay: 0.08 }); }, track_off: (k, to, t, e, g) => { ticks(k, to, t, 0.8 * g, 5, i => 0.1 + i * 0.03); k.scrape(to, t + 0.2, 'steel', 0.9 * g, 0.9); k.thud(to, t + 0.75, g, 500); }, rooted: (k, to, t, e, g) => { person.gasp(k, to, t, e, 0.7 * g); person.scream(k, to, t + 0.3, e, g); person.scream(k, to, t + 1.4, e, 0.8 * g); },
-  sheds: (k, to, t, e, g) => { let at = t; for (let i = 0; i < 15; i++) { k.hit(to, at, 'wood', any(0.45, 1) * g, any(60, 120)); if (i % 2) k.thud(to, at, 0.6 * g, 150); at += any(0.05, 0.19); } k.hiss(to, t, { type: 'lowpass', f: 260, end: 130, gain: g, attack: 0.3, decay: 1.6 }); }, sent_off: (k, to, t, e, g) => { k.hit(to, t, main(e.thing), 0.6 * g, mass(e)); k.hiss(to, t + 0.05, { f: 720, end: 480, q: 1.4, gain: 0.9 * g, attack: 0.1, decay: 1.5 }); }, swept: (k, to, t, e, g) => { k.hit(to, t, main(e.thing), 0.6 * g, mass(e)); person.yelp(k, to, t + 0.05, e, 0.9 * g); k.thud(to, t + 0.38, 0.9 * g); }, goes_under: (k, to, t, e, g) => { k.iceCrack(to, t, 1.1 * g, 3); k.splash(to, t + 0.22, 1.2 * g, false, 2.5); k.drops(to, t + 0.9, 16, 1.6, g, 90, 260); },
-  camera_flash: (k, to, t, e, g) => { k.hit(to, t, 'plastic', 0.4 * g, 0.4); k.hiss(to, t + 0.03, { type: 'highpass', f: 1800, gain: 1.2 * g, attack: 0.001, decay: 0.05 }); k.tone(to, t + 0.05, { f: 5200, end: 7400, gain: 0.05 * g, attack: 0.1, decay: 1 }); }, flares_up: (k, to, t, e, g) => { k.hiss(to, t, { f: 1500, end: 500, q: 0.4, gain: 1.4 * g, attack: 0.01, decay: 0.35 }); k.flare(to, t, 1.4 * g); k.hiss(to, t + 0.05, { type: 'highpass', f: 3600, gain: 0.4 * g, attack: 0.05, decay: 0.9 }); }, flue_gone: (k, to, t, e, g) => { [0, 0.18, 0.31, 0.4, 0.47].forEach((d, i) => { k.hit(to, t + d, 'steel', (0.8 - i * 0.12) * g, 2); k.tone(to, t + d, { f: 185, gain: 0.3 * g * (1 - i * 0.15), attack: 0.002, decay: 0.16 }); }); }, coughs: (k, to, t, e, g) => { person.cough(k, to, t, e, g); person.cough(k, to, t + 1.1, e, 0.7 * g); },
-  staggers: (k, to, t, e, g) => { person.oof(k, to, t, e, 0.6 * g); [0.08, 0.24, 0.36, 0.55].forEach(d => k.hit(to, t + d, 'leather', 0.8 * g, 20)); }, falls_in: (k, to, t, e, g) => { k.hit(to, t, 'wood', 0.6 * g, 40); k.flare(to, t + 0.05, 1.2 * g); k.crackle(to, t + 0.05, 16, 0.7, 0.9 * g); person.scream(k, to, t + 0.12, e, g); },
+  // The animal, the nearby ground, and anything it disturbed.
+  riled(k, to, t, e, g) {
+    play(k, to, t, g, ['snow', 0.38], ['goat', 0.4, any(0.04, 0.1)], ['bell', 0.11, 0.22, { seconds: 0.41 }]);
+  },
+  shies(k, to, t, e, g) {
+    const call = animal(e);
+    play(k, to, t, g, [call, 0.39, 0, { seconds: 0.74 }], [call === 'goat' ? 'gallop' : 'canvas', 0.32, 0.08, { seconds: 0.62 }]);
+  },
+  singed(k, to, t, e, g) {
+    play(k, to, t, g, ['sizzle', 0.25, 0, { seconds: 0.48 }], [animal(e), 0.42, 0.14]);
+  },
+  butts(k, to, t, e, g) {
+    play(k, to, t, g, ['knock', 0.48, 0, { seconds: 0.17 }], ['thud', 0.79, 0.013], ['grunt', 0.41, 0.065], ['skid', 0.28, 0.18, { offset: 0.85, seconds: 0.42 }]);
+  },
+  chews(k, to, t, e, g) {
+    play(k, to, t, g, ['paper', 0.38, 0, { offset: 0.29, seconds: 0.26 }], ['cloth', 0.16, 0.22, { seconds: 0.4 }], ['paper', 0.18, 0.59, { offset: 0.39 }]);
+  },
+  roused(k, to, t, e, g) {
+    play(k, to, t, g, ['cable', 0.25], ['canvas', 0.48, 0.045], ['eagle', 0.35, 0.29]);
+  },
+  mobs(k, to, t, e, g) {
+    play(k, to, t, g, ['whoosh', 0.49], ['eagle', 0.39, 0.035], ['cloth', 0.46, 0.16], ['gasp', 0.34, 0.37]);
+  },
+  snatches(k, to, t, e, g) {
+    contact(k, to, t, e, 0.43 * g);
+    play(k, to, t, g, ['cloth', 0.31, 0.02], ['whoosh', 0.33, 0.11]);
+  },
+  lets_go(k, to, t, e, g) {
+    play(k, to, t, g, ['tap', 0.16], ['cloth', 0.25, 0.05, { seconds: 0.24 }], ['wind', 0.26, 0.1, { attack: 0.08, seconds: 0.52 }]);
+  },
+  squawks(k, to, t, e, g) {
+    play(k, to, t, g, ['parrot2', 0.47], ['canvas', 0.25, 0.09, { seconds: 0.39 }]);
+  },
 
-  blocked: (k, to, t, e, g) => { k.hit(to, t, 'food', g, 4); k.hiss(to, t + 0.05, { f: 1100, end: 240, q: 4, gain: 1.4 * g, attack: 0.02, decay: 0.35 }); }, dusts: (k, to, t, e, g) => { k.hit(to, t, 'steel', 0.25 * g, 0.4); for (const d of [0.05, 0.28]) k.hiss(to, t + d, { f: 4300, end: 2600, q: 0.6, gain: 0.6 * g, attack: 0.04, decay: 0.2 }); }, cracked: (k, to, t, e, g) => { k.hit(to, t, part(e), 0.4 * g, 0.5); for (const d of [0.03, 0.09, 0.21]) k.tone(to, t + d, { f: any(2900, 4600), gain: 0.25 * g, attack: 0.0005, decay: 0.02 }); }, springs: (k, to, t, e, g) => { spring(k, to, t, 1.2 * g); k.hit(to, t + 0.24, main(e.thing), 0.7 * g, mass(e)); },
-  unbalanced: (k, to, t, e, g) => { k.hit(to, t, 'steel', 0.8 * g, 90); ticks(k, to, t + 0.06, 0.25 * g, 8, () => 0.04); k.creak(to, t + 0.25, 0.7 * g, 110, 7); }, wafts: (k, to, t, e, g) => { for (const d of [0, 0.6]) k.hiss(to, t + d, { f: 3000, end: 4200, q: 0.8, gain: 0.5 * g, attack: 0.1, decay: 0.35 }); }, misdosed: (k, to, t, e, g) => { ticks(k, to, t, 0.25 * g, 9, () => any(0.02, 0.06), 'ceramic'); k.drops(to, t + 0.2, 5, 0.5, 0.8 * g, 260, 520); }, rings: (k, to, t, e, g) => { for (let i = 0; i < 9; i++) k.bell(to, t + i * 0.085 + any(0, 0.015), i % 2 ? 1720 : 1590, 0.5 * g * (1 - i * 0.07), 0.35); },
-  slams_down: (k, to, t, e, g) => { k.thud(to, t, 1.4 * g, 200); k.hit(to, t, 'wood', g, 95); for (const f of [98, 131, 165]) k.pluck(to, t + 0.02, f, 0.35 * g, 0.7); k.hit(to, t + 0.08, 'fabric', g, 40); }, drenched: (k, to, t, e, g) => { k.hiss(to, t, { f: 900, end: 1700, q: 0.5, gain: 0.8 * g, attack: 0.01, decay: 0.16 }); k.hit(to, t, 'fabric', 0.7 * g, 5); k.drops(to, t + 0.1, 7, 0.6, 0.8 * g, 700, 1500); person.gasp(k, to, t + 0.1, e, 0.8 * g); }, goes_off: (k, to, t, e, g) => { if (e.thing?.def.fails === 'bursts') { k.hiss(to, t, { f: 1500, q: 0.4, gain: 1.4 * g, attack: 0.0005, decay: 0.08 }); k.tone(to, t, { f: 210, end: 70, gain: 0.7 * g, attack: 0.001, decay: 0.12 }); } k.steam(to, t, g, 0.7, 3300); k.drops(to, t + 0.1, 8, 0.5, 0.7 * g, 180, 420); },
-  delivers: (k, to, t, e, g) => { k.hit(to, t, main(e.thing), 0.5 * g, mass(e)); k.hit(to, t + 0.12, 'wood', 0.3 * g, 3); }, fumbles: (k, to, t, e, g) => { person.gasp(k, to, t, e, 0.8 * g); [0.3, 0.42, 0.5].forEach((d, i) => k.hit(to, t + d, main(e.thing), (0.9 - i * 0.25) * g, mass(e))); }, choking: (k, to, t, e, g) => { [0, 0.34, 0.6, 1.05, 1.3].forEach(d => { k.hiss(to, t + d, { f: 1000, end: 1900, q: 2.5, gain: 0.8 * g, attack: 0.01, decay: 0.1 }); k.voice(to, t + d, { pitch: pitch(e.who) * 1.4, path: [1, 1.3], len: 0.09, vowel: 'u', g: 0.3 * g, rough: 0.9, attack: 0.008 }); }); }, saved: (k, to, t, e, g) => { for (const d of [0, 0.35]) k.hit(to, t + d, 'flesh', 0.9 * g, 40); k.breath(to, t + 0.6, 1.1 * g, true, 0.5); k.breath(to, t + 1.2, 0.8 * g, false, 0.5); },
-  flinches: (k, to, t, e, g) => { person.gasp(k, to, t, e, g); k.hit(to, t + 0.12, 'steel', 0.4 * g, 0.2); }, mixed_up: (k, to, t, e, g) => k.voice(to, t, { pitch: pitch(e.who) * 1.2, path: [0.95, 0.9, 1.25], len: 0.34, vowel: 'u', g: 0.35 * g }), missed_step: (k, to, t, e, g) => { k.splinter(to, t, 0.7 * g, 5); person.yelp(k, to, t + 0.06, e, 0.7 * g); k.splash(to, t + 0.32, 0.8 * g); k.thud(to, t + 0.34, 0.7 * g); }, cold_stolen: (k, to, t, e, g) => { ticks(k, to, t, 0.3 * g, 4, () => 0.12); k.drops(to, t + 0.1, 12, 0.9, 1.2 * g, 110, 300); }, overflows: (k, to, t, e, g) => { k.hiss(to, t, { f: 620, end: 1300, q: 0.7, gain: 0.7 * g, attack: 0.3, decay: 1.2 }); k.drops(to, t + 0.2, 22, 1.3, g, 350, 1100); }, leaps_out: (k, to, t, e, g) => { k.splash(to, t, 1.1 * g, false, 1.6); person.yelp(k, to, t + 0.05, e, 1.1 * g); for (const d of [0.5, 0.68]) k.hit(to, t + d, 'flesh', 0.8 * g, 30); },
-  too_hot: (k, to, t, e, g) => { k.steam(to, t, 0.9 * g, 1, 3000); k.drops(to, t, 14, 0.8, 1.1 * g, 130, 420); person.yelp(k, to, t + 0.1, e, g); }, no_air: (k, to, t, e, g) => { [0, 0.5, 1.2].forEach((d, i) => k.hit(to, t + d, 'wood', (0.7 - i * 0.22) * g, 60)); k.breath(to, t + 0.2, 0.5 * g, true, 0.6); }, shaken: (k, to, t, e, g) => { for (let i = 0; i < 6; i++) k.hit(to, t + i * 0.055 + any(0, 0.01), main(e.thing), any(0.25, 0.45) * g, mass(e)); }, hisses: (k, to, t, e, g) => { k.hiss(to, t, { type: 'highpass', f: 3000, end: 6200, gain: 0.6 * g, attack: 0.25, decay: 1 }); k.tone(to, t + 0.1, { f: 2100, end: 2750, gain: 0.16 * g, attack: 0.35, decay: 0.8 }); ticks(k, to, t + 0.2, 0.18 * g, 12, () => 0.07); },
-  sets: (k, to, t, e, g) => { k.creak(to, t, 0.5 * g, 85, 5); k.hit(to, t + 0.35, 'stone', 0.4 * g, 200); }, overdosed: (k, to, t, e, g) => { k.hiss(to, t, { type: 'highpass', f: 4600, gain: 0.4 * g, attack: 0.15, decay: 1.2 }); k.drops(to, t, 18, 1.2, 0.6 * g, 1300, 2400); }, fumes: (k, to, t, e, g) => { k.hiss(to, t, { f: 3400, end: 2300, q: 0.6, gain: 0.9 * g, attack: 0.2, decay: 1.6 }); k.drops(to, t + 0.1, 24, 1.6, 0.8 * g, 600, 1700); }, eaten_away: (k, to, t, e, g) => { k.hiss(to, t, { f: 5200, q: 0.8, gain: 0.6 * g, attack: 0.1, decay: 0.7 }); k.hit(to, t + 0.55, part(e), 0.5 * g, 3); }, put_out: (k, to, t, e, g) => { k.splash(to, t, 0.6 * g); k.steam(to, t + 0.05, g, 0.9, 3000); }, goes_up: (k, to, t, e, g) => { k.flare(to, t, 1.6 * g); k.crackle(to, t + 0.1, 12, 0.9, 0.8 * g); person.scream(k, to, t + 0.15, e, 1.1 * g); },
+  // A touch hole has a fuse. The clay trap has a spring and a latch.
+  primed(k, to, t, e, g) {
+    if (e.thing?.type === 'signal_cannon') {
+      play(k, to, t, g, ['flame', 0.36], ['sizzle', 0.27, 0.08, { seconds: 1 }]);
+    } else play(k, to, t, g, ['ratchet', 0.41, 0, { seconds: 0.23 }], ['close', 0.31, 0.2]);
+  },
+  gun_fires(k, to, t, e, g) {
+    if (e.thing?.type === 'signal_cannon' || mass(e) > 200) {
+      play(k, to, t, g, ['boom', 0.82], ['wood', 0.49, 0.12], ['chain', 0.32, 0.26]);
+    } else play(k, to, t, g, ['rifle2', 0.74], ['valley', 0.49, 0.009], ['open', 0.32, 0.43]);
+  },
+  pull(k, to, t, e, g) {
+    play(k, to, t, g, ['grunt', 0.37], ['cable', 0.53, 0.27], ['whoosh', 0.5, 0.295]);
+  },
+  clay_hit(k, to, t, e, g) {
+    play(k, to, t, g, ['rifle1', 0.62], ['valley', 0.29, 0.016], ['ceramic', 0.54, 0.17, { seconds: 0.66 }]);
+  },
+  wild_shot(k, to, t, e, g) {
+    play(k, to, t, g, ['rifle2', 0.68], ['valley', 0.41, 0.019], ['ricochet', 0.44, 0.135]);
+  },
+  toot(k, to, t, e, g) {
+    play(k, to, t, g, ['inhale', 0.14, 0, { seconds: 0.23 }], ['horn', 0.48, 0.18]);
+  },
+  honk(k, to, t, e, g) {
+    play(k, to, t, g, ['horn', 0.73, 0, { seconds: 0.71 }], ['exhale', 0.35, 0.49], ['wood', 0.24, 0.77]);
+  },
+  cuckoo(k, to, t, e, g) {
+    play(k, to, t, g, ['tap', 0.23], ['cuckoo', 0.55, 0.037, { seconds: 1.17 }], ['key', 0.16, 1.19]);
+  },
+  struck_thirteen(k, to, t, e, g) {
+    play(k, to, t, g, ['ratchet', 0.62], ['brass', 0.36, 0.64], ['bell', 0.44, 0.77]);
+  },
 
-  trick: (k, to, t, e, g) => { k.hiss(to, t, { f: 2300, end: 5200, q: 2.5, gain: 1.2 * g, attack: 0.1, decay: 0.05 }); k.hit(to, t + 0.15, 'steel', 0.8 * g, 20); k.hit(to, t + 0.15, 'wood', 0.9 * g, 80); }, flings: (k, to, t, e, g) => { k.spin(to, t, g, 45, 190, 1); k.whoosh(to, t + 0.2, 0.9 * g, 300, 1500, 0.6); for (let i = 0; i < 7; i++) k.hit(to, t + 0.5 + Math.random() * 0.7, i % 3 ? 'ceramic' : 'crystal', any(0.3, 0.6) * g, 0.6); }, blurts: (k, to, t, e, g) => { [0.1, 0.3, 0.46, 0.66].forEach((d, i) => k.voice(to, t + d, { pitch: 640, path: [any(0.8, 1), any(1, 1.3), any(0.7, 1)], len: 0.14, vowel: ['a', 'i', 'o', 'e'][i], g: 0.5 * g, rough: 0.6, attack: 0.01 })); person.gasp(k, to, t + 1.1, e, 0.9 * g); }, squawk: (k, to, t, e, g) => { parrot(k, to, t, g); parrot(k, to, t + 0.42, 0.8 * g, true); },
-  takes_pistol: (k, to, t, e, g) => { k.hit(to, t, 'wood', 0.5 * g, 2); k.scrape(to, t + 0.05, 'steel', 0.35 * g, 0.2); for (const d of [0.5, 0.62]) k.hit(to, t + d, 'steel', 0.45 * g, 0.5); }, pistol_fires: (k, to, t, e, g) => {
-    k.sample(to, t, 'pistol', 0.73 * g, { rate: any(1.02, 1.12) });
-    k.hit(to, t + 0.18, 'steel', 0.12 * g, 0.35);
-  }, turns_round: (k, to, t, e, g) => { k.hiss(to, t, { f: 210, end: 290, q: 1.2, gain: 1.8 * g, attack: 0.3, decay: 0.8 }); k.scrape(to, t, 'stone', 0.6 * g, 1); k.creak(to, t + 0.1, 0.4 * g, 100, 12); k.hit(to, t + 1.1, 'wood', g, 280); }, arcs: (k, to, t, e, g) => { k.hiss(to, t, { type: 'highpass', f: 2600, gain: 1.6 * g, attack: 0.0005, decay: 0.03 }); k.tone(to, t, { f: 1900, end: 300, gain: 0.4 * g, attack: 0.0005, decay: 0.025, type: 'square' }); k.zap(to, t + 0.02, 0.6 * g, 0.1); },
-  drops_in: (k, to, t, e, g) => { person.scream(k, to, t, e, 0.8 * g); k.whoosh(to, t + 0.05, 0.4 * g, 700, 260, 0.5); [1.07, 1.18, 1.33].forEach(d => k.hit(to, t + d, 'wood', any(0.2, 0.45) * g, 20)); }, foretold: (k, to, t, e, g) => { [880, 1047, 1319, 1661].forEach((f, i) => k.bell(to, t + i * 0.16, f, 0.3 * g, 0.9)); k.hit(to, t + 0.8, 'paper', 0.9 * g, 0.05); }, rocks: (k, to, t, e, g) => { for (const d of [0, 0.42, 0.8]) { k.hit(to, t + d, 'steel', 0.6 * g, 150); k.thud(to, t + d, 0.5 * g, 150); coins(k, to, t + d, 0.5 * g, 6, 0.25); } }, swings: (k, to, t, e, g) => { k.pluck(to, t, 52, 0.9 * g, 1.2); for (const d of [0.15, 1.1]) k.whoosh(to, t + d, 0.7 * g, 180, 420, 0.7); }, beckons: (k, to, t, e, g) => { ticks(k, to, t, 0.2 * g, 10, () => 0.05); for (const [d, f] of [[0.5, 1319], [0.72, 988]]) k.bell(to, t + d, f, 0.35 * g, 0.8); },
-  gong: (k, to, t, e, g) => { NOISE.gong(k, to, t, 1.1 * g); k.hiss(to, t, { f: 420, q: 0.8, gain: 0.5 * g, attack: 0.004, decay: 0.12 }); }, gets_loose: (k, to, t, e, g) => { k.hit(to, t, 'steel', 0.3 * g, 0.8); wings(k, to, t + 0.05, 0.6 * g, 7); parrot(k, to, t + 0.3, g); }, jackpot: (k, to, t, e, g) => { [1047, 1319, 1568, 2093].forEach((f, i) => { for (const d of [0, 0.5, 1]) k.bell(to, t + d + i * 0.09, f, 0.22 * g, 0.4); }); coins(k, to, t + 0.2, g, 46, 2.2); ticks(k, to, t + 0.2, 0.2 * g, 14, () => any(0.06, 0.2)); }, flocks: (k, to, t, e, g) => { for (let i = 0; i < 6; i++) k.hit(to, t + i * 0.17, 'leather', 0.7 * g, 30); }, sticks_up: (k, to, t, e, g) => { k.hit(to, t, 'wood', 0.6 * g, 0.6); k.hiss(to, t + 0.02, { f: 1800, q: 2, gain: 0.5 * g, decay: 0.05 }); }, lunges: (k, to, t, e, g) => { spring(k, to, t, 0.8 * g, 110); k.whoosh(to, t, 0.7 * g, 400, 1400, 0.25); k.hit(to, t + 0.12, 'steel', 0.9 * g, 40); ticks(k, to, t + 0.4, 0.25 * g, 7, () => 0.09); }
+  // Let the load, frame and loose fasteners land separately.
+  cast_off(k, to, t, e, g) {
+    play(k, to, t, g, ['cable', 0.56], ['canvas', 0.44, 0.08], ['cloth', 0.24, 0.36]);
+  },
+  runs_out(k, to, t, e, g) {
+    play(k, to, t, g, ['ratchet', 0.68], ['chain', 0.49, 0.13], ['steel', 0.3, 0.97]);
+  },
+  boom_swings(k, to, t, e, g) {
+    play(k, to, t, g, ['canvas', 0.46], ['whoosh', 0.53, 0.09], ['wood', 0.71, 0.38], ['cable', 0.26, 0.4]);
+  },
+  wreck(k, to, t, e, g) {
+    contact(k, to, t, e, 0.68 * g);
+    play(k, to, t, g, ['crash', 0.84, 0.016], ['split', 0.43, 0.125], ['scatter', 0.29, any(0.22, 0.36)]);
+  },
+  crumples(k, to, t, e, g) {
+    const stock = main(e.thing);
+    play(k, to, t, g, ['thud', 0.66], [stock === 'wood' ? 'split' : 'scrape', 0.61, 0.023], ['creak', 0.35, 0.17]);
+    k.hit(to, t + 0.24, stock, 0.35 * g, mass(e));
+  },
+  slips_out: slipsOut,
+  stranded(k, to, t, e, g) {
+    play(k, to, t, g, ['cable', 0.51], ['creak', 0.36, 0.18], ['gasp', 0.38, 0.63]);
+  },
+  slams(k, to, t, e, g) {
+    play(k, to, t, g, ['steel', 0.72], ['thud', 0.73, 0.022], ['cable', 0.55, 0.067]);
+    if (e.who) k.sample(to, t + 0.091, 'grunt', 0.39 * g);
+  },
+  ladder_down(k, to, t, e, g) {
+    play(k, to, t, g, ['steel', 0.74], ['chain', 0.61, 0.035], ['stone', 0.43, 0.065], ['steel', 0.23, 0.24, { seconds: 0.28 }]);
+  },
+  burns_out(k, to, t, e, g) {
+    play(k, to, t, g, ['flame', 0.36, 0, { seconds: 0.55 }], ['hiss', 0.25, 0.14, { cutoff: 1900 }]);
+  },
+  lands(k, to, t, e, g) {
+    play(k, to, t, g, ['thud', 0.8], ['snow', 0.38, 0.034], ['creak', 0.42, 0.11], ['canvas', 0.54, 0.36]);
+  },
+  sets_off(k, to, t, e, g) {
+    play(k, to, t, g, ['close', 0.35], ['motor', 0.58, 0.08, { attack: 0.21, seconds: 1.35 }], ['chain', 0.38, 0.27]);
+  },
+  track_off(k, to, t, e, g) {
+    play(k, to, t, g, ['chain', 0.69], ['skid', 0.63, 0.104], ['thud', 0.62, 0.51]);
+  },
+  rooted(k, to, t, e, g) {
+    play(k, to, t, g, ['step', 0.43], ['gasp', 0.54, 0.082], ['inhale', 0.34, 0.84]);
+  },
+  sheds(k, to, t, e, g) {
+    play(k, to, t, g, ['split', 0.58], ['wood', 0.69, 0.08], ['crash', 0.73, 0.16, { cutoff: 2400 }],
+      ['thud', 0.47, 0.46], ['wood', 0.37, 0.74], ['snow', 0.24, 1.02]);
+  },
+  sent_off(k, to, t, e, g) {
+    contact(k, to, t, e, 0.49 * g);
+    play(k, to, t, g, ['skid', 0.53, 0.03], ['snow', 0.32, 0.51]);
+  },
+  swept(k, to, t, e, g) {
+    play(k, to, t, g, ['skid', 0.43, 0, { offset: 1, seconds: 0.68 }], ['grunt', 0.53, 0.033], ['cloth', 0.37, 0.12], ['thud', 0.57, 0.39]);
+  },
+  goes_under(k, to, t, e, g) {
+    play(k, to, t, g, ['ice', 0.78], ['splash', 0.9, 0.19], ['bubble', 0.48, 0.56, { seconds: 1.53 }], ['drip', 0.32, 1.08, { seconds: 1.23 }]);
+  },
+  camera_flash(k, to, t, e, g) {
+    play(k, to, t, g, ['shutter', 0.81], ['flame', 0.21, 0.011, { seconds: 0.15 }]);
+  },
+  flares_up(k, to, t, e, g) {
+    play(k, to, t, g, ['whoosh', 0.5], ['flame', 0.52, 0.027], ['fire', 0.33, 0.26, { attack: 0.23, seconds: 1.52 }]);
+  },
+  flue_gone(k, to, t, e, g) {
+    play(k, to, t, g, ['scrape', 0.45], ['steel', 0.71, 0.16], ['stone', 0.41, 0.31], ['brass', 0.31, 0.47]);
+  },
+  coughs(k, to, t, e, g) {
+    play(k, to, t, g, ['cough', 0.68], ['exhale', 0.23, 1.13]);
+  },
+  staggers(k, to, t, e, g) {
+    play(k, to, t, g, ['steps', 0.52, 0, { seconds: 0.65 }], ['skid', 0.33, 0.31, { offset: 1.15, seconds: 0.28 }], ['grunt', 0.43, 0.39]);
+  },
+  falls_in(k, to, t, e, g) {
+    play(k, to, t, g, ['thud', 0.72], ['wood', 0.38, 0.013], ['flame', 0.42, 0.086], ['fallCry', 0.43, 0.14, { seconds: 0.8 }]);
+  },
+
+  // Service rooms and baths.
+  blocked(k, to, t, e, g) {
+    play(k, to, t, g, ['drop', 0.38], ['bubble', 0.45, 0.015, { seconds: 0.47, cutoff: 1800 }]);
+  },
+  dusts(k, to, t, e, g) {
+    play(k, to, t, g, ['tap', 0.33], ['paper', 0.37, 0.025], ['blow', 0.19, 0.1, { seconds: 0.62 }]);
+  },
+  cracked(k, to, t, e, g) {
+    k.hit(to, t, part(e), 0.34 * g, 0.7);
+    play(k, to, t, g, ['split', 0.31, 0.009, { seconds: 0.18 }], ['shard', 0.21, 0.136]);
+  },
+  springs(k, to, t, e, g) {
+    play(k, to, t, g, ['cable', 0.53], ['ratchet', 0.34, 0.023, { seconds: 0.23 }]);
+    contact(k, to, t + 0.22, e, 0.66 * g);
+  },
+  unbalanced(k, to, t, e, g) {
+    play(k, to, t, g, ['chain', 0.37], ['creak', 0.49, 0.072], ['wood', 0.37, 0.59]);
+  },
+  wafts(k, to, t, e, g) {
+    play(k, to, t, g, ['blow', 0.31, 0, { seconds: 0.94, attack: 0.21 }], ['inhale', 0.21, 0.36]);
+  },
+  misdosed(k, to, t, e, g) {
+    play(k, to, t, g, ['key', 0.25], ['china', 0.28, 0.04, { seconds: 0.23 }], ['drop', 0.38, 0.37]);
+  },
+  rings(k, to, t, e, g) {
+    play(k, to, t, g, ['brass', 0.27, 0, { seconds: 0.14 }], ['bell', 0.65, 0.044]);
+  },
+  slams_down(k, to, t, e, g) {
+    play(k, to, t, g, ['door', 0.48], ['thud', 0.71, 0.022], ['cable', 0.26, 0.06], ['cloth', 0.37, 0.12]);
+  },
+  drenched(k, to, t, e, g) {
+    play(k, to, t, g, ['splash', 0.47, 0, { seconds: 0.49 }], ['gasp', 0.43, 0.1], ['drip', 0.28, 0.22, { seconds: 0.95 }]);
+  },
+  goes_off(k, to, t, e, g) {
+    if (e.thing?.def?.fails === 'bursts') k.sample(to, t, 'split', 0.63 * g);
+    play(k, to, t, g, ['steam', 0.62], ['water', 0.35, 0.135, { seconds: 1.1 }]);
+  },
+  delivers(k, to, t, e, g) {
+    play(k, to, t, g, ['cloth', 0.21, 0, { seconds: 0.25 }], ['wood', 0.22, 0.14]);
+    contact(k, to, t + 0.145, e, 0.47 * g);
+  },
+  fumbles(k, to, t, e, g) {
+    play(k, to, t, g, ['cloth', 0.33], ['gasp', 0.35, 0.11]);
+    const land = t + any(0.31, 0.46);
+    contact(k, to, land, e, 0.78 * g);
+    contact(k, to, land + 0.126, e, 0.23 * g);
+  },
+  choking(k, to, t, e, g) {
+    play(k, to, t, g, ['gasp', 0.41, 0, { seconds: 0.32 }], ['cough', 0.58, 0.27], ['inhale', 0.3, 1.29, { seconds: 0.48 }]);
+  },
+  saved(k, to, t, e, g) {
+    play(k, to, t, g, ['thud', 0.48], ['cloth', 0.31, 0.02], ['inhale', 0.54, 0.23], ['exhale', 0.39, 1.13]);
+  },
+  flinches(k, to, t, e, g) {
+    play(k, to, t, g, ['scrape', 0.24, 0, { offset: 0.13, seconds: 0.11 }], ['gasp', 0.54, 0.031], ['step', 0.33, 0.26]);
+  },
+  mixed_up(k, to, t, e, g) {
+    play(k, to, t, g, ['tap', 0.24], ['paper', 0.3, 0.04, { seconds: 0.37 }], ['grunt', 0.24, 0.29]);
+  },
+  missed_step(k, to, t, e, g) {
+    play(k, to, t, g, ['split', 0.57], ['gasp', 0.45, 0.092], ['thud', 0.54, 0.28], ['splash', 0.67, 0.31]);
+  },
+  cold_stolen(k, to, t, e, g) {
+    play(k, to, t, g, ['knock', 0.31, 0, { cutoff: 1400 }], ['water', 0.48, 0.088, { seconds: 0.92 }]);
+  },
+  overflows(k, to, t, e, g) {
+    play(k, to, t, g, ['water', 0.64, 0, { attack: 0.24, seconds: 2.13 }], ['drip', 0.47, 0.29, { seconds: 1.27 }]);
+  },
+  leaps_out(k, to, t, e, g) {
+    play(k, to, t, g, ['splash', 0.81], ['gasp', 0.48, 0.047], ['step', 0.47, 0.52], ['skid', 0.29, 0.67, { offset: 1.21, seconds: 0.26 }]);
+  },
+  too_hot(k, to, t, e, g) {
+    play(k, to, t, g, ['steam', 0.51, 0, { seconds: 0.92 }], ['fallCry', 0.37, 0.127, { seconds: 0.49 }], ['splash', 0.47, 0.32]);
+  },
+  no_air(k, to, t, e, g) {
+    play(k, to, t, g, ['inhale', 0.44], ['knock', 0.44, 0.11, { cutoff: 1100 }], ['cloth', 0.22, 0.91]);
+  },
+  shaken(k, to, t, e, g) {
+    contact(k, to, t, e, 0.4 * g);
+    play(k, to, t, g, ['creak', 0.26, 0.018, { offset: 0.39, seconds: 0.27 }], ['chain', 0.19, 0.12, { seconds: 0.32 }]);
+  },
+  hisses(k, to, t, e, g) {
+    play(k, to, t, g, ['steam', 0.4, 0, { attack: 0.12, seconds: 1.26 }], ['kettle', 0.49, 0.18]);
+  },
+  sets(k, to, t, e, g) {
+    play(k, to, t, g, ['bubble', 0.3, 0, { seconds: 0.46 }], ['creak', 0.24, 0.21, { cutoff: 1150 }]);
+  },
+  overdosed(k, to, t, e, g) {
+    play(k, to, t, g, ['drop', 0.41], ['sizzle', 0.3, 0.08, { seconds: 1.23 }], ['bubble', 0.33, 0.32, { seconds: 1.07 }]);
+  },
+  fumes(k, to, t, e, g) {
+    play(k, to, t, g, ['bubble', 0.32, 0, { seconds: 1.4 }], ['hiss', 0.49, 0.11, { attack: 0.23 }]);
+  },
+  eaten_away(k, to, t, e, g) {
+    play(k, to, t, g, ['sizzle', 0.37, 0, { seconds: 0.78 }], ['plaster', 0.28, 0.31, { seconds: 0.21 }]);
+    k.hit(to, t + 0.48, part(e), 0.38 * g, 2.3);
+  },
+  put_out(k, to, t, e, g) {
+    play(k, to, t, g, ['splash', 0.54], ['sizzle', 0.52, 0.052, { seconds: 0.84 }], ['exhale', 0.29, 0.63]);
+  },
+  goes_up(k, to, t, e, g) {
+    play(k, to, t, g, ['whoosh', 0.43], ['flame', 0.46, 0.068], ['fallCry', 0.51, 0.21]);
+  },
+
+  // Public rooms and mechanical attractions.
+  trick(k, to, t, e, g) {
+    play(k, to, t, g, ['ratchet', 0.37, 0, { seconds: 0.124 }], ['scrape', 0.44, 0.073, { seconds: 0.23 }],
+      ['wood', 0.75, 0.24], ['steel', 0.48, 0.25]);
+  },
+  flings(k, to, t, e, g) {
+    play(k, to, t, g, ['motor', 0.41, 0, { seconds: 0.52 }], ['whoosh', 0.38, 0.14], ['china', 0.58, 0.37], ['ceramic', 0.48, 0.59]);
+  },
+  blurts(k, to, t, e, g) {
+    play(k, to, t, g, ['parrot2', 0.48], ['parrot', 0.3, 0.47], ['gasp', 0.34, 0.94]);
+  },
+  squawk(k, to, t, e, g) {
+    play(k, to, t, g, ['parrot', 0.51], ['brass', 0.17, 0.29, { seconds: 0.21 }]);
+  },
+  takes_pistol(k, to, t, e, g) {
+    play(k, to, t, g, ['open', 0.28, 0, { seconds: 0.22 }], ['cloth', 0.36, 0.097], ['close', 0.4, 0.35]);
+  },
+  pistol_fires(k, to, t, e, g) {
+    play(k, to, t, g, ['pistol', 0.76], ['brass', 0.21, any(0.27, 0.34)]);
+  },
+  turns_round(k, to, t, e, g) {
+    play(k, to, t, g, ['creak', 0.53], ['scrape', 0.43, 0.136], ['door', 0.44, 0.97], ['paper', 0.22, 1.09]);
+  },
+  arcs(k, to, t, e, g) {
+    play(k, to, t, g, ['zap', 0.71, 0, { seconds: 0.29 }], ['buzz', 0.25, 0.054, { seconds: 0.32 }]);
+  },
+  drops_in(k, to, t, e, g) {
+    play(k, to, t, g, ['door', 0.39], ['fallCry', 0.42, 0.073, { seconds: 0.92 }], ['thud', 0.43, 0.99, { cutoff: 1300 }]);
+  },
+  foretold(k, to, t, e, g) {
+    play(k, to, t, g, ['ratchet', 0.35, 0, { seconds: 0.34 }], ['bell', 0.27, 0.32], ['paper', 0.45, 0.48]);
+  },
+  rocks(k, to, t, e, g) {
+    play(k, to, t, g, ['creak', 0.53], ['thud', 0.45, 0.19], ['coins', 0.38, 0.28, { seconds: 0.75 }], ['wood', 0.29, 0.61]);
+  },
+  swings(k, to, t, e, g) {
+    play(k, to, t, g, ['cable', 0.45], ['whoosh', 0.41, 0.27], ['creak', 0.26, 0.74]);
+  },
+  beckons(k, to, t, e, g) {
+    play(k, to, t, g, ['key', 0.27], ['ratchet', 0.26, 0.08, { seconds: 0.33 }], ['bell', 0.34, 0.36]);
+  },
+  gong(k, to, t, e, g) {
+    play(k, to, t, g, ['gong', 0.79], ['wood', 0.13, 0.021, { seconds: 0.103 }]);
+  },
+  gets_loose(k, to, t, e, g) {
+    play(k, to, t, g, ['brass', 0.35], ['canvas', 0.32, 0.046], ['parrot', 0.46, 0.19]);
+  },
+  jackpot(k, to, t, e, g) {
+    play(k, to, t, g, ['key', 0.38], ['bell', 0.49, 0.078], ['coins', 0.79, 0.19], ['brass', 0.21, 0.91]);
+  },
+  flocks(k, to, t, e, g) {
+    play(k, to, t, g, ['steps', 0.58], ['cloth', 0.31, 0.098], ['step', 0.3, 0.49]);
+  },
+  sticks_up(k, to, t, e, g) {
+    play(k, to, t, g, ['tap', 0.31], ['wood', 0.39, 0.021, { seconds: 0.17 }], ['cable', 0.17, 0.091]);
+  },
+  lunges(k, to, t, e, g) {
+    play(k, to, t, g, ['cable', 0.54], ['whoosh', 0.57, 0.041], ['steel', 0.71, 0.19], ['chain', 0.32, 0.26]);
+  }
 };
