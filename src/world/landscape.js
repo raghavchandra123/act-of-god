@@ -105,12 +105,56 @@ export function makeForest(lighting) {
   const group = new THREE.Group(), plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), fine = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, alphaToCoverage: true });
   plain.onBeforeCompile = s => { Object.assign(s.uniforms, { uAir, uTime, uWind }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uAir; uniform float uTime, uWind;').replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb=mix(vColor.rgb,vec3(.014,.036,.028),uAir.z*.72);').replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}`); }; plain.customProgramCacheKey = () => 'fir';
   fine.onBeforeCompile = s => { Object.assign(s.uniforms, { uAir, uTime, uWind, uNoise }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 leaf; varying vec3 vLf; uniform float uTime, uWind;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvLf=leaf; ${SWAY}`); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLf; uniform vec4 uAir; uniform sampler2D uNoise;').replace('#include <color_fragment>', NEEDLES); }; fine.customProgramCacheKey = () => 'needles';
-  const skins = [fine, plain].map(m => lighting.wrap(m, { room: 13 })), kinds = [1, 2, 3].map(k => [firGeometry(k), firGeometry(k, 0.026, 0.070, 5)]), sets = new Map(), o = new THREE.Object3D(); let s = 99; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const skins = [fine, plain].map(m => lighting.wrap(m, { room: 13 })), kinds = [1, 2, 3].map(k => [firGeometry(k), firGeometry(k, 0.026, 0.070, 5)]), sets = kinds.map(() => []), o = new THREE.Object3D(); let s = 99; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   let count = 0; for (let i = 0; i < 16000 && count < 3600; i++) {
     const far = r() < 0.72, x = (r() - 0.5) * (far ? 560 : 260), z = far ? -20 - r() ** 1.5 * 300 : 20 + r() * 110, y = height(x, z, false); if (Math.abs(x) < 60 && z > -24 && z < 22 || Math.hypot((x + 5) / 31, (z - 32.5) / 21) < 1 || z > 0 && Math.abs(x) < 52 + (z - 60) * 0.1 || z > 60 && Math.abs(x) < 64) continue; if (y > 96 + r() * 40 || N(x * 0.03 + 9, z * 0.03) < 0.36) continue;
-    const h = (7 + r() * 9) * (y > 60 ? 0.7 : 1); o.position.set(x, height(x, z) - 0.3, z); o.rotation.set((r() - 0.5) * 0.06, r() * 6.28, (r() - 0.5) * 0.06); o.scale.set(h * (0.9 + r() * 0.35), h, h * (0.9 + r() * 0.35)); o.updateMatrix(); count++; if (z < 0 && Math.abs(x - 41) < 3.6) continue; const strip = Math.floor(x / (125 - z) * 9), key = `${z > 0 ? 'near' : 'far'} ${strip} ${i % 3}`; if (!sets.has(key)) sets.set(key, []); sets.get(key).push(o.matrix.clone());
+    const h = (7 + r() * 9) * (y > 60 ? 0.7 : 1); o.position.set(x, height(x, z) - 0.3, z); o.rotation.set((r() - 0.5) * 0.06, r() * 6.28, (r() - 0.5) * 0.06); o.scale.set(h * (0.9 + r() * 0.35), h, h * (0.9 + r() * 0.35)); o.updateMatrix(); count++; if (z < 0 && Math.abs(x - 41) < 3.6) continue; sets[i % 3].push(o.matrix.clone());
   }
-  for (const [key, list] of sets) kinds[+key.at(-1)].forEach((g, far) => { const mesh = new THREE.InstancedMesh(g, skins[far], list.length); list.forEach((q, i) => mesh.setMatrixAt(i, q)); mesh.computeBoundingSphere(); mesh.userData.far = !!far; mesh.visible = !far; group.add(mesh); }); group.userData.close = close => { for (const c of group.children) c.visible = c.userData.far !== close; }; return group;
+  const batches = [0, 1].map(lod => kinds.map((pair, i) => {
+    const batch = grove(pair[lod], skins[lod], sets[i]);
+    batch.mesh.visible = !lod; group.add(batch.mesh);
+    return batch;
+  }));
+  group.userData.close = (close, frustum) => {
+    const active = close ? 0 : 1;
+    for (const batch of batches[1 - active]) batch.mesh.visible = false;
+    for (const batch of batches[active]) batch.show(frustum);
+  };
+  return group;
+}
+
+// A single strip of firs can span hundreds of metres in depth. Its bounding
+// sphere still intersects a 16x scope even when every fir is out of frame.
+// Keep one fixed buffer per species and LOD, packing only the trees in view.
+function grove(geometry, material, trees) {
+  const mesh = new THREE.InstancedMesh(geometry, material, trees.length);
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  geometry.computeBoundingBox();
+  const local = geometry.boundingBox.clone();
+  // Include the maximum vertex displacement in SWAY, before model rotation.
+  local.expandByVector(new THREE.Vector3(.03, 0, 0));
+  const slots = new Int32Array(trees.length);
+  const boxes = trees.map((matrix, i) => {
+    mesh.setMatrixAt(i, matrix);
+    slots[i] = i;
+    return local.clone().applyMatrix4(matrix);
+  });
+  function show(frustum) {
+    let count = 0, dirty = false;
+    for (let i = 0; i < boxes.length; i++) {
+      if (frustum && !frustum.intersectsBox(boxes[i])) continue;
+      if (slots[count] !== i) {
+        mesh.setMatrixAt(count, trees[i]);
+        slots[count] = i;
+        dirty = true;
+      }
+      count++;
+    }
+    mesh.count = count; mesh.visible = count > 0;
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
+  }
+  return { mesh, show };
 }
 
 function makeBanks() {

@@ -13,7 +13,8 @@ export function outline(camera, { at, turn, half: h }) {
 
 // While the first point of the winch is set: which end would move, and where it would stop.
 export class Line {
-  constructor(stage, view, art) { this.view = view; this.sprites = new Sprites(48, art); stage.scene.add(this.sprites.mesh); this.last = null; this.fade = this.sure = this.shown = this.set = 0; this.way = this.sent = null; }
+  constructor(stage, view, art) { this.view = view; this.sprites = new Sprites(48, art); stage.scene.add(this.sprites.mesh); this.clear(); }
+  clear() { this.last = null; this.fade = this.sure = this.shown = this.set = 0; this.way = this.sent = null; }
   update(dt, s) {
     const on = !!s?.pull && !!s.first && !!s.hover; if (on) { if (this.last?.pull !== s.pull) this.sure = 0; this.last = { pull: s.pull, a: s.first.at, b: s.hover.at }; } this.fade = clamp(this.fade + dt * (on ? 8 : -6), 0, 1); this.sure = clamp(this.sure + (this.last?.pull.stop ? dt * 7 : -1), 0, 1); if (!this.fade) this.last = null;
     this.push(dt, s); this.special(dt, s); this.sprites.begin(0); if (this.sent) this.send(this.sent, this.set, 1 + clamp(this.view.k ?? 0, 0, 1) * 0.3); if (this.way) this.swing(this.way, this.shown, 1 + clamp(this.view.k ?? 0, 0, 1) * 0.3); if (this.last) this.draw(this.last, this.fade, 1 + clamp(this.view.k ?? 0, 0, 1) * 0.3); this.sprites.end();

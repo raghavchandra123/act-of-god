@@ -25,6 +25,7 @@ import { Desk } from './play/desk.js';
 import { Sound } from './play/sound.js';
 import { load, save, offers, fresh, buy, told } from './play/career.js';
 import { nudge } from './play/swing.js';
+import { pointer, wheel } from './play/controls.js';
 
 const BREATH = ['ShiftLeft', 'ShiftRight'], SLICE = 6, DIM = 0.3, $ = id => document.getElementById(id), canvas = document.querySelector('canvas'), loading = $('loading');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); const pace = new Pace(devicePixelRatio); renderer.setPixelRatio(pace.ratio); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NoToneMapping;
@@ -33,9 +34,22 @@ const stage = new Stage(renderer); await stage.load(k => (loading.textContent = 
 const view = new View(renderer, stage), plan = new Plan(stage, view), line = new Line(stage, view, plan.sprites.uniforms.uArt.value), sound = new Sound(), hud = new Hud(), coach = new Coach(stage, view, plan.sprites.uniforms.uArt.value), lessons = LESSONS.map((_, i) => lessonContract(i)), desk = new Desk(sound), held = new Set(), game = (window.game = { stage, view, plan, renderer, sound, desk, hud, coach, held, session: null, turn: null, ready: null, career: load(), state: 'home', frames: 0, idle: null });
 const fit = () => { renderer.setSize(innerWidth, innerHeight); view.resize(innerWidth, innerHeight); }; addEventListener('resize', fit); fit(); const sharpen = r => { if (!r) return; renderer.setPixelRatio(r); view.resize(innerWidth, innerHeight); };
 
-const lock = (tries = 8) => { if (game.headless || document.pointerLockElement) return; canvas.requestPointerLock()?.catch?.(() => { if (tries > 0 && game.state === 'hunt') setTimeout(lock, 250, tries - 1); }); }, unlock = () => { if (document.pointerLockElement) document.exitPointerLock(); };
-function backdrop() { const c = makeContract(offers(game.career)[0].seed), { world } = buildWorld(c); world.run(3); game.crowd?.dispose(); stage.open(world); game.crowd = new Crowd(stage, world); game.idle = world; view.scoped = false; view.yaw = -0.13; view.pitch = -0.012; view.wantX = view.x = -4; }
-function home() { game.state = 'home'; leave(); game.session?.close(); game.session = null; hud.close(); coach.close(); unlock(); backdrop(); tray(); }
+const { lock, unlock } = pointer(canvas, document, () => game.state === 'hunt' && !game.headless);
+function leaveWorld() {
+  // Previews and active cases own separate Rapier worlds. Retire only the one
+  // being displayed, after all overlays and moving pieces have detached.
+  const previous = game.idle ?? game.session?.world;
+  if (!previous) return;
+  held.clear();
+  plan.clear(); plan.cool(); plan.world = null; line.clear();
+  game.crowd?.dispose();
+  if (game.session) game.session.close();
+  else stage.close();
+  game.idle = game.crowd = game.session = null;
+  previous.physics.free();
+}
+function backdrop() { const c = makeContract(offers(game.career)[0].seed), { world } = buildWorld(c); world.run(3); stage.open(world); game.crowd = new Crowd(stage, world); game.idle = world; view.reset(-4, -0.13); }
+function home() { game.state = 'home'; leave(); hud.close(); coach.close(); unlock(); leaveWorld(); backdrop(); tray(); }
 const leave = () => { game.ready?.drop(); game.ready = null; }, prepare = (c, start = null) => { if (game.ready?.contract === c) return; leave(); game.ready = new Ready(c, start); };
 const trained = () => { game.career = { ...game.career, trained: true }; save(game.career); }, train = () => { sound.start(); sound.tap(); teach(0); };
 const tray = () => { if (!game.career.done && !game.career.trained) prepare(lessons[0], 0); desk.home(game.career, { take: brief, near: o => prepare(desk.contract(o)), ledger: () => desk.ledger(game.career, { back: home }), shop: () => shop(tray), train, skip: () => { trained(); tray(); } }); };
@@ -43,8 +57,8 @@ const seen = c => { game.career = told(c); save(game.career); return game.career
 function brief(offer) { const c = desk.contract(offer); prepare(c); setWeather(stage, c.weather); sound.start(); sound.tap(); game.state = 'brief'; desk.brief(game.career, offer, { back: tray, go: kit => hunt(offer, kit) }); }
 function enter(offer, career, kit, again = null) {
   const { ready } = game; game.ready = null; game.swing = game.turn = null; sharpen(pace.contract());
-  game.crowd?.dispose(); game.crowd = null; stage.close(); game.idle = null; game.session?.close(); const s = (game.session = new Session(stage, view, offer, career, kit, { ready, again })); game.kit = kit; game.state = 'hunt'; desk.hide(); hud.open(s); view.scoped = false; view.wantX = view.x = -2; view.yaw = 0; view.pitch = -0.012;
-  s.on((kind, d) => { if (kind === 'event') sound.event(d); else if (kind === 'crack') sound.crack(); else if (kind === 'pane') sound.shatter('glass', 0.3, 0.04); else if (kind === 'refused' || kind === 'tool' || kind === 'first' || kind === 'released') sound.tap(); else if (kind === 'lost') sound.stamp(); else if (d.which === 'focus' || d.spent === 'focus') { sound.breath(false); for (const k of BREATH) held.delete(k); } }); lock(); return s;
+  leaveWorld(); view.reset(-2, 0); const s = (game.session = new Session(stage, view, offer, career, kit, { ready, again })); sound.enter(s.world); game.kit = kit; game.state = 'hunt'; desk.hide(); hud.open(s);
+  s.on((kind, d) => { if (kind === 'event') sound.event(d); else if (kind === 'crack') sound.crack(s.rifle.reload); else if (kind === 'pane') sound.shatter('glass', 0.3, 0.04); else if (kind === 'refused' || kind === 'tool' || kind === 'first' || kind === 'released') sound.tap(); else if (kind === 'lost') sound.stamp(); else if (d.which === 'focus' || d.spent === 'focus') { sound.breath(false); for (const k of BREATH) held.delete(k); } }); lock(); return s;
 }
 function hunt(offer, kit, again = null) {
   prepare(desk.contract(offer)); const s = enter(offer, again?.before ?? game.career, kit, again); hud.say(`Somewhere in there is ${s.target.name}, in crimson.`, 5200, true);
@@ -56,26 +70,34 @@ function teach(i) {
 }
 function turn(dt) { const t = game.turn; if ((t.left -= dt) < DIM) coach.dim(); if (t.left > 0) return; game.turn = null; if (lessons[t.to]) teach(t.to); else graduate(); }
 function graduate() { trained(); game.state = 'report'; hud.close(); coach.close(); unlock(); desk.graduate({ go: home, first: !game.career.done }); }
-function pause() { if (game.state !== 'hunt') return; game.state = 'pause'; unlock(); const { lesson } = game.session; desk.pause({ resume, lesson, redo: () => { resume(); coach.redo(); }, leave: lesson ? () => { trained(); home(); } : home }); }
+function pause() { if (game.state !== 'hunt') return; game.state = 'pause'; held.clear(); unlock(); const { lesson } = game.session; desk.pause({ resume, lesson, redo: () => { resume(); coach.redo(); }, leave: lesson ? () => { trained(); home(); } : home }); }
 function resume() { game.state = 'hunt'; desk.hide(); lock(); }
 Object.assign(game, { home, brief, hunt, teach, pause, resume });
 
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && game.state === 'hunt' && !game.session.filing) pause(); });
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === canvas && game.state !== 'hunt') unlock();
+  else if (!document.pointerLockElement && game.state === 'hunt' && !game.session.filing) pause();
+});
 addEventListener('mousemove', e => { if (game.state === 'hunt' && (document.pointerLockElement || game.headless)) { const by = game.swing ? nudge(game.swing, e.movementX, e.movementY) : { x: e.movementX, y: e.movementY }; if (by) { game.swing = null; view.look(by.x, by.y); } } });
 canvas.addEventListener('mousedown', e => { if (game.state !== 'hunt') return; sound.start(); if (!document.pointerLockElement && !game.headless) return lock(); if (e.button === 2) { if (game.session.first) return game.session.back(); view.scoped = !view.scoped; sound.tap(); } else if (e.button === 0) game.session.shoot(); });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { if (game.state !== 'hunt') return; if (!view.scoped && e.deltaY < 0) view.scoped = true; else if (view.scoped && view.mag <= 3 && e.deltaY > 0) view.scoped = false; else view.mag = Math.min(16, Math.max(3, view.mag * Math.exp(-e.deltaY * 0.0022))); }, { passive: true });
+addEventListener('wheel', e => { if (game.state === 'hunt') wheel(view, e); }, { passive: true });
 addEventListener('keydown', e => {
   if (e.repeat) return; if (e.code === 'Escape' && game.state === 'hunt' && !document.pointerLockElement) return pause(); if (game.state !== 'hunt') return; const s = game.session; held.add(e.code); if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
   if (e.code === 'Space') { s.still(); sound.tap(); } else if (e.code.startsWith('Digit') && s.kit[+e.code[5] - 1]) s.pick(+e.code[5] - 1); else if (e.code === 'KeyQ') s.pick(null); else if (e.code === 'KeyE') s.special(); else if (e.code === 'KeyG') s.go(); else if (e.code === 'Enter') s.file(); else if (e.code === 'KeyT') { const x = s.vantage(); if (x === null) hud.say(`${s.target.name} is out of sight for now.`); else view.wantX = x; plan.remind(); s.tell('find'); game.swing = { left: 1.8 }; } else if (BREATH.includes(e.code) && s.breathe()) sound.breath(true);
 });
-addEventListener('keyup', e => { if (held.delete(e.code) && BREATH.includes(e.code) && game.state === 'hunt') sound.breath(false); }); addEventListener('blur', () => held.clear());
+addEventListener('keyup', e => { if (held.delete(e.code) && BREATH.includes(e.code) && game.state === 'hunt') sound.breath(false); });
+addEventListener('blur', () => {
+  held.clear();
+  if (game.state === 'hunt' && !game.session.filing) pause();
+});
 
 function swing(dt) { const t = game.session.whereabouts(), c = view.camera.position, dx = t.x - c.x, dy = t.y - c.y, dz = t.z - c.z, k = 1 - Math.exp(-7 * dt); view.yaw += (Math.atan2(-dx, -dz) - view.yaw) * k; view.pitch += (Math.atan2(dy, Math.hypot(dx, dz)) - view.pitch) * k; if ((game.swing.left -= dt) <= 0 && Math.abs(view.wantX - view.x) < 0.1) game.swing = null; }
 let acc = 0; game.tick = dt => {
   game.ready?.work(SLICE);
   const s = game.session, live = game.state === 'hunt'; let ds = dt; if (s) { if (live) { const breath = BREATH.some(k => held.has(k)); if (s.mode !== 'still') s.mode = breath && s.meters.can('focus') ? 'focus' : held.has('KeyF') && !coach.halt ? 'fast' : 'live'; const go = (held.has('KeyD') || held.has('ArrowRight') ? 1 : 0) - (held.has('KeyA') || held.has('ArrowLeft') ? 1 : 0); view.wantX = Math.min(LANE.max, Math.max(LANE.min, view.wantX + go * dt * 11)); if (game.swing) swing(dt); ds = s.update(dt); } else ds = 0; } else if (game.idle) { acc += dt; while (acc >= DT) { game.idle.step(); acc -= DT; } game.crowd.update(dt, 1); view.yaw = -0.13 + Math.sin(stage.time * 0.05) * 0.03; }
-  stage.update(ds, s); view.update(dt, { still: s?.mode === 'focus' || s?.mode === 'still', stopped: s?.mode === 'still', sway: s ? s.rifle.sway : 1 }); plan.update(dt, live ? s : null); line.update(dt, live ? s : null); coach.update(dt, live ? s : null, held.has('KeyR')); stage.perch.shown = !['home', 'brief'].includes(game.state); stage.perch.update(dt, view); stage.shadows(s && live ? [...new Set([(s.hover?.thing ?? s.hover?.person)?.room?.id, s.target.room?.id].filter(Boolean))].map(id => stage.roomIndex(id)) : null); view.render(dt); hud.update(view, !live); if (live && game.turn) turn(dt); const w = stage.world;
+  const cameraDt = game.state === 'pause' ? 0 : dt;
+  stage.update(ds, s); view.update(cameraDt, { still: s?.mode === 'focus' || s?.mode === 'still', stopped: s?.mode === 'still', sway: s ? s.rifle.sway : 1 }); plan.update(dt, live ? s : null); line.update(dt, live ? s : null); coach.update(dt, live ? s : null, held.has('KeyR')); stage.perch.shown = !['home', 'brief'].includes(game.state); stage.perch.update(cameraDt, view, s?.rifle.reload); stage.shadows(s && live ? [...new Set([(s.hover?.thing ?? s.hover?.person)?.room?.id, s.target.room?.id].filter(Boolean))].map(id => stage.roomIndex(id)) : null); view.render(dt); hud.update(view, !live); if (live && game.turn) turn(dt); const w = stage.world;
   sound.update({ view, world: w, music: !!w && ['home', 'brief', 'hunt'].includes(game.state) && w.circuits.get('hall').on && !w.events.some(e => e.kind === 'alarm' || e.kind === 'explosion'), wind: stage.weather?.wind ?? 0.4, rate: game.state === 'pause' ? 0 : s && live ? s.rate() : 1 }); game.frames++;
 };
 home(); stage.effects.warm(stage.world.rooms.get('hall'), new THREE.Vector3(-4, 3, 2)); view.update(0); stage.perch.update(0, view); plan.warm(stage.world.rooms.get('hall'), new THREE.Vector3(-4, 3, 2)); view.warm(); view.render(0); stage.effects.cool(); plan.cool(); let last = performance.now(); renderer.setAnimationLoop(() => { const n = performance.now(), ms = n - last; last = n; if (game.manual) return; if (game.state === 'hunt') sharpen(pace.frame(ms)); game.tick(Math.min(0.05, ms / 1000)); }); loading.classList.add('gone');
