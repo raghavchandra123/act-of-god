@@ -142,7 +142,14 @@ export class Effects {
   }
   glisten(world) { this.relit = 0.4; const things = [...world.things.values()].filter(t => !t.gone); this.glass.light([...this.opened].flatMap(r => this.lampsIn(r, things))); }
   smash(e, world) {
-    const [inside, outside] = [-1, 0.8].map(z => world.roomAt({ x: e.at.x, y: e.at.y, z })?.min.y ?? 0); for (const z of [-1, 0.8]) this.opened.add(world.roomAt({ x: e.at.x, y: e.at.y, z }) ?? world.rooms.get('terrace')); this.glisten(world); this.glass.smash(e.pane, e, { inside, outside }); this.shatter(e.at, { x: 0.45, y: 0.45, z: 0.02 }, 'glass', 36, 1.6, e.dir < 0 ? inside : outside);
+    const terrace = world.rooms.get('terrace');
+    const [inside, outside] = [-1, 0.8].map(z => world.roomAt({ x: e.at.x, y: e.at.y, z }) ?? terrace);
+    for (const room of [inside, outside]) if (room) this.opened.add(room);
+    this.glisten(world);
+    const floors = { inside: inside?.min.y ?? 0, outside: outside?.min.y ?? 0, balcony: outside?.balcony ? outside : null, below: terrace?.min.y ?? 0 };
+    this.glass.smash(e.pane, e, floors);
+    const direction = e.dir < 0 ? -1 : 1;
+    this.shatter(e.at, { x: 0.08, y: 0.08, z: 0.01 }, 'glass', 36, 1.6, direction < 0 ? floors.inside : floors.outside, v2.set(0, 0, direction));
     this.marks.forEach((q, i) => { if (q?.pane && this.glass.within(e.pane, q.pane)) { this.holeMesh.setMatrixAt(i, NONE); this.marks[i] = null; this.holeMesh.instanceMatrix.needsUpdate = true; } });
   }
 

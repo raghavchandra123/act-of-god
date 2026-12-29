@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { MATERIALS } from '../../sim/materials.js';
+import { fracture } from './fracture.js';
 import { flight } from '../../sim/falls.js';
 
 export const SPARK_AT = 0.12;
@@ -91,8 +92,4 @@ export function tuck(g, hide) {
 }
 
 export function brightest(p, lamps) { let best = null, most = 0; for (const l of lamps) { const s = l.power / (2 + (l.x - p.x) ** 2 + (l.y - p.y) ** 2 + (l.z - p.z) ** 2); if (s > most) { most = s; best = l; } } return best; }
-export function shardsOf(p, { at, dir, speed }, floors, random = Math.random) {
-  const w = p.x1 - p.x0, h = p.y1 - p.y0, n = clamp(Math.round(w * h * 10), 50, 120), out = [];
-  for (let i = 0; i < n; i++) { const x = p.x0 + random() * w, y = p.y0 + random() * h, near = 1 / (0.5 + Math.hypot(x - at.x, y - at.y)), side = random() < 0.84 ? dir : -dir, big = random(); out.push({ x, y, z: (p.z ?? 0) + side * 0.03, vx: (x - at.x) * near * (0.4 + random()), vy: (y - at.y) * near * 0.6 + random() * 0.6 - 0.5, vz: side * (0.35 + random() * 0.7 + Math.min(9, speed) * near * 0.45 * random()), s: 0.045 + big ** 6 * 0.28, wait: Math.min(0.35, Math.hypot(x - at.x, y - at.y) * 0.05 + random() * 0.12), floor: side < 0 ? floors.inside : floors.outside }); }
-  return out;
-}
+export function shardsOf(p, hit, floors, random) { return fracture(p, hit, floors, random).shards; }
