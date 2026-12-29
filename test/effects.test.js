@@ -205,3 +205,63 @@ test('a leak is drawn and lit in the room where the thing lies now, not where it
   const w = hotel(), kitchen = w.rooms.get('kitchen'), balcony = w.rooms.get('balcony_w'), pos = { x: (kitchen.min.x + kitchen.max.x) / 2, y: 0.4, z: -6 }, eye = Object.assign(Object.create(Effects.prototype), { world: w, shine: () => 1, warmth: new Map() }); eye.clear(); eye.spot = () => ({ ...pos, dx: 0, dz: 1, wide: 0.1 });
   for (let i = 0; i < 20; i++) eye.vent(thing('patio_heater', { pos, room: balcony, half: { x: 0.4, y: 1.1, z: 0.4 } }), { fluid: 'gas', part: 'hose' }, 0.1); assert.ok(eye.puffs.length > 20, `${eye.puffs.length} puffs`); assert.ok(eye.puffs.every(p => p.room === kitchen && p.floor === kitchen.min.y && p.ceil === kitchen.max.y));
 });
+
+test('blast smoke travels the same distance when stepping slowly or skipping ahead', () => {
+  function plume(frames, wait, drag) {
+    const eye = Object.assign(Object.create(Effects.prototype), { puffs: [], smoke: { put() {} } });
+    eye.waft({ x: 0, y: 5, z: 0, vx: 19.5, vy: 6, vz: -13, rise: 1.5, size: .5, floor: 0, ceil: 20, wait, drag });
+    for (const dt of frames) eye.drift(dt);
+    return eye.puffs[0];
+  }
+  for (const drag of [13, 3.2, 0]) for (const wait of [0, .0625, .14]) {
+    const reference = plume(Array(60).fill(1 / 120), wait, drag);
+    const age = .5 - wait, flight = drag ? (1 - Math.exp(-age * drag)) / drag : age;
+    for (const frames of [[.25, .25], [.05, .12, .15, .18], Array(30).fill(1 / 60)]) {
+      const p = plume(frames, wait, drag);
+      assert.ok(Math.abs(p.t - age) < 1e-8, 'consume only the part of a frame before emission');
+      assert.ok(Math.abs(p.x - flight * 19.5) < 1e-8, 'the first frame includes the fast part of the burst');
+      assert.ok(Math.abs(p.y - (5 + age * 1.5 + flight * 4.5)) < 1e-8, 'hot smoke rises after it loses momentum');
+      for (const axis of ['x', 'y', 'z', 'vx', 'vy', 'vz']) assert.ok(Math.abs(p[axis] - reference[axis]) < 1e-8, axis);
+    }
+  }
+});
+
+function renderBlast(steam, steps) {
+  const room = { id: 'hall', min: { y: 0 }, max: { y: 8 } };
+  const world = { roomAt: () => room, rooms: new Map([['terrace', {}]]) };
+  const fragments = [], lights = [], glints = [];
+  const fx = Object.assign(Object.create(Effects.prototype), {
+    world, warmth: new Map(), shine: () => .75,
+    shatter: (at, half, material) => fragments.push(material),
+    lamp: (...args) => lights.push(args),
+    glint: { put: (...args) => glints.push(args) }
+  });
+  fx.clear();
+  fx.blast({ x: 1, y: 1, z: -4 }, 55, room, steam);
+  for (const step of steps) {
+    glints.length = lights.length = 0;
+    fx.after(world, step);
+  }
+  return { fx, fragments, lights, glints };
+}
+
+test('the blast light and expanding cloud show the same instant at 5x', () => {
+  const fast = renderBlast(false, [.25]);
+  const normal = renderBlast(false, Array(5).fill(.05));
+  assert.deepEqual(fast.lights, normal.lights);
+  assert.deepEqual(fast.glints, normal.glints);
+  assert.ok(fast.lights.length && fast.glints.length);
+  assert.ok(fast.fx.puffs.some(p => p.kind === KIND.soot && p.heat > 0));
+  assert.ok(fast.fx.sparks.some(s => s.lift));
+  assert.ok(renderBlast(false, [.02]).glints.length > fast.glints.length);
+});
+
+test('pressure vessels vent steam and droplets with a shock front, without embers or firelight', () => {
+  const { fx, fragments, lights, glints } = renderBlast(true, [.08]);
+  assert.ok(fx.puffs.some(p => p.kind === KIND.steam && Math.hypot(p.vx, p.vy, p.vz) > 0));
+  assert.ok(fx.puffs.every(p => !p.heat && p.kind !== KIND.soot));
+  assert.ok(fragments.includes('steel'));
+  assert.ok(fx.sparks.length && fx.sparks.every(p => p.kind === 2 && p.lit === .75));
+  assert.equal(lights.length, 0);
+  assert.deepEqual(glints.map(g => g[5]), [3]);
+});

@@ -76,12 +76,36 @@ export class Effects {
   flash(at, power, color, life = 0.35) { this.flashes.push({ x: at.x, y: at.y, z: at.z, power, color, t: 0, life }); }
 
   blast(at, power, room, steamy = false) {
-    const ledge = room?.outdoors && room.min.y > 2, R = 0.55 + Math.sqrt(power) * 0.24, floor = room?.min.y ?? 0, ceil = room && !room.outdoors ? room.max.y : 99, c = { x: at.x, y: Math.max(at.y, floor + 0.45), z: at.z, floor }, b = { room, floor, ceil }, ground = { ...b, kind: room && !room.outdoors ? KIND.dust : KIND.snow }; this.blasts.push({ ...c, R, power, t: 0, room }); for (const p of this.puffs) if (p.kind === KIND.gas && Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) < R * 3) p.t = p.life;
-    for (let i = 0; i < 26; i++) { const d = outward(), far = R * Math.cbrt(Math.random()) * 0.95; this.waft({ ...b, ...c, kind: KIND.soot, vx: d.x * far * 13, vy: (d.y * 0.7 + 0.3) * far * 13, vz: d.z * far * 13, drag: 13, rise: 0.9 + Math.random() * 1.1, size: R * (0.42 + Math.random() * 0.3), grow: 1.1, life: 1.7 + Math.random() * 1.4, dense: 0.92, heat: 1.15, cool: 0.38 + Math.random() * 0.5, quick: 60 }); }
+    const ledge = room?.outdoors && room.min.y > 2, R = 0.55 + Math.sqrt(power) * 0.24, floor = room?.min.y ?? 0, ceil = room && !room.outdoors ? room.max.y : 99, c = { x: at.x, y: Math.max(at.y, floor + 0.45), z: at.z, floor }, b = { room, floor, ceil }, ground = { ...b, kind: room && !room.outdoors ? KIND.dust : KIND.snow };
+    this.blasts.push({ ...c, R, power, t: 0, room, steamy });
+    for (const p of this.puffs) if (p.kind === KIND.gas && Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z) < R * 3) p.t = p.life;
+    // The long-lived cloud from a ruptured tank is drawn by plume(). This
+    // faster layer follows the pressure front, with no combustion of its own.
+    for (let i = 0; i < 26; i++) {
+      const d = outward(), far = R * Math.cbrt(Math.random()) * 0.95;
+      this.waft({
+        ...b, ...c, kind: steamy ? KIND.steam : KIND.soot,
+        vx: d.x * far * 13, vy: (d.y * 0.7 + 0.3) * far * 13, vz: d.z * far * 13,
+        drag: 13, rise: 0.9 + Math.random() * 1.1, size: R * (0.42 + Math.random() * 0.3),
+        grow: 1.1, life: steamy ? 0.65 + Math.random() * 0.6 : 1.7 + Math.random() * 1.4,
+        dense: steamy ? 0.72 : 0.92, heat: steamy ? 0 : 1.15, cool: 0.38 + Math.random() * 0.5, quick: 60
+      });
+    }
     if (!steamy) for (let i = 0; i < 18; i++) { const d = outward(), far = R * (0.5 + Math.random() * 0.8); this.waft({ ...b, ...c, kind: KIND.soot, vx: d.x * far * 7, vy: Math.abs(d.y) * far * 6, vz: d.z * far * 7, drag: 7, rise: 0.8 + Math.random() * 0.9, size: R * 0.5, grow: 2.2, life: 3.4 + Math.random() * 2.6, dense: 0.72, heat: 0.35, cool: 0.5, quick: 14, wait: 0.05 + Math.random() * 0.2 }); }
     for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283 + rnd(0.2), v = R * (4.5 + Math.random() * 2.5) * (ledge ? 0.45 : 1); this.waft({ ...ground, x: c.x + Math.sin(a) * 0.4, y: floor + 0.25, z: c.z + Math.cos(a) * 0.4, vx: Math.sin(a) * v, vy: 0.4, vz: Math.cos(a) * v, drag: 3.2, rise: 0.15, size: R * 0.34, grow: 2.6, life: 1.6 + Math.random() * 1.2, dense: 0.72, quick: 30, ...(ledge && { floor: 0, rise: -1.6, drag: 1.8 }) }); }
     if (room && !room.outdoors) for (let i = 0; i < 12; i++) { const front = { x: c.x + rnd(R * 1.4), y: Math.max(floor, 0) + 0.3, z: 0.7 + Math.random() }; this.waft({ ...this.bounds(front), ...front, kind: KIND.snow, vx: rnd(1.4), vy: 1.2, vz: 3 + Math.random() * 3, drag: 2.4, rise: -0.1, size: 0.5, grow: 2.6, life: 1.4 + Math.random(), dense: 0.5, wait: 0.05 + Math.random() * 0.1 }); }
-    this.spark(c, 90, 8 + Math.sqrt(power) * 0.6); for (const p of this.sparks.slice(-90)) p.size = 0.02 + Math.random() * 0.03; this.rising(c.x, c.y + R * 0.4, c.z, R * 0.8, 46); for (const p of this.sparks.slice(-46)) Object.assign(p, { size: 0.022 + Math.random() * 0.02, vx: rnd(3.5), vy: 1.5 + Math.random() * 4, vz: rnd(2.5), life: 1.4 + Math.random() * 2.2 }); const push = 4 + Math.sqrt(power) * 0.5; this.shatter(c, { x: 0.3, y: 0.3, z: 0.3 }, 'stone', 24, push, floor); this.shatter(c, { x: 0.3, y: 0.3, z: 0.3 }, 'wood', 30, push, floor);
+    const push = 4 + Math.sqrt(power) * 0.5, half = { x: 0.3, y: 0.3, z: 0.3 };
+    if (steamy) {
+      this.drops(c, floor, 72, push, room ? this.shine(room) : NIGHT);
+      this.shatter(c, half, 'steel', 16, push, floor);
+      return;
+    }
+    this.spark(c, 90, 8 + Math.sqrt(power) * 0.6);
+    for (const p of this.sparks.slice(-90)) p.size = 0.02 + Math.random() * 0.03;
+    this.rising(c.x, c.y + R * 0.4, c.z, R * 0.8, 46);
+    for (const p of this.sparks.slice(-46)) Object.assign(p, { size: 0.022 + Math.random() * 0.02, vx: rnd(3.5), vy: 1.5 + Math.random() * 4, vz: rnd(2.5), life: 1.4 + Math.random() * 2.2 });
+    this.shatter(c, half, 'stone', 24, push, floor);
+    this.shatter(c, half, 'wood', 30, push, floor);
   }
   plume(at, litres) {
     const { reach: R, puffs, life } = cloudOf(litres), b = this.bounds(at), r = b.room, inside = r && !r.outdoors, size = R * 1.25, side = size * 0.42, keep = x => inside ? Math.min(r.max.x - side, Math.max(r.min.x + side, x)) : x, tall = Math.max(0.3, Math.min(R * 1.1, b.ceil - b.floor - size * 0.75));
@@ -247,15 +271,38 @@ export class Effects {
   }
   after(world, dt) {
     for (const b of this.blasts) {
-      const t = b.t; b.t += dt; if (t < 0.12) this.glint.put(b.x, b.y, b.z, b.R * 3.8, 0, 4, 1.5 * (1 - t / 0.12), 0); if (t < 1) this.glint.put(b.x, b.y + b.R * t * 0.6, b.z, b.R * 5, 0, 4, 0.075 * (1 - t) ** 2, 0); if (t > 0.03 && t < 0.2) this.glint.put(b.x, b.y, b.z, 2 * (b.R * 0.6 + t * 30), 0, 3, 0.07 * (1 - t / 0.2), 0);
+      // Use the same instant as the particles. A 5x step can be longer
+      // than the flash, which otherwise washes out an already cool cloud.
+      b.t += dt;
+      const t = b.t;
+      if (t > 0.03 && t < 0.2) this.glint.put(b.x, b.y, b.z, 2 * (b.R * 0.6 + t * 30), 0, 3, 0.07 * (1 - t / 0.2), 0);
+      if (b.steamy) continue;
+      if (t < 0.12) this.glint.put(b.x, b.y, b.z, b.R * 3.8, 0, 4, 1.5 * (1 - t / 0.12), 0);
+      if (t < 1) this.glint.put(b.x, b.y + b.R * t * 0.6, b.z, b.R * 5, 0, 4, 0.075 * (1 - t) ** 2, 0);
       const k = t < 0.08 ? 1 : 0.6 * Math.exp(-(t - 0.08) * 8) + 0.4 * Math.exp(-(t - 0.08) * 2.4), hot = Math.min(1, t * 9), color = [1, 0.86 - 0.32 * hot, 0.68 - 0.48 * hot], P = (170 + b.power * 3.2) * k; if (b.room) this.lamp(b.room, b.x, b.y + 0.3, b.z, 18, P, color, 0.8); if (!b.room?.outdoors) this.lamp(world.rooms.get('terrace'), b.x, b.y + 0.8, Math.max(b.z, 2.4), 24, P * 1.2, color, 0.8);
     } this.blasts = this.blasts.filter(b => b.t < 1.8);
     for (const r of this.trails) { r.left -= dt; const p = r.thing.pos, j = JET[r.name]; if (r.thing.gone) r.left = 0; const b = this.bounds(p); for (let i = often(60, dt); i > 0; i--) this.waft({ ...b, kind: r.hot ? KIND.soot : j.kind, x: p.x + rnd(0.06), y: p.y + rnd(0.06), z: p.z + rnd(0.06), vx: rnd(0.8), vy: rnd(0.6), vz: rnd(0.8), rise: r.hot ? 0.9 : 0.1, size: 0.20, grow: 3.2, life: 1.1 + Math.random() * 0.8, dense: r.hot ? 0.6 : Math.min(0.9, j.dense * 1.1), heat: r.hot ? 1.1 : 0, cool: 0.35, quick: 30 }); if (r.hot) this.lamp(r.thing.room, p.x, p.y, p.z + 0.2, 8, 22 * this.flicker(1), [1, 0.5, 0.18], 0.4); } this.trails = this.trails.filter(r => r.left > 0);
     let longest; for (const g of this.gushes) { g.t += dt; longest = 0; const lit = this.shine(g.room); for (let i = 0; i < g.n; i++) { const across = (i + 0.5) / g.n * 2 - 1, k = ((i * 0.618 + g.seed) % 1), y = g.y + g.half.y * (i % 4 ? 0.62 - k * 0.14 : 0.2 - k * 0.7), T = flight(y - g.floor, 0); if (T <= 0) continue; longest = Math.max(longest, T); const v = 0.35 + (1 - k) * 0.5 + k * 0.9; this.streams.put({ x: g.x + across * g.half.x, y, z: g.z + g.half.z }, v2.set(across * v * 0.5, 0, v), T, 0.03 + 2.7 * g.half.x / g.n, g.fluid, lit, i + g.seed, { from: Math.max(0, (g.t - g.life) / T), to: Math.min(1, g.t / T), torn: 0.8 }); if (g.t > T && g.t < g.life + T && often(14, dt)) this.splash(g.x + across * (g.half.x + v * 0.5 * T), g.floor, g.z + g.half.z + v * T, 2, lit, g.room); } g.over = g.t > g.life + longest; } this.gushes = this.gushes.filter(g => !g.over);
   }
-  drift(dt) {
+  drift(frame) {
     for (const p of this.puffs) {
-      if (p.wait > 0) { p.wait -= dt; continue; } p.t += dt; const k = p.t / p.life; if (k >= 1) continue; const d = Math.exp(-dt * p.drag); p.vx *= d; p.vz *= d; p.vy = p.rise + (p.vy - p.rise) * d; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; const s = p.size * (1 + p.grow * (1 - Math.exp(-k * 2.6))), high = p.ceil - s * 0.32, low = p.floor + s * 0.10; if (p.y > high) { p.y = Math.max(high, low); p.vx += (p.seed - 4.5) * 0.22 * dt; p.vz += 0.5 * dt; } else if (p.y < low) p.y = low;
+      let dt = frame;
+      if (p.wait > 0) {
+        if (p.wait >= dt) { p.wait -= dt; continue; }
+        dt -= p.wait; p.wait = 0;
+      }
+      p.t += dt;
+      const k = p.t / p.life;
+      if (k >= 1) continue;
+      // Integrate drag over the step. At 5x, using just the slowed end
+      // velocity loses nearly all of the first burst's outward travel.
+      const decay = Math.exp(-dt * p.drag), travel = p.drag ? (1 - decay) / p.drag : dt;
+      p.x += p.vx * travel;
+      p.y += p.rise * dt + (p.vy - p.rise) * travel;
+      p.z += p.vz * travel;
+      p.vx *= decay; p.vz *= decay;
+      p.vy = p.rise + (p.vy - p.rise) * decay;
+      const s = p.size * (1 + p.grow * (1 - Math.exp(-k * 2.6))), high = p.ceil - s * 0.32, low = p.floor + s * 0.10; if (p.y > high) { p.y = Math.max(high, low); p.vx += (p.seed - 4.5) * 0.22 * dt; p.vz += 0.5 * dt; } else if (p.y < low) p.y = low;
       this.smoke.put(p.x, p.y, p.z, s, p.jet ? -Math.min(1 + Math.hypot(p.vx, p.vz) * 0.11, 2 * (Math.hypot(p.x - p.from.x, p.z - p.from.z) + 0.12) / s) : 1, p.seed, Math.min(0.94, p.dense * Math.min(1, p.t * p.quick) * Math.pow(1 - k, 1.25)), p.kind, p.heat ? Math.max(0, p.heat * (1 - p.t / p.cool)) : 0, p.floor, p.lit ?? (p.room ? this.shine(p.room) : NIGHT), p.jet ? p.yaw : p.spin + p.turn * p.t);
     } this.puffs = this.puffs.filter(p => p.t < p.life).slice(-900).sort((a, b) => a.z - b.z);
   }
