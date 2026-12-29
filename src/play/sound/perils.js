@@ -25,5 +25,15 @@ export const iceGives = (k, to, t, g) => { for (const [d, a] of [[0, 0.8], [0.24
 export const iceFrees = (k, to, t, e, g) => { k.splash(to, t, 0.7 * g, false, 1); k.breath(to, t + 0.14, 0.9 * g, true, 0.5); for (const d of [0.2, 0.34, 0.6]) k.hit(to, t + d, 'ice', 0.25 * g, 2); };
 
 export const flungOff = (k, to, t, e, g) => { k.hiss(to, t, { f: 1500, end: 2700, q: 9, gain: 3 * g, attack: 0.05, decay: 0.3 }); k.tone(to, t, { f: 1480, end: 2650, gain: 0.16 * g, attack: 0.05, decay: 0.28, type: 'sawtooth' }); let d = 0; for (let i = 0; i < 6; i++) { k.hit(to, t + d, 'rubber', 0.6 * g, 40); d += 0.085 - i * 0.008; } person.yelp(k, to, t + 0.3, e, g); k.thud(to, t + 0.72, g); k.hit(to, t + 0.74, 'fabric', 0.5 * g, 20); };
-export const fallsOut = (k, to, t, e, g) => { const secs = Math.max(0.4, (e.who?.plunge?.secs ?? 1) - (e.kind === 'slips_out' ? 0.24 : 0)); k.voice(to, t, { pitch: pitch(e.who) * 3, path: [0.8, 1.25, 1.1, 0.85, 0.6], len: secs, vowel: 'a', g: 0.42 * g, rough: 0.35 }); k.whoosh(to, t + 0.1, 0.4 * g, 900, 300, secs); };
+export const fallsOut = (k, to, t, e, g) => {
+  const secs = Math.max(0.4, (e.who?.plunge?.secs ?? 1) - (e.kind === 'slips_out' ? 0.24 : 0));
+  // Keep the voice recognisable on long drops. The longer edit sustains the
+  // vowel, so spacing out the last breath needs only a small change in pitch.
+  const name = secs > 1.3 ? 'longCry' : 'fallCry';
+  const duration = k.sampler.get(name)?.duration ?? secs;
+  const voice = (pitch(e.who) / 156) ** 0.32 * any(0.96, 1.04);
+  const rate = Math.min(voice, duration / secs);
+  k.sample(to, t, name, 0.29 * g, { rate, seconds: secs, bend: 0.87, attack: 0.009 });
+  k.whoosh(to, t + 0.1, 0.4 * g, 900, 300, secs);
+};
 export const slipsOut = (k, to, t, e, g) => { if (e.who?.plunge) { k.creak(to, t, 0.7 * g, 480, 4); k.hit(to, t + 0.05, 'fabric', 0.6 * g, 10); return fallsOut(k, to, t + 0.24, e, g); } k.hit(to, t, 'steel', 0.35 * g, 0.6); k.hit(to, t + 0.05, 'fabric', 0.8 * g, 10); person.scream(k, to, t + 0.14, e, g); };

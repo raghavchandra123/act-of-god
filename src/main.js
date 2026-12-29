@@ -58,6 +58,8 @@ function leaveWorld() {
   // being displayed, after all overlays and moving pieces have detached.
   const previous = game.idle ?? game.session?.world;
   if (!previous) return;
+  // Fade the old scene before synchronous teardown and loading block the next frame.
+  sound.enter(null);
   held.clear();
   plan.clear(); plan.cool(); plan.world = null; line.clear();
   game.crowd?.dispose();

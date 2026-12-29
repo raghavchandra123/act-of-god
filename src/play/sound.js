@@ -1,6 +1,7 @@
 import { Synth, clamp, any } from './sound/synth.js';
 import { mechanism } from './sound/impacts.js';
 import { preload, loadSounds } from './sound/bank.js';
+import { menuTap } from './sound/click.js';
 import { Life } from './sound/life.js';
 import { lullFor } from './sound/perils.js';
 import { HEARD, LEVEL, SILENT, CLOSE, VITAL, CUES, ECHO, FACADE, sideRow, anything, fired } from './sound/events.js';
@@ -42,6 +43,7 @@ export class Sound {
     this.valley.connect(this.wet).connect(this.out);
     document.addEventListener('visibilitychange', () => (document.hidden ? c.suspend() : c.resume()));
     this.buffers = this.synth.sampler; this.last = new Map(); this.crush = { n: 0, at: 0 }; this.life = new Life(this); this.ready = loadSounds(this);
+    if (!this.buffers.has('tap')) this.buffers.set('tap', menuTap(c));
   }
   resetReverb() {
     // Stop old echoes without rebuilding the convolver on the main thread.
@@ -141,7 +143,7 @@ export class Sound {
     if (this.buffers.has(name)) return play();
     const world = this.world, at = this.ctx.currentTime;
     this.actionReady?.then(loaded => {
-      if (loaded && (name === 'tap' || this.world === world) && this.ctx.currentTime - at < 0.18) play();
+      if (loaded && this.world === world && this.ctx.currentTime - at < 0.18) play();
     });
   }
   shatter(material = 'glass', size = 1, delay = 0) {
@@ -166,7 +168,11 @@ export class Sound {
     this.direct('inhale', () => this.synth.sample(this.dry(), this.ctx.currentTime,
       on ? 'inhale' : 'exhale', 0.23, { rate: any(0.9, 1.09) }));
   }
-  tap() { this.direct('tap', () => this.synth.sample(this.out, this.ctx.currentTime, 'tap', 0.15, { rate: any(0.93, 1.08) })); }
+  tap() {
+    // Muting from the pause menu takes effect before the next mix update.
+    if (this.ctx && this.volume > 0)
+      this.synth.sample(this.out, this.ctx.currentTime, 'tap', 0.15, { rate: any(0.93, 1.08) });
+  }
   key() { this.direct('key', () => this.synth.sample(this.out, this.ctx.currentTime, 'key', 0.12, { rate: any(0.95, 1.09) })); }
   stamp() { this.direct('stamp', () => this.synth.sample(this.out, this.ctx.currentTime + 0.13, 'stamp', 0.51)); }
 }

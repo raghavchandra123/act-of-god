@@ -25,7 +25,7 @@ function seconds(url) {
 
 const required = {
   action: 'rifle1 rifle2 valley open close brass glass1 glass2 shard scatter thud steel wood stone chain crash tap key stamp inhale exhale boom'.split(' '),
-  details: 'step snow cloth paper grunt gasp bell creak scrape whoosh ceramic cable ratchet steam splash drop zap ice flame'.split(' '),
+  details: 'step snow cloth paper grunt gasp bell creak scrape whoosh ceramic cable ratchet steam splash drop zap ice flame goat eagle parrot parrot2 pistol fallCry longCry'.split(' '),
   hotel: ['wind', 'howl', ...Object.keys(SETS)],
   lounge: ['strings', 'swing', 'piano', 'violin', 'cello']
 };

@@ -43,6 +43,13 @@ export const details = { url: new URL('./banks/details.mp3', import.meta.url), c
   zap: [17.306, 1.16],
   ice: [18.516, 1.22],
   flame: [19.786, 1.922],
+  goat: [21.758, 1.43],
+  eagle: [23.238, 1.871],
+  parrot: [25.159, 0.465],
+  parrot2: [25.674, 0.46],
+  pistol: [26.184, 0.88],
+  fallCry: [27.114, 1.663],
+  longCry: [28.827, 2.853729],
 } };
 export const hotel = { url: new URL('./banks/hotel.mp3', import.meta.url), clips: {
   wind: [0.05, 7.14],

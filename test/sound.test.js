@@ -231,7 +231,14 @@ test('what swings into somebody hits with its own material and weight, and a run
   const [s, c] = await begin(), w = lab(), p = guest(w, 0, 0), heard = kind => (thing, more = {}) => { c.advance(9); const seen = listen(s, kind); s.event({ kind, thing, who: p, at: p.pos, room: p.room, loud: 0.5, cause: null, ...more }); s.event = Object.getPrototypeOf(s).event; return seen[0]; }; s.update({ view: look(p.pos, 6), world: w });
   const swings = heard('swings_into'), meat = swings(w.add('hanging_carcass', spot(0, 2, -1))), lamp = swings(w.add('chandelier', spot(4, 4, 0))), made = x => x.calls.filter(c => c[0] === 'hit').map(c => c[2]); assert.equal(made(meat)[0], 'food', 'the blow is soft, the hook clanks after it'); assert.ok(!made(meat).some(m => ['brass', 'crystal', 'glass'].includes(m)), made(meat).join(' ')); assert.ok(made(lamp).some(m => ['brass', 'steel', 'crystal', 'glass'].includes(m)), made(lamp).join(' ')); for (const x of [meat, lamp]) assert.ok(x.calls.some(c => c[0] === 'thud') && x.calls.some(c => c[0] === 'voice'));
   const flung = heard('thrown'), squeals = x => x.calls.some(c => c[0] === 'hiss' && c[2].q > 5 && c[2].end > c[2].f); assert.ok(squeals(flung(w.add('treadmill', spot(-4, 0, 0))))); assert.ok(!squeals(flung(w.add('snowmobile', spot(-8, 0, 0)))));
-  const falls = heard('falls_out'), car = w.add('cable_car', spot(8, 6, 0)), cry = secs => { p.plunge = { secs }; const x = falls(car).calls.find(c => c[0] === 'voice')[2].len; p.plunge = null; return x; }; assert.ok(Math.abs(cry(1.5) - 1.5) < 0.2, 'they scream until they land'); assert.ok(cry(0.8) < 1);
+  const falls = heard('falls_out'), car = w.add('cable_car', spot(8, 6, 0));
+  for (const secs of [0.8, 1.5, 2.4]) {
+    p.plunge = { secs };
+    falls(car);
+    p.plunge = null;
+    const cry = [...c.running].find(n => n.buffer === s.buffers.get(secs > 1.3 ? 'longCry' : 'fallCry'));
+    assert.ok(cry && Math.abs(cry.end - cry.began - secs) < 0.01, 'the audible source lasts the whole fall');
+  }
   const slips = heard('slips_out'), balloon = w.add('gala_balloon', spot(8, 0, 6)), out = slips(balloon).ends; p.plunge = { secs: 2.4 }; const down = slips(balloon); p.plunge = null; assert.ok(down.ends > 2.2 && down.ends < 3 && down.ends > out + 0.8, `${out} then ${down.ends}`);
 });
 
@@ -264,6 +271,8 @@ test('the first menu tap survives entering training but a stale rifle shot does 
   const sample = s.synth.sample.bind(s.synth);
   s.synth.sample = (...args) => { played.push(args[2]); return sample(...args); };
   s.tap();
+  assert.deepEqual(played, ['tap'], 'the initial click plays synchronously');
+  assert.ok(s.buffers.get('tap').getChannelData(0).some(x => Math.abs(x) > 0.1));
   s.crack(0.9);
   s.enter({});
   await s.ready;
@@ -272,6 +281,32 @@ test('the first menu tap survives entering training but a stale rifle shot does 
   assert.deepEqual(played.slice(1), ['rifle1', 'valley', 'open', 'close', 'brass']);
   s.crack(0.6);
   assert.equal(played[6], 'rifle2');
+});
+
+test('muting does not confirm the slider change at its previous volume', async () => {
+  const [s, ctx] = await begin();
+  const before = ctx.started;
+  s.volume = 0;
+  s.tap();
+  assert.equal(ctx.started, before);
+  s.volume = 0.5;
+  s.tap();
+  assert.equal(ctx.started, before + 1);
+});
+
+test('the goat, eagle, parrot and handguns play their own takes', async () => {
+  const [s, ctx] = await begin();
+  for (const [kind, key] of Object.entries({
+    riled: 'goat', roused: 'eagle', squawks: 'parrot2', gets_loose: 'parrot',
+    guard_fires: 'pistol', pistol_fires: 'pistol'
+  })) {
+    ctx.advance(6);
+    HEARD[kind](s.synth, s.dry(), ctx.currentTime, { kind }, 1);
+    const played = [...ctx.running].map(n => n.buffer);
+    assert.ok(played.includes(s.buffers.get(key)), kind);
+    for (const wrong of ['gasp', 'grunt', 'rifle1', 'rifle2'])
+      assert.ok(!played.includes(s.buffers.get(wrong)), kind + ' played ' + wrong);
+  }
 });
 
 test('a failed music bank leaves weather and gameplay available, without late sound bursts', async t => {
