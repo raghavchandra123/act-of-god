@@ -27,7 +27,16 @@ export class Sound {
 
   start() {
     if (this.ctx) return void this.ctx.resume(); const c = (this.ctx = new AudioContext()), limit = c.createDynamicsCompressor(), half = c.createGain(), clip = c.createWaveShaper(); this.synth = new Synth(c); this.out = c.createGain(); this.out.gain.value = this.volume;
-    limit.threshold.value = -10; limit.knee.value = 12; limit.ratio.value = 12; limit.attack.value = 0.002; limit.release.value = 0.18; half.gain.value = 0.5; clip.curve = Float32Array.from({ length: 2049 }, (_, i) => { const x = (i / 1024 - 1) * 2, a = Math.abs(x); return Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.24 * Math.tanh((a - 0.7) / 0.24)); }); this.out.connect(limit).connect(half).connect(clip).connect(c.destination);
+    limit.threshold.value = -10; limit.knee.value = 12; limit.ratio.value = 12; limit.attack.value = 0.002; limit.release.value = 0.18; half.gain.value = 0.5;
+    // A shot into breaking glass can peak above full scale between samples
+    // even when the compressor catches the sustained part. Keep the quiet
+    // half of the signal linear and gently round off the loudest attacks.
+    const knee = 0.5, head = 0.2;
+    clip.curve = Float32Array.from({ length: 2049 }, (_, i) => {
+      const x = (i / 1024 - 1) * 2, a = Math.abs(x);
+      return a <= knee ? x : Math.sign(x) * (knee + head * Math.tanh((a - knee) / head));
+    });
+    this.out.connect(limit).connect(half).connect(clip).connect(c.destination);
     this.valley = c.createConvolver(); this.valley.buffer = this.impulse(3.6, [0.42, 0.95, 1.5, 2.2]);
     this.wet = c.createGain(); this.wet.gain.value = WET;
     this.valley.connect(this.wet).connect(this.out);

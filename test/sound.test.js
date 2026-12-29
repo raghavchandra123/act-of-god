@@ -209,3 +209,17 @@ test('the wind drops while a raised weapon or a fist under the ice is heard, and
   for (const [name, [down, up], secs] of [['raised', raise(), 0.5], ['ice', knock(), 1.1]]) { assert.ok(down[0] > 0.1 && down[0] < 0.4 && down[1] === 0 && down[2] <= 0.1, `${name}: ${down}`); assert.ok(up[0] === 1 && up[1] >= secs && up[1] < secs + 0.4 && up[2] >= 0.3, `${name}: ${up}`); }
   assert.deepEqual(after('banging', door), []); assert.deepEqual(after('crash', tub), []); knock(); c.advance(0.2); set.length = 0; s.event({ kind: 'raises', thing: door, armed: 'blade', who: p, at: p.pos, room: p.room, loud: 0.5, cause: null }); assert.deepEqual(set, [], 'a short signal does not end a longer one early');
 });
+
+test('the final shaper preserves quiet cues and leaves headroom for sharp transients', async () => {
+  const [, ctx] = await begin();
+  const { curve } = [...ctx.nodes].find(n => n.to.has(ctx.destination));
+  const centre = (curve.length - 1) / 2;
+  for (let i = 0; i <= centre; i++) {
+    const y = curve[centre + i];
+    assert.ok(y >= 0 && y <= .7, 'leave room between samples');
+    if (i) assert.equal(y, -curve[centre - i]);
+    if (i) assert.ok(y >= curve[centre + i - 1]);
+    // The half-gain node before the shaper maps a full-scale input to .5.
+    if (i <= centre / 4) assert.equal(y, 2 * i / centre);
+  }
+});
