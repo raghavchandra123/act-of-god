@@ -11,9 +11,24 @@
 <div id="hud" hidden></div>
 <div id="coach" hidden></div>
 <div id="desk" hidden></div>
-<div id="loading" role="status">Opening the file</div>
+<div id="loading">
+  <div id="fixture" aria-hidden="true"></div>
+  <div class="opening">
+    <div class="title">Act<br>of<br>God</div>
+    <div class="track" aria-hidden="true"></div>
+    <div id="progress" role="status">Opening the file</div>
+    <button type="button" hidden id="retry" class="go">Try again</button>
+  </div>
+</div>
 <script>
-const stuck = () => { const l = document.getElementById('loading'); if (!l.classList.contains('gone')) l.textContent = 'The hotel would not open. Reload the page to try again, or use another browser if it keeps happening.'; };
+const stuck = () => {
+  const l = document.getElementById('loading');
+  if (l.classList.contains('gone')) return;
+  l.classList.add('failed');
+  document.getElementById('progress').textContent = 'The hotel could not open. Check your connection or try another browser.';
+  document.getElementById('retry').hidden = false;
+};
+document.getElementById('retry').onclick = () => location.reload();
 addEventListener('error', stuck, true); addEventListener('unhandledrejection', stuck);
 </script>
 <script type="module" src="/src/main.js"></script>

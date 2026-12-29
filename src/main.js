@@ -25,12 +25,29 @@ import { Desk } from './play/desk.js';
 import { Sound } from './play/sound.js';
 import { load, save, offers, fresh, buy, told } from './play/career.js';
 import { nudge } from './play/swing.js';
+import { fixture } from './play/glyphs.js';
+import { castFor } from './actors/cast.js';
 import { pointer, wheel } from './play/controls.js';
 
 const BREATH = ['ShiftLeft', 'ShiftRight'], SLICE = 6, DIM = 0.3, $ = id => document.getElementById(id), canvas = document.querySelector('canvas'), loading = $('loading');
+$('fixture').innerHTML = fixture();
+function opening(text, progress) {
+  if (loading.classList.contains('failed')) return;
+  if ($('progress').textContent !== text) $('progress').textContent = text;
+  loading.style.setProperty('--loaded', progress);
+}
+opening('Lighting the hotel', .04);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); const pace = new Pace(devicePixelRatio); renderer.setPixelRatio(pace.ratio); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NoToneMapping;
 
-const stage = new Stage(renderer); await stage.load(k => (loading.textContent = k < 0.5 ? 'Lighting the hotel' : 'Seating the guests')); const drawn = { noise: stage.noise, wrap: m => stage.lighting.wrap(m) }; await loadPeople(drawn); await warmPeople(renderer); await stage.pieces.warm(THINGS, () => (loading.textContent = 'Loosening the screws')); await loadAnimals(drawn);
+const stage = new Stage(renderer);
+await stage.load(k => opening('Lighting the hotel', .04 + .38 * k));
+const drawn = { noise: stage.noise, wrap: m => stage.lighting.wrap(m) };
+const seated = fraction => opening('Seating the guests', .42 + .31 * fraction);
+seated(0);
+const [detail] = await Promise.all([loadPeople({ ...drawn, progressive: true, progress: seated }), loadAnimals(drawn)]);
+await warmPeople(renderer);
+await stage.pieces.warm(THINGS, k => opening('Loosening the screws', .75 + .20 * k));
+opening('Opening the doors', .96);
 const view = new View(renderer, stage), plan = new Plan(stage, view), line = new Line(stage, view, plan.sprites.uniforms.uArt.value), sound = new Sound(), hud = new Hud(), coach = new Coach(stage, view, plan.sprites.uniforms.uArt.value), lessons = LESSONS.map((_, i) => lessonContract(i)), desk = new Desk(sound), held = new Set(), game = (window.game = { stage, view, plan, renderer, sound, desk, hud, coach, held, session: null, turn: null, ready: null, career: load(), state: 'home', frames: 0, idle: null });
 let pausedFrame = false;
 const fit = () => { pausedFrame = false; renderer.setSize(innerWidth, innerHeight); view.resize(innerWidth, innerHeight); }; addEventListener('resize', fit); fit(); const sharpen = r => { if (!r) return; renderer.setPixelRatio(r); view.resize(innerWidth, innerHeight); };
@@ -111,4 +128,7 @@ game.tick = dt => {
   plan.update(dt, live ? s : null); line.update(dt, live ? s : null); coach.update(dt, live ? s : null, held.has('KeyR')); stage.perch.shown = !['home', 'brief'].includes(game.state); stage.perch.update(cameraDt, view, s?.rifle.reload); stage.shadows(s && live ? [...new Set([(s.hover?.thing ?? s.hover?.person)?.room?.id, s.target.room?.id].filter(Boolean))].map(id => stage.roomIndex(id)) : null); view.render(dt); pausedFrame = game.state === 'pause'; hud.update(view, !live); if (live && game.turn) turn(dt); const w = stage.world;
   sound.update({ view, world: w, music: !!w && ['home', 'brief', 'hunt'].includes(game.state) && w.circuits.get('hall').on && !w.events.some(e => e.kind === 'alarm' || e.kind === 'explosion'), wind: stage.weather?.wind ?? 0.4, rate: game.state === 'pause' ? 0 : s && live ? s.rate() : 1 }); game.frames++;
 };
-home(); stage.effects.warm(stage.world.rooms.get('hall'), new THREE.Vector3(-4, 3, 2)); view.update(0); stage.perch.update(0, view); plan.warm(stage.world.rooms.get('hall'), new THREE.Vector3(-4, 3, 2)); view.warm(); view.render(0); stage.effects.cool(); plan.cool(); let last = performance.now(); renderer.setAnimationLoop(() => { const n = performance.now(), ms = n - last; last = n; if (game.manual) return; if (game.state === 'hunt') sharpen(pace.frame(ms)); game.tick(Math.min(0.05, ms / 1000)); }); loading.classList.add('gone');
+home(); stage.effects.warm(stage.world.rooms.get('hall'), new THREE.Vector3(-4, 3, 2)); view.update(0); stage.perch.update(0, view); plan.warm(stage.world.rooms.get('hall'), new THREE.Vector3(-4, 3, 2)); view.warm(); view.render(0); stage.effects.cool(); plan.cool(); let last = performance.now(); renderer.setAnimationLoop(() => { const n = performance.now(), ms = n - last; last = n; if (game.manual) return; if (game.state === 'hunt') sharpen(pace.frame(ms)); game.tick(Math.min(0.05, ms / 1000)); }); opening('Opening the doors', 1); loading.classList.add('gone');
+// Start close-up downloads after the desk can be painted. The first lesson
+// or highlighted case gets priority on a slow connection.
+game.detail = detail(renderer, castFor(game.ready?.contract.target ?? lessons[0].target).body);
